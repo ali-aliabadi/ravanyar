@@ -10,7 +10,16 @@ from uuid import UUID
 
 from core.crypto import aad, decrypt, encrypt, unwrap
 from core.errors import AccessDeniedError
-from core.models import AccessLog, Account, Booking, BookingStatus, Decision, Purpose, Role
+from core.models import (
+    AccessLog,
+    Account,
+    Booking,
+    BookingStatus,
+    Decision,
+    Purpose,
+    Role,
+    SessionNote,
+)
 
 
 @dataclass(frozen=True)
@@ -30,6 +39,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose) -> bool:
             actor.role == Role.THERAPIST
             and Booking.objects.filter(
                 client=subject, slot__therapist=actor, status=BookingStatus.BOOKED
+            ).exists()
+        )
+    if purpose == Purpose.SESSION_NOTE:  # SPEC-0005: notes of sessions on their own slots
+        return (
+            actor.role == Role.THERAPIST
+            and SessionNote.objects.filter(
+                booking__client=subject, booking__slot__therapist=actor
             ).exists()
         )
     return False

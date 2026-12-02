@@ -5,7 +5,7 @@ from django.core.exceptions import ImproperlyConfigured
 from core.crypto import load_key, normalise_phone
 
 from .base import *
-from .base import BASE_DIR, CONSENT_VERSIONS, env
+from .base import BASE_DIR, CONSENT_VERSIONS, OPTIONAL_CONSENTS, env
 
 DEBUG = False
 SECRET_KEY = env("DJANGO_SECRET_KEY")
@@ -15,10 +15,12 @@ ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS").split(",")
 MASTER_KEY = load_key("RAVANYAR_MASTER_KEY", env("RAVANYAR_MASTER_KEY"))
 BLIND_INDEX_KEY = load_key("RAVANYAR_BLIND_INDEX_KEY", env("RAVANYAR_BLIND_INDEX_KEY"))
 KAVENEGAR_API_KEY = env("KAVENEGAR_API_KEY")
+LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET")  # SPEC-0005: signs call tokens
 
 # Pre-launch deployments (AGENTS.md §1) hold no real users, so draft consent texts are allowed.
 PRELAUNCH = env("RAVANYAR_PRELAUNCH", "") == "1"
-if not PRELAUNCH and any("-draft-" in version for version in CONSENT_VERSIONS.values()):
+VERSIONS = [*CONSENT_VERSIONS.values(), *OPTIONAL_CONSENTS.values()]
+if not PRELAUNCH and any("-draft-" in version for version in VERSIONS):
     raise ImproperlyConfigured("placeholder consent versions cannot run in production (SPEC-0001)")
 
 # SPEC-0002: staging test sign-in. Fails closed: refused unless RAVANYAR_PRELAUNCH=1, so the

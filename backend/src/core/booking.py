@@ -7,26 +7,40 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import Case, CharField, Exists, OuterRef, Q, QuerySet, Value, When
+from django.db.models import (
+    Case,
+    CharField,
+    Exists,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.utils import timezone
 
-from core import search
+from core import rooms, search
 from core.access import read_name
 from core.errors import BadTimeError, NotFoundError, WrongStateError
 from core.models import (
     Account,
     Booking,
     BookingStatus,
+    NoteStatus,
     Party,
     Purpose,
     Review,
     Role,
+    SessionNote,
     Slot,
     TherapistProfile,
 )
 from core.verification import require_role
 
 SESSION = timedelta(minutes=50)
+OPENS = timedelta(minutes=10)  # SPEC-0005: the call opens this long before the start
+CLOSES = SESSION + timedelta(minutes=10)  # and closes this long after it
 LEAD = timedelta(hours=1)  # a client books at least this far ahead
 HORIZON = timedelta(days=60)  # a therapist publishes at most this far ahead
 MAX_WEEKS = 8
@@ -149,6 +163,7 @@ def move(client: Account, booking_id: UUID, slot_id: UUID) -> Booking:
             old.status, old.cancelled_by = BookingStatus.MOVED, Party.CLIENT
             old.cancelled_at = timezone.now()
             old.save(update_fields=["status", "cancelled_by", "cancelled_at"])
+            transaction.on_commit(lambda: rooms.end_room(old.pk))
             return Booking.objects.create(slot=slot, client=client)
     except IntegrityError:  # another client took the new slot first
         raise WrongStateError from None
@@ -158,6 +173,7 @@ def _cancel(booking: Booking, by: Party) -> None:
     booking.status, booking.cancelled_by = BookingStatus.CANCELLED, by
     booking.cancelled_at = timezone.now()
     booking.save(update_fields=["status", "cancelled_by", "cancelled_at"])
+    transaction.on_commit(lambda: rooms.end_room(booking.pk))  # SPEC-0005
 
 
 @transaction.atomic
@@ -200,28 +216,32 @@ def cancel_as_therapist(therapist: Account, slot_id: UUID) -> Slot:
 
 def my_bookings(client: Account) -> QuerySet[Booking]:
     require_role(client, Role.CLIENT)
+    confirmed = SessionNote.objects.filter(booking=OuterRef("pk"), status=NoteStatus.CONFIRMED)
     return (
         Booking.objects.filter(client=client)
         .select_related("slot__therapist__therapist_profile")
+        .annotate(summary=Exists(confirmed))
         .order_by("-slot__start_at")
     )
 
 
 def my_slots(therapist: Account) -> QuerySet[Slot]:
-    """Upcoming slots and their state; a withdrawn one shows only if a session was cancelled.
-    Never who booked."""
+    """Upcoming slots, and ones whose call is still open (SPEC-0005), with their state; a
+    withdrawn one shows only if a session was cancelled. Never who booked."""
     require_role(therapist, Role.THERAPIST)
     had_booking = Exists(Booking.objects.filter(slot=OuterRef("pk")))
+    active = Booking.objects.filter(slot=OuterRef("pk"), status=BookingStatus.BOOKED)
     return (
-        Slot.objects.filter(therapist=therapist, start_at__gte=timezone.now())
+        Slot.objects.filter(therapist=therapist, start_at__gte=timezone.now() - CLOSES)
         .filter(Q(withdrawn_at=None) | Q(had_booking))
         .annotate(
+            booking_id=Subquery(active.values("pk")[:1]),
             state=Case(
                 When(_active_booking(), then=Value("booked")),
                 When(withdrawn_at__isnull=False, then=Value("cancelled")),
                 default=Value("open"),
                 output_field=CharField(),
-            )
+            ),
         )
         .order_by("start_at")
     )

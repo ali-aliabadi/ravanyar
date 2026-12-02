@@ -22,5 +22,7 @@ DATABASES = {
 # Fresh per run: nothing key-shaped in the repo, and no test depends on a fixed key.
 MASTER_KEY = os.urandom(32)
 BLIND_INDEX_KEY = os.urandom(32)
+LIVEKIT_API_SECRET = os.urandom(32).hex()
+GEMINI_API_KEY = "test-only"  # gemini._generate is faked in every test that reaches it
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

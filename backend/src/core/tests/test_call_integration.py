@@ -1,0 +1,82 @@
+"""SPEC-0005: who can join a session's call, and when."""
+
+from collections.abc import Callable
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from django.test import Client
+from django.utils import timezone
+
+from core.models import Account, Review, Slot, TherapistProfile
+from core.tests.conftest import bearer, make_phone
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+JSON = "application/json"
+
+
+def post(path: str, token: str, body: dict[str, Any] | None = None) -> Any:
+    return Client().post(path, body or {}, JSON, **bearer(token))
+
+
+def get(path: str, token: str) -> Any:
+    return Client().get(path, **bearer(token))
+
+
+def session(sign_in: Callable[..., str], n: int, starts_in: timedelta) -> tuple[str, str, str]:
+    """A therapist, a client and their booking; the slot is then moved to `starts_in`."""
+    therapist = sign_in(make_phone(n), role="therapist")
+    account = Account.objects.get(role="therapist", therapist_profile__isnull=True)
+    TherapistProfile.objects.create(account=account, display_name="دکتر", status=Review.APPROVED)
+    when = (timezone.now() + timedelta(days=3)).isoformat()
+    slot_id = post("/api/therapist/slots", therapist, {"start_at": when}).json()["id"]
+    client = sign_in(make_phone(n + 1))
+    booking_id: str = post("/api/bookings", client, {"slot_id": slot_id}).json()["id"]
+    Slot.objects.filter(pk=slot_id).update(start_at=timezone.now() + starts_in)
+    return therapist, client, booking_id
+
+
+def test_parties_join_inside_the_window(sign_in: Callable[..., str]) -> None:
+    therapist, client, booking_id = session(sign_in, 800, timedelta(minutes=5))
+    mine = get(f"/api/bookings/{booking_id}/call", client)
+    assert mine.status_code == 200
+    assert (mine.json()["role"], mine.json()["assistant"]) == ("client", False)
+    theirs = get(f"/api/bookings/{booking_id}/call", therapist).json()
+    assert theirs["role"] == "therapist"
+    assert theirs["closes_at"] == mine.json()["closes_at"]
+    slots = get("/api/therapist/slots", therapist).json()
+    assert slots[0]["booking_id"] == booking_id  # the therapist's join button has an id
+
+
+@pytest.mark.parametrize("starts_in", [timedelta(minutes=11), timedelta(minutes=-61)])
+def test_no_call_outside_window(sign_in: Callable[..., str], starts_in: timedelta) -> None:
+    _, client, booking_id = session(sign_in, 802, starts_in)
+    assert get(f"/api/bookings/{booking_id}/call", client).status_code == 409
+
+
+def test_no_call_for_others_or_cancelled(sign_in: Callable[..., str]) -> None:
+    _, client, booking_id = session(sign_in, 804, timedelta(minutes=5))
+    stranger = sign_in(make_phone(806))
+    assert get(f"/api/bookings/{booking_id}/call", stranger).status_code == 404
+    other_therapist = sign_in(make_phone(807), role="therapist")
+    assert get(f"/api/bookings/{booking_id}/call", other_therapist).status_code == 404
+    post(f"/api/bookings/{booking_id}/cancel", client)
+    assert get(f"/api/bookings/{booking_id}/call", client).status_code == 409
+
+
+def test_cancel_and_move_end_the_room(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    ended: list[UUID] = []
+    monkeypatch.setattr("core.rooms.end_room", ended.append)
+    therapist, client, booking_id = session(sign_in, 808, timedelta(days=2))
+    later = (timezone.now() + timedelta(days=4)).isoformat()
+    slot_id = post("/api/therapist/slots", therapist, {"start_at": later}).json()["id"]
+    with django_capture_on_commit_callbacks(execute=True):
+        moved = post(f"/api/bookings/{booking_id}/move", client, {"slot_id": slot_id}).json()
+    with django_capture_on_commit_callbacks(execute=True):
+        post(f"/api/bookings/{moved['id']}/cancel", client)
+    assert [str(b) for b in ended] == [booking_id, moved["id"]]

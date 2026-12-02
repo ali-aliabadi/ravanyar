@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 
@@ -57,6 +58,32 @@ class Booking(models.Model):
                 name="one_active_booking_per_slot",
             ),
         )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class NoteStatus(models.TextChoices):
+    LISTENING = "listening"  # the assistant is in the call
+    DRAFTED = "drafted"  # an AI draft waits for the therapist
+    CONFIRMED = "confirmed"  # the therapist confirmed it; the client sees it
+
+
+class SessionNote(models.Model):
+    """SPEC-0005: one session's transcript and summary, sealed under the client's data key."""
+
+    booking = models.OneToOneField(
+        Booking, on_delete=models.PROTECT, primary_key=True, related_name="note"
+    )
+    # One sealed piece per five minutes of one speaker, so appending never decrypts the rest.
+    transcript_ct = ArrayField(models.BinaryField(), default=list)
+    summary_ct = models.BinaryField(null=True)
+    status = models.CharField(
+        max_length=16, choices=NoteStatus.choices, default=NoteStatus.LISTENING
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    drafted_at = models.DateTimeField(null=True)
+    confirmed_at = models.DateTimeField(null=True)
 
     def __str__(self) -> str:
         return str(self.pk)

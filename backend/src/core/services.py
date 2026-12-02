@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import booking, sms, verification
+from core import booking, notes, sms, verification
 from core.access import authorize, name_location, read_name, read_phone, seal
 from core.crypto import aad, blind_index, encrypt, new_data_key, wrap
 from core.errors import (
@@ -156,6 +156,7 @@ def delete_account(account: Account) -> None:
         AuthSession.objects.filter(account=account, revoked_at=None).update(revoked_at=now)
         verification.forget(account)
         booking.forget(account)
+        notes.forget(account)
 
 
 def has_current_consent(account: Account) -> bool:
@@ -170,7 +171,8 @@ def list_consents(account: Account) -> QuerySet[Consent]:
 
 
 def grant_consent(account: Account, document: Document, version: str) -> None:
-    if settings.CONSENT_VERSIONS.get(document) != version:
+    current = settings.CONSENT_VERSIONS | settings.OPTIONAL_CONSENTS
+    if current.get(document) != version:
         raise OutdatedVersionError
     active = Consent.objects.filter(account=account, document=document, withdrawn_at=None)
     if not active.filter(version=version).exists():
@@ -179,6 +181,9 @@ def grant_consent(account: Account, document: Document, version: str) -> None:
 
 
 def withdraw_consent(account: Account, document: Document) -> None:
-    Consent.objects.filter(account=account, document=document, withdrawn_at=None).update(
-        withdrawn_at=timezone.now()
-    )
+    with transaction.atomic():
+        Consent.objects.filter(account=account, document=document, withdrawn_at=None).update(
+            withdrawn_at=timezone.now()
+        )
+        if document == Document.SESSION_AI:  # SPEC-0005: stop, and drop what nobody confirmed
+            notes.drop_unconfirmed(account)

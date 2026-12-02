@@ -45,12 +45,13 @@ services:
     environment:
       POSTGRES_USER: ${DB_APP_USER}
       POSTGRES_PASSWORD: ${DB_APP_PASSWORD}
+      LIVEKIT_HOST: http://livekit:7880
     ports: ["127.0.0.1:18082:8000"]
     depends_on:
       migrate: {condition: service_completed_successfully}
 
   # SPEC-0004: session reminders every 10 minutes, as the app role. A staging test number gets
-  # a log line instead of an SMS, as at sign-in.
+  # a log line instead of an SMS, as at sign-in. SPEC-0005: unconfirmed AI notes expire too.
   reminders:
     build: ../backend
     restart: unless-stopped
@@ -58,9 +59,40 @@ services:
     environment:
       POSTGRES_USER: ${DB_APP_USER}
       POSTGRES_PASSWORD: ${DB_APP_PASSWORD}
-    command: ["sh", "-c", "while true; do python manage.py send_reminders; sleep 600; done"]
+    command: ["sh", "-c", "while true; do python manage.py send_reminders; python manage.py expire_notes; sleep 600; done"]
     depends_on:
       migrate: {condition: service_completed_successfully}
+
+  # SPEC-0005: the call server (ADR 0007). Signalling only on localhost, for nginx's /livekit/;
+  # media and TURN on the public IP, which Cloudflare does not proxy.
+  livekit:
+    image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${LIVEKIT_NODE_IP}"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+      - "3478:3478/udp"
+
+  # SPEC-0005: the note-taking assistant. Joins only calls where both people agreed to an AI
+  # summary; sends their speech to Gemini; publishes nothing into the call.
+  assistant:
+    build: ../backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${DB_APP_USER}
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD}
+      LIVEKIT_HOST: http://livekit:7880
+    command: ["python", "manage.py", "session_assistant"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      livekit: {condition: service_started}
 
 volumes:
   pgdata:
