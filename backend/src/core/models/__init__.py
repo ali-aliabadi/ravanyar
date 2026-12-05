@@ -11,7 +11,7 @@ from core.models.accounts import (
     Role,
     SignInCode,
 )
-from core.models.booking import Booking, BookingStatus, Party, Slot
+from core.models.booking import Booking, BookingStatus, NoteStatus, Party, SessionNote, Slot
 from core.models.practice import (
     Credential,
     CredentialKind,
@@ -32,11 +32,13 @@ __all__ = [
     "CredentialKind",
     "Decision",
     "Document",
+    "NoteStatus",
     "Party",
     "Purpose",
     "RejectReason",
     "Review",
     "Role",
+    "SessionNote",
     "SignInCode",
     "Slot",
     "Specialty",

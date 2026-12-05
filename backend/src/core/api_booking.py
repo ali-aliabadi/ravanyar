@@ -30,6 +30,7 @@ class TherapistSlotOut(SlotOut):
 
     state: Literal["open", "booked", "cancelled"]
     client_name: str = ""
+    booking_id: UUID | None = None  # SPEC-0005: the booked session's id, to join its call
 
 
 class WeeklyIn(SlotIn):
@@ -52,6 +53,7 @@ class BookingOut(Schema):
     start_at: datetime
     status: BookingStatus
     cancelled_by: str
+    summary: bool = False  # SPEC-0005: the therapist confirmed a session summary
 
 
 def _booking_out(b: Booking) -> BookingOut:
@@ -62,13 +64,18 @@ def _booking_out(b: Booking) -> BookingOut:
         start_at=b.slot.start_at,
         status=BookingStatus(b.status),
         cancelled_by=b.cancelled_by,
+        summary=getattr(b, "summary", False),  # annotated in my_bookings only
     )
 
 
 def _slot_out(slot: Slot, names: dict[UUID, str]) -> TherapistSlotOut:
     state = slot.state  # type: ignore[attr-defined]  # annotated in my_slots
     return TherapistSlotOut(
-        id=slot.pk, start_at=slot.start_at, state=state, client_name=names.get(slot.pk, "")
+        id=slot.pk,
+        start_at=slot.start_at,
+        state=state,
+        client_name=names.get(slot.pk, ""),
+        booking_id=slot.booking_id,  # type: ignore[attr-defined]  # annotated in my_slots
     )
 
 

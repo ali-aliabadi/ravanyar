@@ -1,0 +1,68 @@
+"""SPEC-0005: joining a session's call, and its AI summary. Thin views, as in `api.py`."""
+
+from datetime import datetime
+from uuid import UUID
+
+from django.http import HttpRequest
+from ninja import Router, Schema, Status
+from pydantic import Field
+
+from core import calls, notes
+from core.auth import current
+from core.models import Role
+
+router = Router()
+
+
+class CallOut(Schema):
+    token: str  # LiveKit; the browser connects to /livekit on this origin
+    role: str  # "client" or "therapist"
+    closes_at: datetime
+    assistant: bool
+
+
+class NoteItemOut(Schema):
+    booking_id: UUID
+    start_at: datetime
+    status: str  # "drafted" or "confirmed"
+
+
+class NoteOut(Schema):
+    status: str  # "drafted" or "confirmed"
+    summary: str
+    transcript: str  # the therapist's only, and only until they confirm
+
+
+class NoteIn(Schema):
+    summary: str = Field(min_length=1, max_length=8000)
+
+
+@router.get("/bookings/{booking_id}/call", response=CallOut)
+def join_call(request: HttpRequest, booking_id: UUID) -> CallOut:
+    call = calls.join(current(request).account, booking_id)
+    return CallOut(
+        token=call.token, role=call.role, closes_at=call.closes_at, assistant=call.assistant
+    )
+
+
+@router.get("/therapist/notes", response=list[NoteItemOut])
+def my_notes(request: HttpRequest) -> list[NoteItemOut]:
+    return [
+        NoteItemOut(booking_id=n.pk, start_at=n.booking.slot.start_at, status=n.status)
+        for n in notes.list_for_therapist(current(request).account)
+    ]
+
+
+@router.get("/bookings/{booking_id}/note", response=NoteOut)
+def read_note(request: HttpRequest, booking_id: UUID) -> NoteOut:
+    account = current(request).account
+    if account.role == Role.THERAPIST:
+        note, summary, transcript = notes.for_therapist(account, booking_id)
+        return NoteOut(status=note.status, summary=summary, transcript=transcript)
+    return NoteOut(status="confirmed", summary=notes.for_client(account, booking_id), transcript="")
+
+
+@router.put("/bookings/{booking_id}/note", response={204: None})
+def confirm_note(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
+    notes.confirm(current(request).account, booking_id, payload.summary.strip())
+    return Status(204, None)

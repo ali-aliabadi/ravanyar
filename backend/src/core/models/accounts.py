@@ -57,6 +57,7 @@ class AuthSession(models.Model):
 class Document(models.TextChoices):
     TERMS = "terms"
     PRIVACY = "privacy"
+    SESSION_AI = "session_ai"  # SPEC-0005: optional; the session's speech to Gemini for a summary
 
 
 class Consent(models.Model):
@@ -78,6 +79,7 @@ class Purpose(models.TextChoices):
     CREDENTIALS = "credentials"
     BOOKING = "booking"  # SPEC-0004: a therapist reads the first name of a client booked with them
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder
+    SESSION_NOTE = "session_note"  # SPEC-0005: a therapist reads a session's transcript or draft
 
 
 class Decision(models.TextChoices):

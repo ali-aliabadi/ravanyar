@@ -51,6 +51,16 @@ AUTH_USER_MODEL = "core.Account"
 # The consent texts each version names. Publishing a new version means every account
 # accepts it again before using the API. Draft versions refuse to start in production.
 CONSENT_VERSIONS = {"terms": "terms-draft-0", "privacy": "privacy-draft-0"}
+# SPEC-0005: consents a person may give or not; no route requires them.
+OPTIONAL_CONSENTS = {"session_ai": "session-ai-draft-0"}
+
+# SPEC-0005: the LiveKit server, as the app reaches it. Browsers use /livekit on this origin.
+LIVEKIT_HOST = os.environ.get("LIVEKIT_HOST", "http://127.0.0.1:7880")
+LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "ravanyar")
+LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
+# SPEC-0005: Gemini drafts session summaries. Empty key: the assistant joins no call.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 
 KAVENEGAR_API_KEY = os.environ.get("KAVENEGAR_API_KEY", "")
 KAVENEGAR_TEMPLATE = os.environ.get("KAVENEGAR_TEMPLATE", "ravanyar-code")
