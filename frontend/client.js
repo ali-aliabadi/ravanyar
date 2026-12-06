@@ -28,7 +28,8 @@ const card = (p) => h("article", { class: "card profile-card" },
     h("div", {}, h("small", {}, "هزینهٔ هر جلسه"),
       h("strong", {}, p.fee_rial ? toman(p.fee_rial) : "—")),
     h("a", { class: "btn ghost small", href: `#find/${encodeURIComponent(p.id)}`,
-      "aria-label": `مشاهدهٔ پروفایل ${p.display_name}` }, "مشاهدهٔ پروفایل")));
+      "aria-label": `مشاهدهٔ پروفایل ${p.display_name}` }, "مشاهدهٔ پروفایل",
+      h("span", { class: "icon icon-arrow", "aria-hidden": "true" }))));
 
 // `moving`: the id of the client's booking being moved to one of these times, or "".
 async function pickSlot(button, p, slot, moving, view, ctx) {
@@ -196,7 +197,8 @@ async function renderSearch(view, ctx) {
     h("option", { value: "" }, "همهٔ تخصص‌ها"),
     Object.entries(SPECIALTIES).map(([v, t]) => h("option", { value: v, selected: v === specialty }, t)));
   const form = h("form", { class: "directory-search", role: "search" }, input, pick,
-    h("button", { class: "btn primary", type: "submit" }, "جست‌وجو"));
+    h("button", { class: "btn primary", type: "submit" },
+      h("span", { class: "icon icon-search", "aria-hidden": "true" }), "جست‌وجو"));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     query = input.value.trim();

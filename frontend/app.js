@@ -44,6 +44,7 @@ const DOCS = {
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
 const TABS = { client: clientTabs, therapist: therapistTabs, admin: adminTabs };
+const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
 
 let phone = "";
 let me = null;
@@ -72,7 +73,7 @@ function renderTabs() {
     class: t === active ? "tab active" : "tab",
     "aria-current": t === active ? "page" : null,
     href: `#${t.id}`,
-  }, t.label)));
+  }, TAB_ICONS[t.id] && h("span", { class: `icon icon-${TAB_ICONS[t.id]}`, "aria-hidden": "true" }), t.label)));
   return active;
 }
 
