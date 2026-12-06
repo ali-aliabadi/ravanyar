@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#2f5bea">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f1ea">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181b24">
   <title>روان‌یار</title>
   <link rel="preload" href="fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
@@ -14,67 +15,84 @@
 <body>
   <p class="staging" id="staging" hidden>نسخهٔ آزمایشی: ورود با شماره‌های تست، بدون پیامک. اطلاعات واقعی وارد نکنید.</p>
   <header class="bar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">ر</span>
-      <span>روان‌یار</span>
+    <div class="bar-inner">
+      <a class="brand" href="./">
+        <span class="logo" aria-hidden="true"></span>
+        <span>روان‌یار</span>
+      </a>
+      <nav class="tabs" id="tabs" aria-label="بخش‌ها" hidden></nav>
+      <button class="btn ghost small" id="logout" type="button" hidden>خروج</button>
     </div>
-    <button class="btn ghost small" id="logout" hidden>خروج</button>
   </header>
-  <nav class="tabs" id="tabs" aria-label="بخش‌ها" hidden></nav>
 
-  <main>
+  <main id="app">
     <p class="toast" id="toast" role="alert" hidden></p>
 
-    <!-- 1. Phone -->
-    <section class="card narrow" id="screen-phone" hidden>
-      <h1>ورود یا ثبت‌نام</h1>
-      <p class="muted" id="phone-hint">شمارهٔ موبایل خود را وارد کنید تا کد ورود برایتان پیامک شود.</p>
-      <form id="phone-form" novalidate>
-        <label class="field">
-          <span>شمارهٔ موبایل</span>
-          <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel"
-                 dir="ltr" placeholder="۰۹۱۲ ۳۴۵ ۶۷۸۹" required>
-        </label>
-        <button class="btn primary block" type="submit">دریافت کد</button>
-      </form>
-    </section>
+    <section class="view-state" id="screen-loading" role="status">در حال آماده‌سازی روان‌یار…</section>
+    <div class="auth-layout" id="auth-layout" hidden>
+      <div class="auth-content">
+        <section class="auth-screen" id="screen-phone" hidden aria-labelledby="phone-title">
+          <p class="auth-step">ورود یا ثبت‌نام</p>
+          <h1 id="phone-title">برای خودتان<br>وقت بگذارید.</h1>
+          <p class="auth-intro">درمانگر خود را پیدا کنید، جلسه رزرو کنید و آنلاین گفت‌وگو کنید.</p>
+          <form id="phone-form" novalidate>
+            <label class="field">
+              <span>شمارهٔ موبایل</span>
+              <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel"
+                     dir="ltr" placeholder="۰۹۱۲ ۳۴۵ ۶۷۸۹" required aria-describedby="phone-hint">
+            </label>
+            <p class="form-hint" id="phone-hint">کد ورود به همین شماره پیامک می‌شود.</p>
+            <button class="btn primary block auth-next" type="submit">
+              دریافت کد <span class="icon icon-arrow" aria-hidden="true"></span>
+            </button>
+          </form>
+        </section>
 
-    <!-- 2. Code, role and first consent -->
-    <section class="card narrow" id="screen-verify" hidden>
-      <h1>کد تأیید</h1>
-      <p class="muted"><span id="code-hint">کد ۶ رقمی ارسال‌شده به</span>
-        <b dir="ltr" id="sent-to"></b> را وارد کنید.
-        <button class="link" type="button" id="change-phone">تغییر شماره</button></p>
-      <form id="verify-form" novalidate>
-        <label class="field">
-          <span>کد ورود</span>
-          <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
-                 dir="ltr" maxlength="6" class="code" placeholder="––––––" required>
-        </label>
-
-        <fieldset class="field">
-          <legend>از روان‌یار به‌عنوان چه کسی استفاده می‌کنید؟</legend>
-          <div class="segmented">
-            <label><input type="radio" name="role" value="client" checked><span>مراجع</span></label>
-            <label><input type="radio" name="role" value="therapist"><span>درمانگر</span></label>
-            <label id="role-admin" hidden><input type="radio" name="role" value="admin"><span>مدیر (آزمایشی)</span></label>
+        <section class="auth-screen" id="screen-verify" hidden aria-labelledby="verify-title">
+          <p class="auth-step">تأیید شمارهٔ موبایل</p>
+          <h1 id="verify-title">کد ورود را وارد کنید.</h1>
+          <div class="auth-number">
+            <p class="muted"><span id="code-hint">کد ۶ رقمی ارسال‌شده به</span>
+              <b dir="ltr" id="sent-to"></b> را وارد کنید.</p>
+            <button class="link" type="button" id="change-phone">تغییر شماره</button>
           </div>
-          <small class="muted">اگر قبلاً حساب ساخته‌اید، نقش فعلی شما تغییر نمی‌کند.</small>
-        </fieldset>
+          <form id="verify-form" novalidate>
+            <label class="field">
+              <span>کد ورود</span>
+              <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
+                     dir="ltr" maxlength="6" class="code" placeholder="––––––" required>
+            </label>
 
-        <label class="check">
-          <input type="checkbox" id="agree" required>
-          <span>
-            <button class="link" type="button" data-doc="terms">شرایط استفاده</button> و
-            <button class="link" type="button" data-doc="privacy">سیاست حریم خصوصی</button>
-            را خوانده‌ام و می‌پذیرم.
-          </span>
-        </label>
+            <fieldset class="field">
+              <legend>از روان‌یار به‌عنوان چه کسی استفاده می‌کنید؟</legend>
+              <div class="segmented">
+                <label><input type="radio" name="role" value="client" checked><span>مراجع</span></label>
+                <label><input type="radio" name="role" value="therapist"><span>درمانگر</span></label>
+                <label id="role-admin" hidden><input type="radio" name="role" value="admin"><span>مدیر (آزمایشی)</span></label>
+              </div>
+              <small class="muted">اگر قبلاً حساب ساخته‌اید، نقش فعلی شما تغییر نمی‌کند.</small>
+            </fieldset>
 
-        <button class="btn primary block" type="submit">ورود</button>
-        <button class="btn ghost block" type="button" id="resend" disabled>ارسال دوباره</button>
-      </form>
-    </section>
+            <label class="check">
+              <input type="checkbox" id="agree" required>
+              <span>
+                <button class="link" type="button" data-doc="terms">شرایط استفاده</button> و
+                <button class="link" type="button" data-doc="privacy">سیاست حریم خصوصی</button>
+                را خوانده‌ام و می‌پذیرم.
+              </span>
+            </label>
+
+            <button class="btn primary block" type="submit">
+              ورود <span class="icon icon-arrow" aria-hidden="true"></span>
+            </button>
+            <button class="btn ghost block" type="button" id="resend" disabled>ارسال دوباره</button>
+          </form>
+        </section>
+      </div>
+      <div class="auth-visual" aria-hidden="true">
+        <img src="images/consultation-room.jpg" alt="">
+      </div>
+    </div>
 
     <!-- 3. Re-consent, when a document changed or was withdrawn -->
     <section class="card narrow" id="screen-consent" hidden>
@@ -112,13 +130,13 @@
     </section>
   </main>
 
-  <dialog id="doc-dialog">
+  <dialog id="doc-dialog" aria-labelledby="doc-title">
     <h2 id="doc-title"></h2>
     <div id="doc-body" class="doc-body"></div>
     <form method="dialog"><button class="btn primary block">بستن</button></form>
   </dialog>
 
-  <dialog id="confirm-dialog">
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <h2 id="confirm-title"></h2>
     <p class="muted" id="confirm-text"></p>
     <form method="dialog" class="actions">
