@@ -70,6 +70,8 @@ KAVENEGAR_REMINDER_TEMPLATE = os.environ.get("KAVENEGAR_REMINDER_TEMPLATE", "rav
 # Empty everywhere except prod.py, which allows them only on a pre-launch deployment.
 TEST_PHONES: frozenset[str] = frozenset()
 TEST_CODE = ""
+MOCK_STAGING = False
+MOCK_STAGING_GATE_KEY = ""
 
 # Uploads stay in memory and are encrypted before they are stored: never a plaintext temp
 # file on disk. A file over the limit finds no handler and is refused (SPEC-0003).

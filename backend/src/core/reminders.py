@@ -38,9 +38,11 @@ def send_due() -> int:
     for booking in due:
         client = booking.client
         # The system acts for the client on their own number: logged as their own read.
-        phone = read_phone(authorize(client, client, Purpose.REMINDER), client)
+        phone = None
+        if not settings.MOCK_STAGING:
+            phone = read_phone(authorize(client, client, Purpose.REMINDER), client)
         start = booking.slot.start_at.astimezone(TEHRAN)
-        if phone in settings.TEST_PHONES:
+        if phone is None or phone in settings.TEST_PHONES:
             log.warning("staging test reminder, no SMS booking=%s", booking.pk)
         else:
             try:

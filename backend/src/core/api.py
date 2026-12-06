@@ -4,6 +4,7 @@ Every route needs `consented` auth (the NinjaAPI default) unless it names anothe
 `test_default_deny_unit` fails when a new public route is not on its list.
 """
 
+import hmac
 from datetime import datetime
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from pydantic import Field, field_validator
 from core import services
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
+from core.errors import AccessDeniedError
 from core.models import Document, Role
 
 router = Router()
@@ -27,6 +29,7 @@ class Health(Schema):
 
 class HealthOut(Health):
     test_mode: bool
+    mock_staging: bool
 
 
 class PhoneIn(Schema):
@@ -87,9 +90,10 @@ class ConsentOut(Schema):
 
 @router.get("/health", response=HealthOut, auth=None)
 def health(request: HttpRequest) -> HealthOut:
-    """Liveness: the process is up. Touches nothing, so it never flaps. `test_mode` lets the
-    web client show a staging banner (SPEC-0002)."""
-    return HealthOut(status="ok", test_mode=bool(settings.TEST_PHONES))
+    """Liveness and the client-visible staging capabilities."""
+    return HealthOut(
+        status="ok", test_mode=bool(settings.TEST_PHONES), mock_staging=settings.MOCK_STAGING
+    )
 
 
 @router.get("/ready", response=Health, auth=None)
@@ -100,14 +104,24 @@ def ready(request: HttpRequest) -> Health:
     return Health(status="ready")
 
 
+def _require_mock_access(request: HttpRequest) -> None:
+    if settings.MOCK_STAGING:
+        supplied = request.headers.get("X-Ravanyar-Staging-Key", "")
+        expected = settings.MOCK_STAGING_GATE_KEY
+        if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
+            raise AccessDeniedError
+
+
 @router.post("/auth/code", response={202: Health}, auth=None)
 def request_code(request: HttpRequest, payload: PhoneIn) -> Status[Health]:
+    _require_mock_access(request)
     services.request_code(payload.phone)
     return Status(202, Health(status="sent"))
 
 
 @router.post("/auth/verify", response=TokenOut, auth=None)
 def verify_code(request: HttpRequest, payload: VerifyIn) -> TokenOut:
+    _require_mock_access(request)
     token = services.verify_code(
         payload.phone, payload.code, payload.role, payload.terms_version, payload.privacy_version
     )

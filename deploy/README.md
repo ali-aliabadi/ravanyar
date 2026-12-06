@@ -19,6 +19,20 @@ append-only trigger. `db-init.sh` only runs on an empty data volume.
 
 Back up `.env` (above all the two keys) somewhere other than this server.
 
+## Staging mocks
+
+Set `RAVANYAR_MOCK_STAGING=1` only on a pre-launch deployment with invented data and
+team-only access. Generate a random key with `secrets.token_urlsafe(32)` and set it as
+`RAVANYAR_MOCK_STAGING_GATE_KEY`. The trusted gateway must overwrite
+`X-Ravanyar-Staging-Key` with this key only after authenticating the tester. Never send
+the key to browsers. Verify the gate at the hostname and origin before enabling mocks.
+Recreate the app and reminder services after changing the setting. Ordinary testers
+enter the last six digits of their test number. Allowlisted admins use `RAVANYAR_TEST_CODE`.
+
+The checkout simulates payment in the browser and submits the normal booking only when
+the tester completes it. Mock sign-in challenges and sessions are usable only while
+mock mode is on. Do not reuse a staging database as the launch database.
+
 ## Calls and AI summaries (SPEC-0005)
 
 - **Firewall:** open TCP 7881, UDP 7882 and UDP 3478 to the world. Port 7880 stays on

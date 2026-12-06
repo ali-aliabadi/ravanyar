@@ -108,4 +108,18 @@ def test_test_phones_on_prelaunch(prod_env: pytest.MonkeyPatch) -> None:
 
 def test_no_test_phones_by_default(prod_env: pytest.MonkeyPatch) -> None:
     prod_env.setenv("RAVANYAR_PRELAUNCH", "1")
-    assert frozenset() == load_prod().TEST_PHONES
+    prod = load_prod()
+    assert frozenset() == prod.TEST_PHONES
+    assert not prod.MOCK_STAGING
+
+
+def test_mock_staging_requires_prelaunch(prod_env: pytest.MonkeyPatch) -> None:
+    prod_env.setattr("config.settings.base.CONSENT_VERSIONS", FINAL)
+    prod_env.setenv("RAVANYAR_MOCK_STAGING", "1")
+    with pytest.raises(ImproperlyConfigured, match="RAVANYAR_MOCK_STAGING"):
+        load_prod()
+    prod_env.setenv("RAVANYAR_PRELAUNCH", "1")
+    with pytest.raises(ImproperlyConfigured, match="RAVANYAR_MOCK_STAGING_GATE_KEY"):
+        load_prod()
+    prod_env.setenv("RAVANYAR_MOCK_STAGING_GATE_KEY", "test-" * 8)
+    assert load_prod().MOCK_STAGING

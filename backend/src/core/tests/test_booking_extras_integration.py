@@ -124,3 +124,18 @@ def test_reminders_like_sign_in_codes(
     assert real[3:] not in caplog.text and test[3:] not in caplog.text
     assert AccessLog.objects.filter(purpose=Purpose.REMINDER).count() == 2
     assert Booking.objects.filter(reminded_at__isnull=False).count() == 2
+
+
+def test_mock_staging_does_not_send_reminders(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot_id = slot(therapist(sign_in, 711), at(0, 5))
+    client = sign_in(make_phone(712))
+    assert post("/api/bookings", client, {"slot_id": slot_id}).status_code == 201
+    sent: list[str] = []
+    monkeypatch.setattr("core.sms.send_reminder", lambda phone, *_: sent.append(phone))
+    with override_settings(MOCK_STAGING=True):
+        call_command("send_reminders", stdout=StringIO())
+    assert sent == []
+    assert Booking.objects.get().reminded_at is not None
+    assert not AccessLog.objects.filter(purpose=Purpose.REMINDER).exists()

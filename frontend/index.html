@@ -28,7 +28,7 @@
     <!-- 1. Phone -->
     <section class="card narrow" id="screen-phone" hidden>
       <h1>ورود یا ثبت‌نام</h1>
-      <p class="muted">شمارهٔ موبایل خود را وارد کنید تا کد ورود برایتان پیامک شود.</p>
+      <p class="muted" id="phone-hint">شمارهٔ موبایل خود را وارد کنید تا کد ورود برایتان پیامک شود.</p>
       <form id="phone-form" novalidate>
         <label class="field">
           <span>شمارهٔ موبایل</span>
@@ -42,7 +42,8 @@
     <!-- 2. Code, role and first consent -->
     <section class="card narrow" id="screen-verify" hidden>
       <h1>کد تأیید</h1>
-      <p class="muted">کد ۶ رقمی ارسال‌شده به <b dir="ltr" id="sent-to"></b> را وارد کنید.
+      <p class="muted"><span id="code-hint">کد ۶ رقمی ارسال‌شده به</span>
+        <b dir="ltr" id="sent-to"></b> را وارد کنید.
         <button class="link" type="button" id="change-phone">تغییر شماره</button></p>
       <form id="verify-form" novalidate>
         <label class="field">
