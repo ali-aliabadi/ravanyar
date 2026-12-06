@@ -7,12 +7,15 @@ import pytest
 from django.test import Client
 from django.test.utils import override_settings
 
-from core.models import Account
-from core.tests.conftest import CURRENT, make_phone
+from core import services
+from core.models import Account, Role
+from core.tests.conftest import CURRENT, bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 JSON = "application/json"
 TEST_PHONE = make_phone(900)
+MOCK_GATE = "test-" * 8
+GATE_HEADER = {"X-Ravanyar-Staging-Key": MOCK_GATE}
 
 
 @pytest.fixture
@@ -54,3 +57,57 @@ def test_fixed_code_does_nothing_when_test_mode_is_off(sent_codes: dict[str, str
     client = Client()
     client.post("/api/auth/code", {"phone": TEST_PHONE}, JSON)
     assert TEST_PHONE in sent_codes  # an ordinary number again
+
+
+@override_settings(MOCK_STAGING=True, MOCK_STAGING_GATE_KEY=MOCK_GATE)
+def test_mock_code_for_any_valid_mobile(sent_codes: dict[str, str]) -> None:
+    client, phone = Client(headers=GATE_HEADER), make_phone(902)
+    assert Client().post("/api/auth/code", {"phone": phone}, JSON).status_code == 403
+    assert client.post("/api/auth/code", {"phone": phone}, JSON).status_code == 202
+    assert sent_codes == {}
+    assert verify(Client(), phone, phone[-6:]) == 403
+    assert verify(client, phone, "999999") == 400
+    assert verify(client, phone, phone[-6:]) == 200
+
+
+@override_settings(
+    MOCK_STAGING=True,
+    MOCK_STAGING_GATE_KEY=MOCK_GATE,
+    TEST_PHONES=frozenset({TEST_PHONE}),
+    TEST_CODE="424242",
+)
+def test_mock_admin_requires_the_allowlist_and_operator_code() -> None:
+    client, other_phone = Client(headers=GATE_HEADER), make_phone(903)
+    admin = {"role": "admin", **CURRENT}
+    assert client.post("/api/auth/code", {"phone": other_phone}, JSON).status_code == 202
+    body = {"phone": other_phone, "code": other_phone[-6:], **admin}
+    assert client.post("/api/auth/verify", body, JSON).status_code == 422
+
+    assert client.post("/api/auth/code", {"phone": TEST_PHONE}, JSON).status_code == 202
+    body = {"phone": TEST_PHONE, "code": TEST_PHONE[-6:], **admin}
+    assert client.post("/api/auth/verify", body, JSON).status_code == 400
+    body["code"] = "424242"
+    assert client.post("/api/auth/verify", body, JSON).status_code == 200
+    assert Account.objects.get().role == "admin"
+
+    other_admin = make_phone(904)
+    services._create(other_admin, Role.ADMIN)
+    with override_settings(TEST_PHONES=frozenset({other_admin})):
+        assert client.post("/api/auth/code", {"phone": other_admin}, JSON).status_code == 202
+        assert verify(client, other_admin, other_admin[-6:]) == 400
+        assert verify(client, other_admin, "424242") == 200
+
+
+def test_mock_challenge_and_session_end_when_mode_is_disabled() -> None:
+    client, phone, unverified = Client(headers=GATE_HEADER), make_phone(905), make_phone(906)
+    with override_settings(MOCK_STAGING=True, MOCK_STAGING_GATE_KEY=MOCK_GATE):
+        assert client.post("/api/auth/code", {"phone": phone}, JSON).status_code == 202
+        body = {"phone": phone, "code": phone[-6:], "role": "client", **CURRENT}
+        response = client.post("/api/auth/verify", body, JSON)
+        assert response.status_code == 200
+        token = response.json()["token"]
+        assert client.get("/api/me", **bearer(token)).status_code == 200
+        assert client.post("/api/auth/code", {"phone": unverified}, JSON).status_code == 202
+
+    assert client.get("/api/me", **bearer(token)).status_code == 401
+    assert verify(client, unverified, unverified[-6:]) == 400

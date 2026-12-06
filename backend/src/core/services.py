@@ -33,12 +33,14 @@ log = logging.getLogger(__name__)
 
 
 def _code_hash(phone_index: str, code: str) -> str:
-    return blind_index(f"code:{phone_index}:{code}")
+    purpose = "mock-code" if settings.MOCK_STAGING else "code"
+    return blind_index(f"{purpose}:{phone_index}:{code}")
 
 
 def token_hash(token: str) -> str:
     """256 random bits: an unkeyed hash is enough, unlike a phone number's."""
-    return hashlib.sha256(token.encode()).hexdigest()
+    scoped_token = f"mock:{token}" if settings.MOCK_STAGING else token
+    return hashlib.sha256(scoped_token.encode()).hexdigest()
 
 
 def request_code(phone: str) -> None:
@@ -52,11 +54,14 @@ def request_code(phone: str) -> None:
     if recent.count() >= CODES_PER_HOUR or recent.filter(created_at__gte=now - RESEND_AFTER):
         raise RateLimitedError
     test = phone in settings.TEST_PHONES
-    code = settings.TEST_CODE if test else f"{secrets.randbelow(10**6):06d}"
+    if settings.MOCK_STAGING:
+        code = phone[-6:]
+    else:
+        code = settings.TEST_CODE if test else f"{secrets.randbelow(10**6):06d}"
     row = SignInCode.objects.create(
         phone_index=index, code_hash=_code_hash(index, code), expires_at=now + CODE_TTL
     )
-    if test:  # SPEC-0002: staging test number, no SMS
+    if settings.MOCK_STAGING or test:
         log.warning("staging test sign-in code issued")
         return
     try:
@@ -86,13 +91,21 @@ def verify_code(phone: str, code: str, role: Role, terms: str, privacy: str) -> 
         )
         if challenge is None or challenge.expires_at <= now or challenge.attempts >= MAX_ATTEMPTS:
             raise CodeRejectedError
+        account = Account.objects.filter(phone_index=index).first()
+        admin = role == Role.ADMIN or (account and account.role == Role.ADMIN)
+        if settings.MOCK_STAGING and admin:
+            # Privileged sign-in still needs the operator code, including returning admins.
+            admin_code = phone in settings.TEST_PHONES and hmac.compare_digest(
+                code, settings.TEST_CODE
+            )
+            code = phone[-6:] if admin_code else ""
         if hmac.compare_digest(challenge.code_hash, _code_hash(index, code)):
             challenge.used_at = now
-            account = Account.objects.filter(phone_index=index).first() or _create(phone, role)
+            account = account or _create(phone, role)
             grant_consent(account, Document.TERMS, terms)
             grant_consent(account, Document.PRIVACY, privacy)
             token = _new_session(account)
-            if phone in settings.TEST_PHONES:
+            if settings.MOCK_STAGING or phone in settings.TEST_PHONES:
                 log.warning("staging test sign-in account=%s", account.pk)
         else:
             challenge.attempts += 1

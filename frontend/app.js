@@ -47,7 +47,7 @@ const TABS = { client: clientTabs, therapist: therapistTabs, admin: adminTabs };
 
 let phone = "";
 let me = null;
-let testMode = false;
+let mockStaging = false;
 let resendTimer = 0;
 
 function show(name) {
@@ -85,7 +85,7 @@ async function route() {
   view.replaceChildren(h("p", { class: "muted" }, "در حال بارگذاری…"));
   show("view");
   try {
-    await tab.render(view, { me, testMode, rerender: route });
+    await tab.render(view, { me, mockStaging, rerender: route });
   } catch (err) {
     if (err.status === 401) return signedOut();
     view.replaceChildren();
@@ -104,9 +104,10 @@ function startResendCountdown() {
   clearInterval(resendTimer);
   let left = 60; // RESEND_AFTER in the backend
   const btn = $("resend");
+  const label = mockStaging ? "دریافت دوبارهٔ کد" : "ارسال دوباره";
   btn.disabled = true;
   const tick = () => {
-    btn.textContent = left > 0 ? `ارسال دوباره (${fa(left)} ثانیه)` : "ارسال دوباره";
+    btn.textContent = left > 0 ? `${label} (${fa(left)} ثانیه)` : label;
     if (left-- <= 0) { clearInterval(resendTimer); btn.disabled = false; }
   };
   tick();
@@ -117,6 +118,13 @@ async function sendCode() {
   await api("POST", "/auth/code", { phone });
   $("sent-to").textContent = fa(phone);
   startResendCountdown();
+}
+
+function showCodeHint() {
+  const role = new FormData($("verify-form")).get("role");
+  $("code-hint").textContent = role === "admin"
+    ? "کد مخصوص مدیر آزمایشی برای شمارهٔ"
+    : "شش رقم آخر شمارهٔ";
 }
 
 async function load() {
@@ -250,10 +258,13 @@ document.addEventListener("DOMContentLoaded", () => {
       await load();
     });
   });
+  $("verify-form").addEventListener("change", (e) => {
+    if (mockStaging && e.target.name === "role") showCodeHint();
+  });
 
   $("resend").addEventListener("click", (e) => busy(e.currentTarget, async () => {
     await sendCode();
-    toast("کد جدید ارسال شد.", true);
+      toast(mockStaging ? "کد آزمایشی دوباره فعال شد." : "کد جدید ارسال شد.", true);
   }));
 
   $("change-phone").addEventListener("click", () => { clearInterval(resendTimer); show("phone"); });
@@ -289,15 +300,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // SPEC-0002: staging banner when the backend runs with test numbers.
-  // Test numbers may also sign in as admin there (SPEC-0003).
   api("GET", "/health").then((health) => {
-    testMode = Boolean(health && health.test_mode);
-    $("staging").hidden = !testMode;
-    $("role-admin").hidden = !testMode;
-  }).catch(() => null);
-  window.addEventListener("hashchange", route);
-
-  if (store.get("token")) load();
-  else show("phone");
+    mockStaging = Boolean(health?.mock_staging);
+    $("staging").hidden = !mockStaging && !health?.test_mode;
+    $("role-admin").hidden = !health?.test_mode;
+    if (mockStaging) {
+      $("phone-hint").textContent = "یک شمارهٔ موبایل آزمایشی وارد کنید. کد ورود شش رقم آخر آن است.";
+      showCodeHint();
+    }
+  }).catch(() => null).finally(() => {
+    window.addEventListener("hashchange", route);
+    if (store.get("token")) load();
+    else show("phone");
+  });
 });

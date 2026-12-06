@@ -24,23 +24,51 @@ const card = (p) => h("div", { class: "card" },
   facts(p));
 
 // `moving`: the id of the client's booking being moved to one of these times, or "".
-async function pickSlot(button, p, slot, moving) {
+async function pickSlot(button, p, slot, moving, view, ctx) {
+  const book = async () => {
+    await api("POST", moving ? `/bookings/${moving}/move` : "/bookings", { slot_id: slot.id });
+    flash = moving ? "جلسه جابه‌جا شد." : ctx.mockStaging
+      ? "پرداخت خیالی انجام شد و جلسه رزرو شد." : "جلسه رزرو شد.";
+    location.hash = "bookings";
+  };
+  if (ctx.mockStaging && !moving) return renderMockCheckout(view, p, slot, ctx.rerender, book);
   const [title, verb] = moving ? ["جابه‌جایی جلسه", "جابه‌جایی"] : ["رزرو جلسه", "رزرو"];
   if (!await confirmAction(title, `جلسه با ${p.display_name}، ${when(slot.start_at)}؟`, verb)) return;
-  busy(button, async () => {
-    await api("POST", moving ? `/bookings/${moving}/move` : "/bookings", { slot_id: slot.id });
-    flash = moving ? "جلسه جابه‌جا شد." : "جلسه رزرو شد.";
-    location.hash = "bookings";
-  });
+  await busy(button, book);
 }
 
-async function renderProfile(view, id, moving) {
+function renderMockCheckout(view, profile, slot, goBack, book) {
+  const title = h("h1", { id: "checkout-title", tabindex: -1 }, "صندوق خیالی روان‌یار");
+  const back = h("button", { class: "btn ghost", type: "button", onclick: goBack }, "بازگشت به زمان‌ها");
+  const pay = h("button", {
+    class: "btn primary", type: "button", onclick: async () => {
+      back.disabled = true;
+      try { await busy(pay, book); }
+      finally { back.disabled = false; }
+    },
+  }, "پرداخت آزمایشی و رزرو");
+  view.replaceChildren(h("section", { class: "mock-checkout", "aria-labelledby": title.id },
+    h("header", { class: "mock-checkout-head" },
+      h("div", {}, chip("محیط آزمایشی"), title, h("p", {}, "کیف پول خیالی‌تان آماده است.")),
+      h("span", { class: "mock-checkout-icon", "aria-hidden": "true" }, "✦")),
+    h("div", { class: "mock-checkout-body stack" },
+      h("dl", { class: "rows" },
+        h("div", {}, h("dt", {}, "جلسه"), h("dd", {}, profile.display_name)),
+        h("div", {}, h("dt", {}, "زمان به وقت تهران"), h("dd", {}, when(slot.start_at))),
+        h("div", {}, h("dt", {}, "پرداخت‌کننده"), h("dd", {}, "مراجع آزمایشی")),
+        h("div", {}, h("dt", {}, "مبلغ نمایشی"), h("dd", {}, toman(profile.fee_rial ?? 0)))),
+      h("p", { class: "mock-checkout-note" }, "هیچ پولی کم نمی‌شود. حتی قلک هم می‌تواند راحت بخوابد."),
+      h("div", { class: "mock-checkout-actions" }, pay, back))));
+  title.focus();
+}
+
+async function renderProfile(view, id, moving, ctx) {
   const path = `/therapists/${encodeURIComponent(id)}`;
   const [p, slots] = await Promise.all([api("GET", path), api("GET", `${path}/slots`)]);
   const days = [...byDay(slots)].map(([, list]) => h("div", { class: "stack" },
     h("h3", {}, faDay(list[0].start_at)),
     h("div", { class: "row" }, list.map((s) => h("button", {
-      class: "btn ghost small", onclick: (e) => pickSlot(e.currentTarget, p, s, moving),
+      class: "btn ghost small", onclick: (e) => pickSlot(e.currentTarget, p, s, moving, view, ctx),
     }, faTime(s.start_at))))));
   view.replaceChildren(
     h("div", { class: "row" },
@@ -120,9 +148,9 @@ async function renderBookings(view, ctx) {
   if (flash) { toast(flash, true); flash = ""; }
 }
 
-async function renderSearch(view) {
+async function renderSearch(view, ctx) {
   const [, id, mode, moving] = location.hash.split("/"); // #find/<therapist>[/move/<booking>]
-  if (id) return renderProfile(view, id, mode === "move" ? moving : "");
+  if (id) return renderProfile(view, id, mode === "move" ? moving : "", ctx);
 
   let page = 1;
   const results = h("div", { class: "stack" });

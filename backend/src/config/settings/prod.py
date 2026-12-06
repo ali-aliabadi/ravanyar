@@ -19,6 +19,12 @@ LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET")  # SPEC-0005: signs call tokens
 
 # Pre-launch deployments (AGENTS.md §1) hold no real users, so draft consent texts are allowed.
 PRELAUNCH = env("RAVANYAR_PRELAUNCH", "") == "1"
+MOCK_STAGING = env("RAVANYAR_MOCK_STAGING", "") == "1"
+if MOCK_STAGING and not PRELAUNCH:
+    raise ImproperlyConfigured("RAVANYAR_MOCK_STAGING needs RAVANYAR_PRELAUNCH=1")
+MOCK_STAGING_GATE_KEY = env("RAVANYAR_MOCK_STAGING_GATE_KEY", "")
+if MOCK_STAGING and (len(MOCK_STAGING_GATE_KEY) < 32 or not MOCK_STAGING_GATE_KEY.isascii()):
+    raise ImproperlyConfigured("RAVANYAR_MOCK_STAGING_GATE_KEY needs at least 32 ASCII characters")
 VERSIONS = [*CONSENT_VERSIONS.values(), *OPTIONAL_CONSENTS.values()]
 if not PRELAUNCH and any("-draft-" in version for version in VERSIONS):
     raise ImproperlyConfigured("placeholder consent versions cannot run in production (SPEC-0001)")
