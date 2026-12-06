@@ -23,6 +23,7 @@ ENV = {
     "RAVANYAR_MASTER_KEY": GOOD_KEY,
     "RAVANYAR_BLIND_INDEX_KEY": GOOD_KEY,
     "KAVENEGAR_API_KEY": "x",
+    "LIVEKIT_API_SECRET": "x",
 }
 FINAL = {"terms": "terms-1", "privacy": "privacy-1"}
 
@@ -31,6 +32,7 @@ FINAL = {"terms": "terms-1", "privacy": "privacy-1"}
 def prod_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr("config.settings.base.OPTIONAL_CONSENTS", {"session_ai": "session-ai-1"})
     yield monkeypatch
     sys.modules.pop("config.settings.prod", None)
 
@@ -60,6 +62,13 @@ def test_bad_or_missing_key_refuses_start(
 
 
 def test_prod_refuses_draft_consent(prod_env: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ImproperlyConfigured, match="consent"):
+        load_prod()
+
+
+def test_prod_refuses_draft_optional_consent(prod_env: pytest.MonkeyPatch) -> None:
+    prod_env.setattr("config.settings.base.CONSENT_VERSIONS", FINAL)
+    prod_env.setattr("config.settings.base.OPTIONAL_CONSENTS", {"session_ai": "session-ai-draft-0"})
     with pytest.raises(ImproperlyConfigured, match="consent"):
         load_prod()
 

@@ -4,12 +4,15 @@ import {
   $, api, busy, confirmAction, fa, h, message, setSignedOutHandler, store, toast,
 } from "./lib.js";
 import { tabs as adminTabs } from "./admin.js";
+import { leaveCall } from "./call.js";
 import { tabs as clientTabs } from "./client.js";
 import { tabs as therapistTabs } from "./therapist.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
 // from the API once versions change more than once.
 const VERSIONS = { terms: "terms-draft-0", privacy: "privacy-draft-0" };
+// SPEC-0005: optional, off until given; mirrors OPTIONAL_CONSENTS in backend settings.
+const OPTIONAL = { session_ai: "session-ai-draft-0" };
 
 const DOCS = {
   terms: {
@@ -23,6 +26,17 @@ const DOCS = {
     body: "شمارهٔ موبایل شما پیش از ذخیره با کلیدی مخصوص خودتان رمزنگاری می‌شود. " +
       "اطلاعات شما بدون رضایت جداگانه با هیچ شخص یا سرویس دیگری به اشتراک گذاشته نمی‌شود " +
       "و با حذف حساب، کلید رمزنگاری نابود می‌شود. " +
+      "این متن پیش‌نویس است و متن نهایی پیش از راه‌اندازی منتشر می‌شود.",
+  },
+  session_ai: {
+    title: "خلاصهٔ هوشمند جلسه (اختیاری)",
+    body: "اگر شما و طرف مقابل جلسه هر دو این گزینه را روشن کنید، یک دستیار یادداشت وارد " +
+      "جلسهٔ آنلاین می‌شود. صدای گفت‌وگو تکه‌تکه برای سرویس Gemini شرکت Google فرستاده " +
+      "می‌شود تا به متن تبدیل و خلاصه شود؛ نام، شماره یا مشخصات شما همراه آن فرستاده " +
+      "نمی‌شود و صدا جایی ذخیره نمی‌شود. خلاصه ابتدا فقط به درمانگر نشان داده می‌شود و پس از " +
+      "بازبینی و تأیید او برای مراجع هم نمایش داده می‌شود. متن کامل گفت‌وگو پس از تأیید " +
+      "خلاصه، یا حداکثر ۱۴ روز بعد، پاک می‌شود. هر زمان می‌توانید این گزینه را خاموش کنید؛ " +
+      "دستیار فوراً جلسه را ترک می‌کند و پیش‌نویس‌های تأییدنشده پاک می‌شوند. " +
       "این متن پیش‌نویس است و متن نهایی پیش از راه‌اندازی منتشر می‌شود.",
   },
 };
@@ -61,6 +75,7 @@ function renderTabs() {
 
 async function route() {
   if (!me) return;
+  leaveCall(); // any navigation ends a call; the call screen starts its own again
   const tab = renderTabs();
   if (tab === ACCOUNT) {
     await renderConsents();
@@ -155,6 +170,20 @@ async function renderConsents() {
       return [chip, btn];
     }));
   }
+  if (me.role === "admin") return;
+  for (const [doc, version] of Object.entries(OPTIONAL)) {
+    const active = all.find((c) => c.document === doc && c.version === version && !c.withdrawn_at);
+    list.append(docItem(doc, () => {
+      const chip = h("span", { class: active ? "chip ok" : "chip off" }, active ? "روشن" : "خاموش");
+      const btn = h("button", { class: "btn ghost small", type: "button" }, active ? "خاموش کردن" : "روشن کردن");
+      btn.addEventListener("click", () => (active ? withdraw(doc, btn) : busy(btn, async () => {
+        await api("POST", "/me/consents", { document: doc, version });
+        await renderConsents();
+        toast("خلاصهٔ هوشمند جلسه روشن شد.", true);
+      })));
+      return [chip, btn];
+    }));
+  }
 }
 
 async function renderMissing() {
@@ -178,9 +207,12 @@ function openDoc(doc) {
 }
 
 async function withdraw(doc, btn) {
+  const optional = doc in OPTIONAL;
   const ok = await confirmAction(
     `پس گرفتن رضایت «${DOCS[doc].title}»`,
-    "تا وقتی دوباره نپذیرید، به حساب خود دسترسی نخواهید داشت.",
+    optional
+      ? "دستیار یادداشت دیگر به جلسه‌های شما نمی‌پیوندد و پیش‌نویس‌های تأییدنشده پاک می‌شوند."
+      : "تا وقتی دوباره نپذیرید، به حساب خود دسترسی نخواهید داشت.",
     "پس گرفتن",
   );
   if (!ok) return;

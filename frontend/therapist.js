@@ -1,9 +1,11 @@
 // Therapist screens. SPEC-0003: profile, credential upload, submit for review.
 // SPEC-0004: publish free times and see which are booked (never by whom).
+// SPEC-0005: join a session's call; review, edit and confirm AI summary drafts.
 import {
   MAX_SPECIALTIES, SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDate, faDay,
   faTime, field, h, tehranDay, tehranIso, toast,
 } from "./lib.js";
+import { callOpen, renderCall } from "./call.js";
 
 export const STATUS = {
   draft: ["پیش‌نویس", ""],
@@ -143,16 +145,23 @@ function slotItem(s, ctx) {
     if (!await confirmAction(title, text, yes)) return;
     busy(btn, async () => { await api(method, path); await ctx.rerender(); toast(done, true); });
   } }, yes);
+  const future = new Date(s.start_at) > Date.now();
   return h("li", {},
     h("div", { class: "meta" }, h("span", {}, faTime(s.start_at)), chip(label, kind),
       s.client_name && h("small", {}, s.client_name)),
-    s.state === "open" && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
+    s.state === "booked" && s.booking_id && callOpen(s.start_at) && h("button", {
+      class: "btn primary small", onclick: () => { location.hash = `slots/call/${s.booking_id}`; },
+    }, "ورود به جلسه"),
+    s.state === "booked" && future && !callOpen(s.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
+    s.state === "open" && future && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
       "DELETE", `/therapist/slots/${s.id}`, "حذف شد."),
-    s.state === "booked" && act("لغو جلسه", "این جلسه رزرو شده است. لغو شود؟ این زمان دوباره پیشنهاد نمی‌شود.",
+    s.state === "booked" && future && act("لغو جلسه", "این جلسه رزرو شده است. لغو شود؟ این زمان دوباره پیشنهاد نمی‌شود.",
       "لغو جلسه", "POST", `/therapist/slots/${s.id}/cancel`, "جلسه لغو شد."));
 }
 
 async function renderSlots(view, ctx) {
+  const [, sub, bookingId] = location.hash.split("/"); // #slots/call/<booking>
+  if (sub === "call") return renderCall(view, bookingId, "slots");
   const p = await api("GET", "/therapist/profile");
   const hero = h("div", { class: "hero" }, h("h1", {}, "زمان‌های من"),
     h("p", { class: "muted" }, "زمان‌هایی که برای جلسه آزادید. ساعت‌ها به وقت تهران و هر جلسه ۵۰ دقیقه است."));
@@ -200,7 +209,46 @@ async function renderSlots(view, ctx) {
       ...(list.length ? list : [h("p", { class: "muted" }, "هنوز زمانی اعلام نکرده‌اید.")])));
 }
 
+// SPEC-0005: the AI draft is the therapist's to edit; the client sees only what they confirm.
+async function openNote(item, n, ctx) {
+  const note = await api("GET", `/bookings/${n.booking_id}/note`);
+  const text = h("textarea", { rows: 10, maxlength: 8000, "aria-label": "متن خلاصه" });
+  text.value = note.summary;
+  const save = h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
+    if (!text.value.trim()) return toast("متن خلاصه خالی است.");
+    await api("PUT", `/bookings/${n.booking_id}/note`, { summary: text.value.trim() });
+    await ctx.rerender();
+    toast("خلاصه تأیید شد و مراجع آن را می‌بیند.", true);
+  }) }, note.status === "confirmed" ? "ذخیرهٔ تغییرات" : "تأیید و ارسال به مراجع");
+  item.append(h("div", { class: "note stack" },
+    note.status === "drafted" && h("p", { class: "muted" },
+      "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
+    text,
+    note.transcript && h("details", {}, h("summary", {}, "متن کامل گفت‌وگو"),
+      h("p", { class: "transcript" }, note.transcript)),
+    h("div", { class: "row" }, save)));
+}
+
+async function renderNotes(view, ctx) {
+  const list = await api("GET", "/therapist/notes");
+  const items = list.map((n) => {
+    const item = h("li", { class: "wide" });
+    const open = h("button", { class: "btn ghost small", type: "button",
+      onclick: (e) => busy(e.currentTarget, async () => { e.currentTarget.remove(); await openNote(item, n, ctx); }) },
+    "باز کردن");
+    item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
+      n.status === "drafted" ? chip("در انتظار تأیید شما", "warn") : chip("تأیید شده", "ok")), open);
+    return item;
+  });
+  view.replaceChildren(
+    h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها"),
+      h("p", { class: "muted" }, "فقط جلسه‌هایی که شما و مراجع هر دو «خلاصهٔ هوشمند جلسه» را روشن کرده بودید.")),
+    h("div", { class: "card" }, items.length ? h("ul", { class: "docs" }, items)
+      : h("p", { class: "muted" }, "هنوز خلاصه‌ای نیست.")));
+}
+
 export const tabs = [
   { id: "profile", label: "پروفایل حرفه‌ای", render: renderProfile },
   { id: "slots", label: "زمان‌های من", render: renderSlots },
+  { id: "notes", label: "خلاصه‌ها", render: renderNotes },
 ];

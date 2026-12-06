@@ -4,6 +4,7 @@
 import {
   SPECIALTIES, api, busy, byDay, chip, confirmAction, faDay, faTime, h, specialtyNames, toast, toman,
 } from "./lib.js";
+import { callOpen, renderCall } from "./call.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -71,10 +72,23 @@ function nameCard(me) {
     form);
 }
 
+// SPEC-0005: the therapist's confirmed summary, opened in place.
+const summaryButton = (b) => h("button", { class: "btn ghost small", onclick: (e) => {
+  const btn = e.currentTarget;
+  busy(btn, async () => {
+    const note = await api("GET", `/bookings/${b.id}/note`);
+    btn.replaceWith(h("div", { class: "note" }, h("strong", {}, "خلاصهٔ جلسه"), h("p", {}, note.summary)));
+  });
+} }, "خلاصهٔ جلسه");
+
 async function renderBookings(view, ctx) {
+  const [, sub, bookingId] = location.hash.split("/"); // #bookings/call/<booking>
+  if (sub === "call") return renderCall(view, bookingId, "bookings");
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();
-  const upcoming = all.filter((b) => b.status === "booked" && new Date(b.start_at) > now).reverse();
+  // A session stays here while its call is open (SPEC-0005), not only until it starts.
+  const upcoming = all.filter((b) => b.status === "booked"
+    && (new Date(b.start_at) > now || callOpen(b.start_at))).reverse();
   const rest = all.filter((b) => !upcoming.includes(b));
   const item = (b, ...end) => h("li", {},
     h("div", { class: "meta" }, h("span", {}, b.therapist_name || "درمانگر"), h("small", {}, when(b.start_at))), ...end);
@@ -88,15 +102,19 @@ async function renderBookings(view, ctx) {
     h("div", { class: "card" }, h("h2", {}, "جلسه‌های پیش رو"),
       upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => item(b,
         h("div", { class: "row" },
-          h("button", { class: "btn ghost small", onclick: () => { location.hash = `find/${b.therapist_id}/move/${b.id}`; } },
-            "جابه‌جایی"),
-          cancel(b)))))
+          callOpen(b.start_at) && h("button", { class: "btn primary small",
+            onclick: () => { location.hash = `bookings/call/${b.id}`; } }, "ورود به جلسه"),
+          !callOpen(b.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
+          new Date(b.start_at) > now && h("button", { class: "btn ghost small",
+            onclick: () => { location.hash = `find/${b.therapist_id}/move/${b.id}`; } }, "جابه‌جایی"),
+          new Date(b.start_at) > now && cancel(b)))))
         : h("div", { class: "stack" }, h("p", { class: "muted" }, "جلسهٔ رزرو شده‌ای ندارید."),
           h("button", { class: "btn primary", onclick: () => { location.hash = "find"; } }, "یافتن درمانگر"))),
     ...(rest.length ? [h("div", { class: "card" }, h("h2", {}, "گذشته و لغو شده"),
       h("ul", { class: "docs" }, rest.map((b) => item(b,
-        chip(`${STATUS[b.status][0]} ${b.status === "cancelled" ? BY[b.cancelled_by] || "" : ""}`.trim(),
-          STATUS[b.status][1])))))] : []),
+        b.summary ? summaryButton(b)
+          : chip(`${STATUS[b.status][0]} ${b.status === "cancelled" ? BY[b.cancelled_by] || "" : ""}`.trim(),
+            STATUS[b.status][1])))))] : []),
     nameCard(me),
   );
   if (flash) { toast(flash, true); flash = ""; }
