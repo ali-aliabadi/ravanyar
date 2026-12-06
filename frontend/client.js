@@ -2,7 +2,7 @@
 // SPEC-0004: book one of their free times, and see or cancel your bookings.
 // The search text says what someone needs help with: it stays in memory, never in the URL.
 import {
-  SPECIALTIES, api, busy, byDay, chip, confirmAction, faDay, faTime, h, specialtyNames, toast, toman,
+  SPECIALTIES, api, busy, byDay, chip, confirmAction, fa, faDay, faTime, h, specialtyNames, toast, toman,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 
@@ -17,11 +17,18 @@ const facts = (p) => h("dl", { class: "rows" },
   p.specialties.length > 0 && h("div", {}, h("dt", {}, "تخصص"), h("dd", {}, specialtyNames(p.specialties))),
   h("div", {}, h("dt", {}, "هزینهٔ هر جلسه"), h("dd", {}, p.fee_rial ? toman(p.fee_rial) : "—")));
 
-const card = (p) => h("div", { class: "card" },
-  h("div", { class: "row" }, h("h2", { class: "grow" }, p.display_name),
-    h("button", { class: "btn ghost small", onclick: () => { location.hash = `find/${p.id}`; } },
-      "مشاهدهٔ پروفایل")),
-  facts(p));
+const card = (p) => h("article", { class: "card profile-card" },
+  h("div", { class: "profile-identity" },
+    h("span", { class: "profile-monogram", "aria-hidden": "true" },
+      p.display_name.trim().replace(/^دکتر\s+/, "").charAt(0) || "ر"),
+    h("div", {}, h("h2", {}, p.display_name), h("p", { class: "muted" }, p.title))),
+  p.specialties.length > 0 && h("p", { class: "profile-specialties" },
+    p.specialties.map((code) => chip(SPECIALTIES[code] || code))),
+  h("div", { class: "profile-card-footer" },
+    h("div", {}, h("small", {}, "هزینهٔ هر جلسه"),
+      h("strong", {}, p.fee_rial ? toman(p.fee_rial) : "—")),
+    h("a", { class: "btn ghost small", href: `#find/${encodeURIComponent(p.id)}`,
+      "aria-label": `مشاهدهٔ پروفایل ${p.display_name}` }, "مشاهدهٔ پروفایل")));
 
 // `moving`: the id of the client's booking being moved to one of these times, or "".
 async function pickSlot(button, p, slot, moving, view, ctx) {
@@ -71,9 +78,10 @@ async function renderProfile(view, id, moving, ctx) {
       class: "btn ghost small", onclick: (e) => pickSlot(e.currentTarget, p, s, moving, view, ctx),
     }, faTime(s.start_at))))));
   view.replaceChildren(
-    h("div", { class: "row" },
-      h("button", { class: "btn ghost small", onclick: () => { location.hash = "find"; } }, "بازگشت به نتایج")),
-    h("div", { class: "card" }, h("h1", {}, p.display_name), facts(p), p.bio && h("p", {}, p.bio)),
+    h("div", { class: "hero stack" },
+      h("a", { class: "link back-link", href: "#find" }, "بازگشت به نتایج"),
+      h("h1", {}, p.display_name)),
+    h("div", { class: "card stack" }, facts(p), p.bio && h("p", {}, p.bio)),
     h("div", { class: "card" }, h("h2", {}, moving ? "زمان جدید جلسه را انتخاب کنید" : "زمان‌های آزاد"),
       h("p", { class: "muted" }, "ساعت‌ها به وقت تهران است. هر جلسه ۵۰ دقیقه است."),
       ...(days.length ? days : [h("p", { class: "muted" }, "فعلاً زمان آزادی اعلام نشده است.")])),
@@ -153,27 +161,41 @@ async function renderSearch(view, ctx) {
   if (id) return renderProfile(view, id, mode === "move" ? moving : "", ctx);
 
   let page = 1;
-  const results = h("div", { class: "stack" });
+  const results = h("div", { class: "directory-grid" });
+  const summary = h("p", { class: "directory-summary", role: "status" }, "در حال جست‌وجو…");
   const more = h("button", { class: "btn ghost block", type: "button", hidden: true }, "نتایج بیشتر");
   async function load(reset) {
-    if (reset) page = 1;
-    const data = await api("POST", `/therapists/search?page=${page}`, { q: query, specialty: specialty || null });
+    const nextPage = reset ? 1 : page + 1;
+    const data = await api("POST", `/therapists/search?page=${nextPage}`, { q: query, specialty: specialty || null });
+    page = nextPage;
     const cards = data.items.map(card);
     if (!reset) results.append(...cards);
-    else results.replaceChildren(...(cards.length ? cards
-      : [h("p", { class: "muted" }, "درمانگری با این مشخصات پیدا نشد.")]));
+    else results.replaceChildren(...(cards.length ? cards : [
+      h("div", { class: "card view-state directory-empty" },
+        h("h2", {}, "درمانگری پیدا نشد"),
+        h("p", { class: "muted" }, query || specialty
+          ? "جست‌وجو را با نام یا تخصص دیگری امتحان کنید." : "در حال حاضر درمانگری در فهرست نیست."),
+        (query || specialty) && h("button", { class: "btn ghost small", type: "button",
+          onclick: (e) => busy(e.currentTarget, async () => {
+            input.value = query = "";
+            pick.value = specialty = "";
+            await load(true);
+            input.focus({ preventScroll: true });
+          }) }, "پاک کردن فیلترها")),
+    ]));
+    summary.textContent = `${fa(data.count)} درمانگر`;
     more.hidden = page * PAGE_SIZE >= data.count;
   }
-  more.addEventListener("click", (e) => busy(e.currentTarget, async () => { page += 1; await load(false); }));
+  more.addEventListener("click", (e) => busy(e.currentTarget, () => load(false)));
 
   const input = h("input", {
-    type: "search", name: "q", maxlength: 100, value: query, class: "grow",
+    type: "search", name: "q", maxlength: 100, value: query,
     placeholder: "نام یا عنوان درمانگر", "aria-label": "جست‌وجوی درمانگر",
   });
   const pick = h("select", { name: "specialty", "aria-label": "تخصص" },
     h("option", { value: "" }, "همهٔ تخصص‌ها"),
     Object.entries(SPECIALTIES).map(([v, t]) => h("option", { value: v, selected: v === specialty }, t)));
-  const form = h("form", { class: "row", role: "search" }, input, pick,
+  const form = h("form", { class: "directory-search", role: "search" }, input, pick,
     h("button", { class: "btn primary", type: "submit" }, "جست‌وجو"));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -183,9 +205,10 @@ async function renderSearch(view, ctx) {
   });
 
   view.replaceChildren(
-    h("div", { class: "hero" }, h("h1", {}, "یافتن درمانگر"),
-      h("p", { class: "muted" }, "همهٔ درمانگران این فهرست مدارکشان بررسی و تأیید شده است.")),
-    form, results, more,
+    h("div", { class: "hero directory-hero" }, h("h1", {}, "درمانگر خود را پیدا کنید"),
+      h("p", { class: "muted" }, "از میان درمانگران با مدارک تأییدشده، بر اساس نام یا تخصص جست‌وجو کنید."),
+      form),
+    summary, results, more,
   );
   await load(true);
 }

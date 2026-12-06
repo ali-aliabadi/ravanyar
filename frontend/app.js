@@ -51,13 +51,16 @@ let mockStaging = false;
 let resendTimer = 0;
 
 function show(name) {
-  for (const sec of document.querySelectorAll("main > section")) sec.hidden = sec.id !== `screen-${name}`;
+  $("auth-layout").hidden = name !== "phone" && name !== "verify";
+  for (const sec of document.querySelectorAll("#app > section, .auth-content > section")) {
+    sec.hidden = sec.id !== `screen-${name}`;
+  }
   const signedIn = name === "account" || name === "view" || name === "consent";
   $("logout").hidden = !signedIn;
   $("tabs").hidden = !(name === "account" || name === "view");
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
-  if (focus) focus.focus();
+  if (focus) focus.focus({ preventScroll: true });
 }
 
 // Tabs: the role's own screens, then the account screen. The hash remembers the open tab.
@@ -65,10 +68,10 @@ function renderTabs() {
   const tabs = [...TABS[me.role] || [], ACCOUNT];
   const want = location.hash.slice(1).split("/")[0];
   const active = tabs.find((t) => t.id === want) || tabs[0];
-  $("tabs").replaceChildren(...tabs.map((t) => h("button", {
+  $("tabs").replaceChildren(...tabs.map((t) => h("a", {
     class: t === active ? "tab active" : "tab",
     "aria-current": t === active ? "page" : null,
-    onclick: () => { location.hash = t.id; },
+    href: `#${t.id}`,
   }, t.label)));
   return active;
 }
@@ -82,14 +85,16 @@ async function route() {
     return show("account");
   }
   const view = $("screen-view");
-  view.replaceChildren(h("p", { class: "muted" }, "در حال بارگذاری…"));
+  view.replaceChildren(h("p", { class: "view-state", role: "status" }, "در حال بارگذاری…"));
   show("view");
   try {
     await tab.render(view, { me, mockStaging, rerender: route });
   } catch (err) {
     if (err.status === 401) return signedOut();
-    view.replaceChildren();
-    toast(message(err));
+    view.replaceChildren(h("section", { class: "card view-state" },
+      h("h1", {}, "بارگذاری انجام نشد"),
+      h("p", { class: "muted", role: "alert" }, message(err)),
+      h("button", { class: "btn ghost", type: "button", onclick: route }, "تلاش دوباره")));
   }
 }
 
@@ -307,6 +312,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (mockStaging) {
       $("phone-hint").textContent = "یک شمارهٔ موبایل آزمایشی وارد کنید. کد ورود شش رقم آخر آن است.";
       showCodeHint();
+    } else if (health?.test_mode) {
+      $("phone-hint").textContent = "از شمارهٔ آزمایشی و کد ثابت محیط آزمایشی استفاده کنید.";
+      $("code-hint").textContent = "کد ثابت آزمایشی برای شمارهٔ";
     }
   }).catch(() => null).finally(() => {
     window.addEventListener("hashchange", route);
