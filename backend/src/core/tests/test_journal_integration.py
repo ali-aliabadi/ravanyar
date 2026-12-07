@@ -1,0 +1,66 @@
+from collections.abc import Callable
+
+import pytest
+from django.test import Client
+
+from core.crypto import blind_index
+from core.models import AccessLog, Account, JournalEntry, Purpose, Role
+from core.tests.conftest import bearer, make_phone
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+ENDPOINT = "/api/me/journal"
+JSON = "application/json"
+BODY = "این یادداشت ساختگی برای آزمون دفترچه است."
+
+
+def test_journal_owner_can_write_read_and_delete(sign_in: Callable[..., str]) -> None:
+    app, owner = Client(), bearer(sign_in(make_phone(90)))
+    created = app.post(ENDPOINT, {"body": BODY}, JSON, **owner)
+    assert created.status_code == 201
+    entry_id = created.json()["id"]
+    url = f"{ENDPOINT}/{entry_id}"
+    assert BODY.encode() not in bytes(JournalEntry.objects.get(pk=entry_id).body_ct)
+    listed = app.get(ENDPOINT, **owner)
+    assert listed.status_code == 200 and listed["Cache-Control"] == "no-store"
+    assert listed.json()["items"] == [created.json()]
+    opened = app.get(url, **owner)
+    assert opened.status_code == 200 and opened["Cache-Control"] == "no-store"
+    assert opened.json()["body"] == BODY
+    assert AccessLog.objects.filter(purpose=Purpose.JOURNAL, decision="allowed").count() == 2
+    assert app.delete(url, **owner).status_code == 204
+    assert app.get(url, **owner).status_code == 404
+
+
+def test_journal_denies_other_accounts(sign_in: Callable[..., str]) -> None:
+    app = Client()
+    owner = bearer(sign_in(make_phone(91)))
+    stranger = bearer(sign_in(make_phone(92)))
+    therapist = bearer(sign_in(make_phone(93), role="therapist"))
+    admin_phone = make_phone(96)
+    admin = bearer(sign_in(admin_phone))
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    entry = app.post(ENDPOINT, {"body": BODY}, JSON, **owner).json()
+    url = f"{ENDPOINT}/{entry['id']}"
+    assert app.get(ENDPOINT, **stranger).json()["items"] == []
+    assert app.get(url, **stranger).status_code == 404
+    assert app.delete(url, **stranger).status_code == 404
+    assert app.get(url, **therapist).status_code == 403
+    assert app.get(url, **admin).status_code == 403
+    assert app.get(url).status_code == 401
+    assert app.get(url, **owner).json()["body"] == BODY
+
+
+def test_journal_rejects_empty_text_without_echo(sign_in: Callable[..., str]) -> None:
+    app, owner = Client(), bearer(sign_in(make_phone(94)))
+    assert app.post(ENDPOINT, {"body": "  "}, JSON, **owner).status_code == 422
+    invalid = app.post(ENDPOINT, {"body": BODY * 500}, JSON, **owner)
+    assert invalid.status_code == 422
+    assert BODY not in invalid.content.decode()
+    assert app.post(ENDPOINT, r'{"body":"\ud800"}', JSON, **owner).status_code == 422
+
+
+def test_account_deletion_removes_journal(sign_in: Callable[..., str]) -> None:
+    app, owner = Client(), bearer(sign_in(make_phone(95)))
+    entry = app.post(ENDPOINT, {"body": BODY}, JSON, **owner).json()
+    assert app.delete("/api/me", **owner).status_code == 204
+    assert not JournalEntry.objects.filter(pk=entry["id"]).exists()
