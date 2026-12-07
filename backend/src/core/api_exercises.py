@@ -1,0 +1,78 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from pydantic import Field, StrictBool, StringConstraints
+
+from core import exercises
+from core.auth import current
+
+router = Router()
+Page = Annotated[int, Field(ge=1)]
+
+
+class SessionOut(Schema):
+    booking_id: UUID
+    start_at: datetime
+
+
+class ExerciseId(Schema):
+    id: UUID
+
+
+class ExerciseOut(ExerciseId):
+    session_at: datetime
+    text: str
+    complete: bool
+
+
+class ExercisePage(Schema):
+    items: list[ExerciseOut]
+    count: int
+
+
+class AssignIn(Schema):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class CompletionIn(Schema):
+    complete: StrictBool
+
+
+@router.get("/therapist/exercises/sessions", response=list[SessionOut])
+def sessions(request: HttpRequest, response: HttpResponse) -> list[SessionOut]:
+    response["Cache-Control"] = "no-store"
+    return [
+        SessionOut(booking_id=b.pk, start_at=b.slot.start_at)
+        for b in exercises.recent_sessions(current(request).account)
+    ]
+
+
+@router.post("/therapist/exercises/{booking_id}", response={201: ExerciseId})
+def assign(request: HttpRequest, booking_id: UUID, payload: AssignIn) -> Status[ExerciseId]:
+    assigned = exercises.assign(current(request).account, booking_id, payload.text)
+    return Status(201, ExerciseId(id=assigned))
+
+
+@router.get("/therapist/exercises/{booking_id}", response=ExercisePage)
+def assigned(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, page: Page = 1
+) -> ExercisePage:
+    response["Cache-Control"] = "no-store"
+    items, count = exercises.therapist_page(current(request).account, booking_id, page)
+    return ExercisePage(items=[ExerciseOut.model_validate(item) for item in items], count=count)
+
+
+@router.get("/me/exercises", response=ExercisePage)
+def mine(request: HttpRequest, response: HttpResponse, page: Page = 1) -> ExercisePage:
+    response["Cache-Control"] = "no-store"
+    items, count = exercises.client_page(current(request).account, page)
+    return ExercisePage(items=[ExerciseOut.model_validate(item) for item in items], count=count)
+
+
+@router.put("/me/exercises/{entry_id}", response={204: None})
+def complete(request: HttpRequest, entry_id: UUID, payload: CompletionIn) -> Status[None]:
+    exercises.set_completion(current(request).account, entry_id, payload.complete)
+    return Status(204, None)

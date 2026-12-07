@@ -16,6 +16,7 @@ from core.models import (
     Booking,
     BookingStatus,
     Decision,
+    Exercise,
     Purpose,
     Role,
     SessionNote,
@@ -45,6 +46,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose) -> bool:
         return (
             actor.role == Role.THERAPIST
             and SessionNote.objects.filter(
+                booking__client=subject, booking__slot__therapist=actor
+            ).exists()
+        )
+    if purpose == Purpose.EXERCISE:
+        return (
+            actor.role == Role.THERAPIST
+            and Exercise.objects.filter(
                 booking__client=subject, booking__slot__therapist=actor
             ).exists()
         )
