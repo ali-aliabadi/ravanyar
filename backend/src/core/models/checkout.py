@@ -28,6 +28,7 @@ class Checkout(models.Model):
     reference_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     booking = models.OneToOneField(Booking, on_delete=models.PROTECT, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(null=True)
 
     class Meta:
         indexes = (models.Index(fields=["slot", "status", "expires_at"]),)

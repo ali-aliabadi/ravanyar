@@ -136,3 +136,34 @@ def test_account_deletion_shreds_gateway_values_and_releases_slot(
     assert post(f"/api/bookings/checkouts/{checkout.pk}/verify", other).status_code == 404
     other_slots = get(f"/api/therapists/{checkout.slot.therapist_id}/slots", other).json()
     assert any(item["id"] == slot for item in other_slots)
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_receipts_remain_available_to_owner_without_the_gateway(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, other, _, slot = accounts(sign_in)
+    intent = post("/api/bookings/checkouts", client, {"slot_id": slot}).json()["id"]
+    path = "/api/me/payment-receipts"
+    detail = f"{path}/{intent}"
+    assert get(path, client).json()["items"] == []
+    assert get(detail, client).status_code == 404
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: "76543")
+    assert post(f"/api/bookings/checkouts/{intent}/verify", client).status_code == 200
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        assert get("/api/me", client).json()["has_sandbox_receipts"] is True
+        assert get("/api/me", other).json()["has_sandbox_receipts"] is False
+        listed = get(path, client)
+        assert listed["Cache-Control"] == "no-store"
+        assert listed.json()["count"] == 1
+        summary = listed.json()["items"][0]
+        assert summary["amount"] == PRICE and summary["verified_at"] is not None
+        assert "reference" not in summary
+        opened = get(detail, client)
+        assert opened["Cache-Control"] == "no-store"
+        assert opened.json() == summary | {"reference": "76543"}
+        assert get(detail, other).status_code == 404
+        assert get(path, other).json()["items"] == []
+        assert get(detail, therapist).status_code == 403

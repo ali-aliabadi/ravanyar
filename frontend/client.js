@@ -5,6 +5,7 @@ import {
   SPECIALTIES, api, busy, byDay, chip, confirmAction, fa, faDay, faTime, h, specialtyNames, toast, toman,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
+import { renderPaymentReceipts } from "./payment-receipts.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -172,7 +173,10 @@ async function renderCheckoutResult(view, id) {
       ...(result.reference ? [h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference)))] : []),
       h("div", { class: "row" }, result.status === "pending" && h("button", {
         class: "btn primary", type: "button", onclick: (event) => busy(event.currentTarget, check),
-      }, "بررسی دوباره"), h("a", { class: "btn ghost", href: "#bookings" }, "نوبت‌های من")));
+      }, "بررسی دوباره"),
+      result.reference && h("a", { class: "btn ghost", href: `#bookings/receipts/${encodeURIComponent(id)}` },
+        "باز کردن رسید"),
+      h("a", { class: "btn ghost", href: "#bookings" }, "نوبت‌های من")));
   }
   await check();
 }
@@ -181,6 +185,7 @@ async function renderBookings(view, ctx) {
   const [, sub, bookingId] = location.hash.split("/"); // #bookings/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "bookings");
   if (sub === "checkout") return renderCheckoutResult(view, bookingId);
+  if (sub === "receipts") return renderPaymentReceipts(view, bookingId);
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();
   // A session stays here while its call is open (SPEC-0005), not only until it starts.
@@ -193,7 +198,10 @@ async function renderBookings(view, ctx) {
     busy(btn, async () => { await api("POST", `/bookings/${b.id}/cancel`); await ctx.rerender(); toast("جلسه لغو شد.", true); });
   } }, "لغو");
   view.replaceChildren(
-    h("div", { class: "hero" }, h("h1", {}, "نوبت‌های من")),
+    h("div", { class: "hero" }, h("h1", {}, "نوبت‌های من"),
+      (ctx.paymentSandbox || me.has_sandbox_receipts) && h("div", {},
+        h("a", { class: "btn ghost small", href: "#bookings/receipts" },
+        "رسیدهای پرداخت آزمایشی"))),
     h("div", { class: "card" }, h("h2", {}, "جلسه‌های پیش رو"),
       upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => bookingRow(b,
         h("div", { class: "row" },

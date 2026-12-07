@@ -10,11 +10,11 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import connection
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, field_validator
 
-from core import services, zarinpal
+from core import checkout, services, zarinpal
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
 from core.errors import AccessDeniedError
@@ -66,6 +66,7 @@ class MeOut(Schema):
     role: str
     phone: str
     name: str  # SPEC-0004: the first name a therapist the client books sees; "" when not set
+    has_sandbox_receipts: bool
 
 
 class NameIn(Schema):
@@ -139,13 +140,15 @@ def logout(request: HttpRequest) -> Status[None]:
 
 
 @router.get("/me", response=MeOut)
-def me(request: HttpRequest) -> MeOut:
+def me(request: HttpRequest, response: HttpResponse) -> MeOut:
+    response["Cache-Control"] = "no-store"
     account = current(request).account
     return MeOut(
         id=account.pk,
         role=account.role,
         phone=services.profile_phone(account),
         name=services.profile_name(account),
+        has_sandbox_receipts=checkout.has_receipts(account),
     )
 
 
