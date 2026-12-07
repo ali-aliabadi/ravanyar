@@ -67,3 +67,9 @@ def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) ->
 def confirm_note(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
     notes.confirm(current(request).account, booking_id, payload.summary.strip())
     return Status(204, None)
+
+
+@router.delete("/bookings/{booking_id}/note", response={204: None})
+def discard_note(request: HttpRequest, booking_id: UUID) -> Status[None]:
+    notes.discard(current(request).account, booking_id)
+    return Status(204, None)

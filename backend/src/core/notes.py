@@ -31,6 +31,7 @@ from core.verification import require_role
 
 KEEP_UNCONFIRMED = timedelta(days=14)
 MISSING = "[بخشی از جلسه ثبت نشد]"  # a piece Gemini could not turn into text
+VISIBLE_NOTES = (NoteStatus.DRAFTED, NoteStatus.CONFIRMED)
 
 
 def _where(booking_id: UUID, column: str) -> bytes:
@@ -60,7 +61,7 @@ def rooms_to_join() -> list[Booking]:
             slot__start_at__lte=now + OPENS,
             slot__start_at__gt=now - CLOSES,
         )
-        .exclude(note__status__in=[NoteStatus.DRAFTED, NoteStatus.CONFIRMED])
+        .exclude(note__status__in=[*VISIBLE_NOTES, NoteStatus.DISCARDED])
         .select_related("client", "slot__therapist")
     )
     return [b for b in open_now if assisted(b)]
@@ -138,15 +139,13 @@ def _therapists(therapist: Account) -> QuerySet[SessionNote]:
 def list_for_therapist(therapist: Account) -> QuerySet[SessionNote]:
     """Drafted and confirmed notes, newest session first. No content: nothing is read."""
     return (
-        _therapists(therapist)
-        .exclude(status=NoteStatus.LISTENING)
-        .order_by("-booking__slot__start_at")
+        _therapists(therapist).filter(status__in=VISIBLE_NOTES).order_by("-booking__slot__start_at")
     )
 
 
 def for_therapist(therapist: Account, booking_id: UUID) -> tuple[SessionNote, str, str]:
     """The note, its summary, and its transcript (empty once confirmed). Each read logged."""
-    note = _therapists(therapist).exclude(status=NoteStatus.LISTENING).filter(pk=booking_id).first()
+    note = _therapists(therapist).filter(pk=booking_id, status__in=VISIBLE_NOTES).first()
     if note is None:
         raise NotFoundError
     return note, _summary(note, therapist), _transcript(note, therapist)
@@ -156,7 +155,7 @@ def for_therapist(therapist: Account, booking_id: UUID) -> tuple[SessionNote, st
 def confirm(therapist: Account, booking_id: UUID, summary: str) -> None:
     """The therapist's text becomes the summary both see; the transcript is deleted."""
     note = _therapists(therapist).select_for_update(of=("self",)).filter(pk=booking_id).first()
-    if note is None:
+    if note is None or note.status == NoteStatus.DISCARDED:
         raise NotFoundError
     if note.status == NoteStatus.LISTENING:
         raise WrongStateError
@@ -165,6 +164,22 @@ def confirm(therapist: Account, booking_id: UUID, summary: str) -> None:
     note.transcript_ct = []
     note.status, note.confirmed_at = NoteStatus.CONFIRMED, timezone.now()
     note.save(update_fields=["summary_ct", "transcript_ct", "status", "confirmed_at"])
+
+
+@transaction.atomic
+def discard(therapist: Account, booking_id: UUID) -> None:
+    note = _therapists(therapist).select_for_update(of=("self",)).filter(pk=booking_id).first()
+    if note is None:
+        raise NotFoundError
+    if note.status == NoteStatus.DISCARDED:
+        return
+    if note.status != NoteStatus.DRAFTED:
+        raise WrongStateError
+    note.status = NoteStatus.DISCARDED
+    note.summary_ct = None
+    note.transcript_ct = []
+    note.drafted_at = None
+    note.save(update_fields=["status", "summary_ct", "transcript_ct", "drafted_at"])
 
 
 def for_client(client: Account, booking_id: UUID) -> str:
@@ -187,7 +202,7 @@ def drop_unconfirmed(account: Account) -> None:
     """Consent withdrawn: what the assistant collected and nobody confirmed is deleted. The
     worker finds the note gone before its next piece, and leaves."""
     mine = Q(booking__client=account) | Q(booking__slot__therapist=account)
-    _unconfirmed().filter(mine).delete()
+    _unconfirmed().exclude(status=NoteStatus.DISCARDED).filter(mine).delete()
 
 
 def expire() -> int:

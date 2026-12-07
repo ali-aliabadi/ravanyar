@@ -211,22 +211,33 @@ async function renderSlots(view, ctx) {
 
 // SPEC-0005: the AI draft is the therapist's to edit; the client sees only what they confirm.
 async function openNote(item, n, ctx) {
-  const note = await api("GET", `/bookings/${n.booking_id}/note`);
+  const path = `/bookings/${encodeURIComponent(n.booking_id)}/note`;
+  const note = await api("GET", path);
   const text = h("textarea", { rows: 10, maxlength: 8000, "aria-label": "متن خلاصه" });
   text.value = note.summary;
   const save = h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
     if (!text.value.trim()) return toast("متن خلاصه خالی است.");
-    await api("PUT", `/bookings/${n.booking_id}/note`, { summary: text.value.trim() });
+    await api("PUT", path, { summary: text.value.trim() });
     await ctx.rerender();
     toast("خلاصه تأیید شد و مراجع آن را می‌بیند.", true);
   }) }, note.status === "confirmed" ? "ذخیرهٔ تغییرات" : "تأیید و ارسال به مراجع");
+  const discard = note.status === "drafted" && h("button", { class: "btn danger", type: "button",
+    onclick: async (event) => {
+      const button = event.currentTarget;
+      const ok = await confirmAction("حذف پیش‌نویس", "پیش‌نویس و متن گفت‌وگو برای همیشه حذف می‌شوند.", "حذف پیش‌نویس");
+      if (!ok || !item.isConnected) return;
+      await busy(button, async () => {
+        await api("DELETE", path);
+        if (item.isConnected) await ctx.rerender();
+      });
+    } }, "حذف پیش‌نویس");
   item.append(h("div", { class: "note stack" },
     note.status === "drafted" && h("p", { class: "muted" },
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
     note.transcript && h("details", {}, h("summary", {}, "متن کامل گفت‌وگو"),
       h("p", { class: "transcript" }, note.transcript)),
-    h("div", { class: "row" }, save)));
+    h("div", { class: "row" }, save, discard)));
 }
 
 async function renderNotes(view, ctx) {

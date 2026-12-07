@@ -67,6 +67,7 @@ class NoteStatus(models.TextChoices):
     LISTENING = "listening"  # the assistant is in the call
     DRAFTED = "drafted"  # an AI draft waits for the therapist
     CONFIRMED = "confirmed"  # the therapist confirmed it; the client sees it
+    DISCARDED = "discarded"  # empty marker so the assistant does not restart this session
 
 
 class SessionNote(models.Model):
