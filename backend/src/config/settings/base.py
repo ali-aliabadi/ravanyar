@@ -79,6 +79,8 @@ ZARINPAL_RETURN_URL = ""
 # file on disk. A file over the limit finds no handler and is refused (SPEC-0003).
 FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024 + 64 * 1024
+# Production enables new recordings after the streaming proxy rule is installed.
+VOICE_JOURNAL_UPLOADS = True
 
 # Set only by prod.py, from RAVANYAR_PRELAUNCH. Staging seed data needs it (SPEC-0003).
 PRELAUNCH = False

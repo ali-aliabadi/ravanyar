@@ -9,7 +9,7 @@ import { tabs as clientTabs } from "./client.js";
 import { exercisesTab } from "./exercises.js";
 import { exploreTab } from "./explore.js";
 import { guide } from "./guide.js";
-import { journalTab } from "./journal.js";
+import { journalTab, leaveJournal } from "./journal.js";
 import { tabs as therapistTabs } from "./therapist.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
@@ -89,6 +89,7 @@ function renderTabs() {
 async function route() {
   if (!me) return;
   leaveCall(); // any navigation ends a call; the call screen starts its own again
+  leaveJournal();
   const tab = renderTabs();
   const view = $("screen-view");
   if (tab === ACCOUNT) {
@@ -111,6 +112,7 @@ async function route() {
 
 function signedOut() {
   leaveCall();
+  leaveJournal();
   $("screen-view").replaceChildren();
   store.del("token");
   me = null;
@@ -249,6 +251,10 @@ async function withdraw(doc, btn) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  window.addEventListener("pagehide", leaveJournal);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && location.hash === "#journal") route();
+  });
   const checkout = new URLSearchParams(location.search).get("checkout");
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {
     history.replaceState(null, "", `${location.pathname}#bookings/checkout/${checkout}`);

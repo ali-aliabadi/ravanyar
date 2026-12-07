@@ -1,7 +1,14 @@
 import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
+import { voiceComposer } from "./voice-journal.js";
 
 const PATH = "/me/journal";
 const PAGE_SIZE = 20; // matches api_journal.py
+let cleanup;
+
+export function leaveJournal() {
+  cleanup?.();
+  cleanup = undefined;
+}
 
 async function renderJournal(view) {
   const text = h("textarea", { required: true, maxlength: 4000, rows: 5, dir: "auto" });
@@ -13,9 +20,26 @@ async function renderJournal(view) {
   let page = 1;
   let selection = 0;
   let pageRequest = 0;
+  let playbackUrl;
+  let voice;
+  let active = true;
+  cleanup = () => {
+    active = false;
+    pageRequest++;
+    voice?.dispose();
+    closeEntry();
+  };
 
   function closeEntry() {
     selection++;
+    const player = detail.querySelector("audio");
+    if (player) {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    }
+    if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+    playbackUrl = undefined;
     detail.hidden = true;
     detail.replaceChildren();
   }
@@ -36,8 +60,17 @@ async function renderJournal(view) {
         await showPage(page);
       });
     });
+    let content = h("p", { dir: "auto" }, opened.body);
+    if (opened.audio_format) {
+      const response = await api("GET", `${path}/audio`, undefined, { raw: true });
+      const clip = await response.blob();
+      if (request !== selection || !panel.isConnected) return;
+      playbackUrl = URL.createObjectURL(clip);
+      content = h("audio", { class: "journal-audio", controls: true, src: playbackUrl,
+        "aria-label": "پخش یادداشت صوتی" });
+    }
     detail.replaceChildren(h("article", { class: "note stack" },
-      h("h3", {}, faDateTime(opened.created_at)), h("p", { dir: "auto" }, opened.body),
+      h("h3", {}, faDateTime(opened.created_at)), content,
       h("div", { class: "row" }, close, remove)));
     detail.hidden = false;
   }
@@ -52,7 +85,9 @@ async function renderJournal(view) {
     const rows = items.map((entry) => {
       const button = h("button", { class: "btn ghost small", type: "button" }, "باز کردن");
       button.addEventListener("click", () => busy(button, () => openEntry(entry)));
-      return h("li", {}, h("time", { datetime: entry.created_at }, faDateTime(entry.created_at)), button);
+      return h("li", {}, h("div", { class: "meta" },
+        h("time", { datetime: entry.created_at }, faDateTime(entry.created_at)),
+        entry.audio_format && h("small", {}, "صوتی")), button);
     });
     const pageButton = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => showPage(target)) }, label);
@@ -73,8 +108,14 @@ async function renderJournal(view) {
     });
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
-    h("p", { class: "muted" }, "یادداشت‌های این دفترچه فقط برای شما نمایش داده می‌شوند.")), form, panel);
-  await showPage(1);
+    h("p", { class: "muted" }, "یادداشت‌های این دفترچه فقط برای شما نمایش داده می‌شوند.")),
+  form, panel);
+  const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
+    if (!availability?.enabled || !active || !panel.isConnected) return;
+    voice = voiceComposer(() => showPage(1));
+    panel.before(voice.panel);
+  });
+  await Promise.all([showPage(1), addVoice]);
 }
 
 export const journalTab = { id: "journal", label: "دفترچهٔ خصوصی", render: renderJournal };

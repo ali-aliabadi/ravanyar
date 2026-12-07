@@ -1,30 +1,65 @@
-"""SPEC-0010: client-only encrypted text entries."""
+"""Client-only encrypted text and voice journal entries."""
 
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
 
 from core.access import authorize, seal, unseal
 from core.crypto import aad
-from core.errors import AccessDeniedError, NotFoundError
-from core.models import Account, JournalEntry, Purpose, Role
+from core.errors import AccessDeniedError, BadAudioError, NotFoundError
+from core.models import Account, JournalAudioFormat, JournalEntry, Purpose, Role
 from core.verification import require_role
 
-
-def _location(entry_id: UUID) -> bytes:
-    return aad("core_journalentry", "body", entry_id)
+AUDIO_LIMIT = 2 * 1024 * 1024
 
 
-@transaction.atomic
-def create(owner: Account, body: str) -> JournalEntry:
+def voice_uploads(owner: Account) -> bool:
+    require_role(owner, Role.CLIENT)
+    return bool(settings.VOICE_JOURNAL_UPLOADS)
+
+
+def _location(entry_id: UUID, field: str) -> bytes:
+    return aad("core_journalentry", field, entry_id)
+
+
+def _new_entry(owner: Account) -> JournalEntry:
     require_role(owner, Role.CLIENT)
     # Account deletion locks this row before it clears the key and deletes the entries.
     current = Account.objects.select_for_update().get(pk=owner.pk)
     if not current.is_active:
         raise AccessDeniedError
-    entry = JournalEntry(owner=current)
-    entry.body_ct = seal(current, _location(entry.pk), body.encode())
+    return JournalEntry(owner=current)
+
+
+@transaction.atomic
+def create(owner: Account, body: str) -> JournalEntry:
+    entry = _new_entry(owner)
+    entry.body_ct = seal(entry.owner, _location(entry.pk, "body"), body.encode())
+    entry.save(force_insert=True)
+    return entry
+
+
+def _audio_format(audio: bytes) -> JournalAudioFormat:
+    if not 47 <= len(audio) <= AUDIO_LIMIT:
+        raise BadAudioError
+    header = audio[:4096]
+    if header.startswith(b"OggS\0") and b"OpusHead" in header:
+        return JournalAudioFormat.OGG
+    if header.startswith(b"\x1a\x45\xdf\xa3") and b"webm" in header and b"A_OPUS" in header:
+        return JournalAudioFormat.WEBM
+    raise BadAudioError
+
+
+@transaction.atomic
+def create_audio(owner: Account, audio: bytes) -> JournalEntry:
+    if not voice_uploads(owner):
+        raise AccessDeniedError
+    entry = _new_entry(owner)
+    entry.audio_format = _audio_format(audio)
+    entry.body_ct = seal(entry.owner, _location(entry.pk, "body"), b"")
+    entry.audio_ct = seal(entry.owner, _location(entry.pk, "audio"), audio)
     entry.save(force_insert=True)
     return entry
 
@@ -32,21 +67,41 @@ def create(owner: Account, body: str) -> JournalEntry:
 def list_dates(owner: Account) -> QuerySet[JournalEntry]:
     require_role(owner, Role.CLIENT)
     authorize(owner, owner, Purpose.JOURNAL)
-    return JournalEntry.objects.filter(owner=owner).defer("body_ct").order_by("-created_at", "-id")
+    return (
+        JournalEntry.objects.filter(owner=owner)
+        .defer("body_ct", "audio_ct")
+        .order_by("-created_at", "-id")
+    )
 
 
-def read(owner: Account, entry_id: UUID) -> tuple[JournalEntry, str]:
+def _own_entry(owner: Account, entry_id: UUID, skip: str) -> JournalEntry:
     require_role(owner, Role.CLIENT)
     entry = (
         JournalEntry.objects.select_related("owner")
+        .defer(skip)
         .filter(pk=entry_id, owner=owner, owner__is_active=True)
         .first()
     )
     if entry is None:
         raise NotFoundError
+    return entry
+
+
+def read(owner: Account, entry_id: UUID) -> tuple[JournalEntry, str]:
+    entry = _own_entry(owner, entry_id, "audio_ct")
     grant = authorize(owner, entry.owner, Purpose.JOURNAL)
-    body = unseal(grant, entry.owner, _location(entry.pk), bytes(entry.body_ct)).decode()
+    body = unseal(grant, entry.owner, _location(entry.pk, "body"), bytes(entry.body_ct)).decode()
     return entry, body
+
+
+def read_audio(owner: Account, entry_id: UUID) -> tuple[str, bytes]:
+    entry = _own_entry(owner, entry_id, "body_ct")
+    if entry.audio_format is None or entry.audio_ct is None:
+        raise NotFoundError
+    grant = authorize(owner, entry.owner, Purpose.JOURNAL)
+    return entry.audio_format, unseal(
+        grant, entry.owner, _location(entry.pk, "audio"), bytes(entry.audio_ct)
+    )
 
 
 def delete(owner: Account, entry_id: UUID) -> None:
