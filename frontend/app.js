@@ -7,6 +7,7 @@ import { tabs as adminTabs } from "./admin.js";
 import { leaveCall } from "./call.js";
 import { tabs as clientTabs } from "./client.js";
 import { exercisesTab } from "./exercises.js";
+import { exploreTab } from "./explore.js";
 import { guide } from "./guide.js";
 import { journalTab } from "./journal.js";
 import { tabs as therapistTabs } from "./therapist.js";
@@ -47,7 +48,7 @@ const DOCS = {
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
 const TABS = {
-  client: [...clientTabs, exercisesTab, journalTab, guide],
+  client: [...clientTabs, exercisesTab, journalTab, exploreTab, guide],
   therapist: [...therapistTabs, exercisesTab, guide],
   admin: adminTabs,
 };
