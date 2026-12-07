@@ -8,7 +8,12 @@ pytestmark = pytest.mark.unit
 def test_health_is_ok_without_a_database() -> None:
     response = Client().get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "test_mode": False, "mock_staging": False}
+    assert response.json() == {
+        "status": "ok",
+        "test_mode": False,
+        "mock_staging": False,
+        "payment_sandbox": False,
+    }
 
 
 @override_settings(MOCK_STAGING=True)
@@ -17,4 +22,5 @@ def test_mock_staging_is_visible_without_an_allowlist() -> None:
         "status": "ok",
         "test_mode": False,
         "mock_staging": True,
+        "payment_sandbox": False,
     }

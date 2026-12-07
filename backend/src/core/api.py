@@ -14,7 +14,7 @@ from django.http import HttpRequest
 from ninja import Router, Schema, Status
 from pydantic import Field, field_validator
 
-from core import services
+from core import services, zarinpal
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
 from core.errors import AccessDeniedError
@@ -30,6 +30,7 @@ class Health(Schema):
 class HealthOut(Health):
     test_mode: bool
     mock_staging: bool
+    payment_sandbox: bool
 
 
 class PhoneIn(Schema):
@@ -92,7 +93,10 @@ class ConsentOut(Schema):
 def health(request: HttpRequest) -> HealthOut:
     """Liveness and the client-visible staging capabilities."""
     return HealthOut(
-        status="ok", test_mode=bool(settings.TEST_PHONES), mock_staging=settings.MOCK_STAGING
+        status="ok",
+        test_mode=bool(settings.TEST_PHONES),
+        mock_staging=settings.MOCK_STAGING,
+        payment_sandbox=zarinpal.enabled(),
     )
 
 

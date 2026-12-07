@@ -123,3 +123,15 @@ def test_mock_staging_requires_prelaunch(prod_env: pytest.MonkeyPatch) -> None:
         load_prod()
     prod_env.setenv("RAVANYAR_MOCK_STAGING_GATE_KEY", "test-" * 8)
     assert load_prod().MOCK_STAGING
+
+
+def test_zarinpal_requires_prelaunch_and_local_return_url(prod_env: pytest.MonkeyPatch) -> None:
+    prod_env.setenv("ZARINPAL_SANDBOX_MERCHANT_ID", "00000000-0000-0000-0000-000000000017")
+    prod_env.setenv("ZARINPAL_RETURN_URL", "https://example.test/")
+    with pytest.raises(ImproperlyConfigured, match="pre-launch"):
+        load_prod()
+    prod_env.setenv("RAVANYAR_PRELAUNCH", "1")
+    assert load_prod().ZARINPAL_RETURN_URL == "https://example.test/"
+    prod_env.setenv("ZARINPAL_RETURN_URL", "https://example.test@elsewhere.test/")
+    with pytest.raises(ImproperlyConfigured, match="site root"):
+        load_prod()

@@ -20,13 +20,15 @@ from django.db.models import (
 )
 from django.utils import timezone
 
-from core import rooms, search
+from core import rooms, search, zarinpal
 from core.access import read_name
-from core.errors import BadTimeError, NotFoundError, WrongStateError
+from core.errors import BadTimeError, NotFoundError, PaymentRequiredError, WrongStateError
 from core.models import (
     Account,
     Booking,
     BookingStatus,
+    Checkout,
+    CheckoutStatus,
     NoteStatus,
     Party,
     Purpose,
@@ -64,13 +66,27 @@ def _active_booking() -> Exists:
     return Exists(Booking.objects.filter(slot=OuterRef("pk"), status=BookingStatus.BOOKED))
 
 
+def active_checkouts() -> QuerySet[Checkout]:
+    return Checkout.objects.filter(
+        status=CheckoutStatus.PENDING, expires_at__gt=timezone.now(), client__is_active=True
+    )
+
+
 def _bookable() -> QuerySet[Slot]:
     return Slot.objects.filter(
         withdrawn_at=None,
         start_at__gte=timezone.now() + LEAD,
         therapist__is_active=True,
         therapist__therapist_profile__status=Review.APPROVED,
-    ).exclude(_active_booking())
+    ).exclude(_active_booking() | Exists(active_checkouts().filter(slot=OuterRef("pk"))))
+
+
+def lock_slot(slot_id: UUID) -> Slot | None:
+    return Slot.objects.select_for_update().filter(pk=slot_id).first()
+
+
+def is_bookable(slot: Slot) -> bool:
+    return _bookable().filter(pk=slot.pk).exists()
 
 
 def _lock_approved(therapist: Account) -> None:
@@ -126,7 +142,10 @@ def remove_slot(therapist: Account, slot_id: UUID) -> None:
     )
     if slot is None:
         raise NotFoundError
-    if slot.bookings.filter(status=BookingStatus.BOOKED).exists():
+    if (
+        slot.bookings.filter(status=BookingStatus.BOOKED).exists()
+        or active_checkouts().filter(slot=slot).exists()
+    ):
         raise WrongStateError  # cancel the session instead
     slot.withdrawn_at = timezone.now()
     slot.save(update_fields=["withdrawn_at"])
@@ -140,11 +159,15 @@ def open_slots(therapist_id: UUID) -> QuerySet[Slot]:
 
 def book(client: Account, slot_id: UUID) -> Booking:
     require_role(client, Role.CLIENT)
+    if zarinpal.enabled():
+        raise PaymentRequiredError
     try:
         with transaction.atomic():
-            slot = _bookable().select_for_update(of=("self",)).filter(pk=slot_id).first()
+            slot = lock_slot(slot_id)
             if slot is None:
-                raise WrongStateError if Slot.objects.filter(pk=slot_id).exists() else NotFoundError
+                raise NotFoundError
+            if not is_bookable(slot):
+                raise WrongStateError
             return Booking.objects.create(slot=slot, client=client)
     except IntegrityError:  # another client's booking committed first
         raise WrongStateError from None
@@ -165,13 +188,8 @@ def move(client: Account, booking_id: UUID, slot_id: UUID) -> Booking:
                 raise NotFoundError
             if old.status != BookingStatus.BOOKED or old.slot.start_at <= timezone.now():
                 raise WrongStateError
-            slot = (
-                _bookable()
-                .select_for_update(of=("self",))
-                .filter(pk=slot_id, therapist_id=old.slot.therapist_id)
-                .first()
-            )
-            if slot is None:
+            slot = lock_slot(slot_id)
+            if slot is None or slot.therapist_id != old.slot.therapist_id or not is_bookable(slot):
                 raise WrongStateError
             old.status, old.cancelled_by = BookingStatus.MOVED, Party.CLIENT
             old.cancelled_at = timezone.now()

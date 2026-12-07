@@ -1,0 +1,138 @@
+from collections.abc import Callable
+from datetime import timedelta
+
+import pytest
+from django.test import Client, override_settings
+from django.utils import timezone
+
+from core.crypto import blind_index
+from core.models import Account, Booking, Checkout, Review, TherapistProfile
+from core.tests.conftest import bearer, make_phone
+from core.tests.test_call_integration import get, post
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+MERCHANT = "00000000-0000-0000-0000-000000000017"
+RETURN = "https://ravanyar.example/"
+AUTHORITY = "S" + "a" * 35
+PRICE = 500_000
+
+
+def accounts(sign_in: Callable[..., str]) -> tuple[str, str, str, str, str]:
+    therapist = sign_in(make_phone(971), role="therapist")
+    account = Account.objects.get(role="therapist")
+    TherapistProfile.objects.create(
+        account=account, display_name="درمانگر نمونه", status=Review.APPROVED, fee_rial=PRICE
+    )
+    start = timezone.now() + timedelta(days=3)
+    earlier = post("/api/therapist/slots", therapist, {"start_at": start.isoformat()}).json()["id"]
+    later = post(
+        "/api/therapist/slots", therapist, {"start_at": (start + timedelta(days=1)).isoformat()}
+    ).json()["id"]
+    return therapist, sign_in(make_phone(972)), sign_in(make_phone(973)), earlier, later
+
+
+@pytest.fixture
+def sandbox(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, str]]:
+    requests: list[tuple[int, str]] = []
+
+    def start(amount: int, callback: str) -> str:
+        requests.append((amount, callback))
+        return AUTHORITY
+
+    monkeypatch.setattr("core.zarinpal.request_payment", start)
+    return requests
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_checkout_uses_server_price_and_rejects_booking_around_hold(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]]
+) -> None:
+    therapist, client, other, earlier, later = accounts(sign_in)
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        booked = post("/api/bookings", other, {"slot_id": earlier}).json()["id"]
+    started = post("/api/bookings/checkouts", client, {"slot_id": later, "amount": 1})
+    assert started.status_code == 201 and started["Cache-Control"] == "no-store"
+    result = started.json()
+    assert result["amount"] == PRICE
+    assert result["payment_url"] == f"https://sandbox.zarinpal.com/pg/StartPay/{AUTHORITY}"
+    stored = Checkout.objects.get(pk=result["id"])
+    assert stored.authority_ct is not None
+    assert AUTHORITY.encode() not in bytes(stored.authority_ct)
+    assert stored.authority_index == blind_index(f"zarinpal-sandbox:authority:{AUTHORITY}")
+    assert sandbox == [(PRICE, f"{RETURN}?checkout={result['id']}")]
+    assert post("/api/bookings/checkouts", client, {"slot_id": later}).json() == result
+    assert len(sandbox) == 1
+    assert post("/api/bookings/checkouts", other, {"slot_id": later}).status_code == 409
+    assert post("/api/bookings", other, {"slot_id": later}).status_code == 402
+    assert post(f"/api/bookings/{booked}/move", other, {"slot_id": later}).status_code == 409
+    assert Client().delete(f"/api/therapist/slots/{later}", **bearer(therapist)).status_code == 409
+    therapist_id = Account.objects.get(role="therapist").pk
+    assert get(f"/api/therapists/{therapist_id}/slots", other).json() == []
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_checkout_verifies_owner_and_replays_same_booking(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, other, _, slot = accounts(sign_in)
+    checkout = post("/api/bookings/checkouts", client, {"slot_id": slot}).json()["id"]
+    path = f"/api/bookings/checkouts/{checkout}/verify"
+    calls: list[tuple[int, str]] = []
+
+    def verify(amount: int, authority: str) -> str | None:
+        calls.append((amount, authority))
+        return "12345" if len(calls) > 1 else None
+
+    monkeypatch.setattr("core.zarinpal.verify_payment", verify)
+    assert post(path, other).status_code == 404
+    assert (
+        post(path, client, {"status": "OK", "reference": "invented"}).json()["status"] == "pending"
+    )
+    assert not Booking.objects.exists()
+    verified = post(path, client).json()
+    assert verified["status"] == "booked" and verified["reference"] == "12345"
+    stored = Checkout.objects.get(pk=checkout)
+    assert stored.reference_ct is not None
+    assert b"12345" not in bytes(stored.reference_ct)
+    assert stored.reference_index == blind_index("zarinpal-sandbox:reference:12345")
+    assert verified["booking_id"] == str(Booking.objects.get().pk)
+    assert post(path, client).json() == verified
+    assert calls == [(PRICE, AUTHORITY), (PRICE, AUTHORITY)]
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_checkout_keeps_late_reference_without_booking(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, other, _, slot = accounts(sign_in)
+    checkout = post("/api/bookings/checkouts", client, {"slot_id": slot}).json()["id"]
+    Checkout.objects.filter(pk=checkout).update(expires_at=timezone.now() - timedelta(minutes=1))
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        assert post("/api/bookings", other, {"slot_id": slot}).status_code == 201
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: "67890")
+    late = post(f"/api/bookings/checkouts/{checkout}/verify", client).json()
+    assert (late["status"], late["reference"], late["booking_id"]) == ("review", "67890", None)
+    assert Booking.objects.count() == 1
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_account_deletion_shreds_gateway_values_and_releases_slot(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]]
+) -> None:
+    _, client, other, _, slot = accounts(sign_in)
+    created = post("/api/bookings/checkouts", client, {"slot_id": slot}).json()
+    assert Client().delete("/api/me", **bearer(client)).status_code == 204
+    checkout = Checkout.objects.get(pk=created["id"])
+    assert checkout.client.wrapped_key is None
+    assert checkout.authority_ct is not None
+    assert post(f"/api/bookings/checkouts/{checkout.pk}/verify", other).status_code == 404
+    other_slots = get(f"/api/therapists/{checkout.slot.therapist_id}/slots", other).json()
+    assert any(item["id"] == slot for item in other_slots)

@@ -31,6 +31,27 @@ const card = (p) => h("article", { class: "card profile-card" },
       "aria-label": `مشاهدهٔ پروفایل ${p.display_name}` }, "مشاهدهٔ پروفایل",
       h("span", { class: "icon icon-arrow", "aria-hidden": "true" }))));
 
+async function startSandboxCheckout(button, profile, slot) {
+  const title = "پرداخت آزمایشی با زرین‌پال";
+  const next = "رفتن به درگاه آزمایشی";
+  const amount = (rial) => rial % 10 === 0 ? toman(rial) : `${fa(rial.toLocaleString("en-US"))} ریال`;
+  if (!profile.fee_rial) return toast("هزینهٔ این نوبت برای پرداخت در دسترس نیست.");
+  if (!await confirmAction(title, `هزینهٔ نوبت ${amount(profile.fee_rial)} است. هیچ پولی جابه‌جا نمی‌شود.`, next)) return;
+  return busy(button, async () => {
+    const intent = await api("POST", "/bookings/checkouts", { slot_id: slot.id });
+    if (!button.isConnected) return;
+    if (intent.amount !== profile.fee_rial && !await confirmAction(title,
+      `هزینهٔ فعلی ${amount(intent.amount)} است. هیچ پولی جابه‌جا نمی‌شود.`, next)) return;
+    const destination = new URL(intent.payment_url);
+    if (destination.origin !== "https://sandbox.zarinpal.com"
+      || !/^\/pg\/StartPay\/S[A-Za-z0-9]{35}$/.test(destination.pathname)
+      || destination.search || destination.hash || destination.username || destination.password) {
+      throw new Error("Invalid sandbox payment destination");
+    }
+    location.assign(destination.href);
+  });
+}
+
 // `moving`: the id of the client's booking being moved to one of these times, or "".
 async function pickSlot(button, p, slot, moving, view, ctx) {
   const book = async () => {
@@ -39,6 +60,7 @@ async function pickSlot(button, p, slot, moving, view, ctx) {
       ? "پرداخت خیالی انجام شد و جلسه رزرو شد." : "جلسه رزرو شد.";
     location.hash = "bookings";
   };
+  if (ctx.paymentSandbox && !moving) return startSandboxCheckout(button, p, slot);
   if (ctx.mockStaging && !moving) return renderMockCheckout(view, p, slot, ctx.rerender, book);
   const [title, verb] = moving ? ["جابه‌جایی جلسه", "جابه‌جایی"] : ["رزرو جلسه", "رزرو"];
   if (!await confirmAction(title, `جلسه با ${p.display_name}، ${when(slot.start_at)}؟`, verb)) return;
@@ -133,9 +155,32 @@ async function renderRecord(view) {
     : h("p", { class: "muted" }, "هنوز خلاصهٔ تأییدشده‌ای ندارید."));
 }
 
+async function renderCheckoutResult(view, id) {
+  const body = h("section", { class: "card stack" }, h("p", { role: "status" }, "در حال بررسی پرداخت…"));
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجهٔ پرداخت آزمایشی")), body);
+  async function check() {
+    const result = await api("POST", `/bookings/checkouts/${encodeURIComponent(id)}/verify`);
+    const label = {
+      booked: "پرداخت آزمایشی تأیید شد و نوبت رزرو شد.",
+      review: "پرداخت آزمایشی تأیید شد، اما زمان دیگر قابل رزرو نبود. شمارهٔ پیگیری را برای بررسی نگه دارید.",
+      failed: "شروع پرداخت آزمایشی انجام نشد.",
+      pending: new Date(result.expires_at) <= new Date()
+        ? "مهلت نگهداری نوبت تمام شده است. اگر در درگاه پرداخت کردید، وضعیت را دوباره بررسی کنید."
+        : "هنوز تأیید پرداخت از درگاه دریافت نشده است.",
+    }[result.status];
+    body.replaceChildren(h("p", { role: "status" }, label),
+      ...(result.reference ? [h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference)))] : []),
+      h("div", { class: "row" }, result.status === "pending" && h("button", {
+        class: "btn primary", type: "button", onclick: (event) => busy(event.currentTarget, check),
+      }, "بررسی دوباره"), h("a", { class: "btn ghost", href: "#bookings" }, "نوبت‌های من")));
+  }
+  await check();
+}
+
 async function renderBookings(view, ctx) {
   const [, sub, bookingId] = location.hash.split("/"); // #bookings/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "bookings");
+  if (sub === "checkout") return renderCheckoutResult(view, bookingId);
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();
   // A session stays here while its call is open (SPEC-0005), not only until it starts.

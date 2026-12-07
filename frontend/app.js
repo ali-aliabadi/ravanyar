@@ -57,6 +57,7 @@ const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
 let phone = "";
 let me = null;
 let mockStaging = false;
+let paymentSandbox = false;
 let resendTimer = 0;
 
 function show(name) {
@@ -98,7 +99,7 @@ async function route() {
   view.replaceChildren(h("p", { class: "view-state", role: "status" }, "در حال بارگذاری…"));
   show("view");
   try {
-    await tab.render(view, { me, mockStaging, rerender: route });
+    await tab.render(view, { me, mockStaging, paymentSandbox, rerender: route });
   } catch (err) {
     if (err.status === 401) return signedOut();
     view.replaceChildren(h("section", { class: "card view-state" },
@@ -248,6 +249,10 @@ async function withdraw(doc, btn) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  const checkout = new URLSearchParams(location.search).get("checkout");
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {
+    history.replaceState(null, "", `${location.pathname}#bookings/checkout/${checkout}`);
+  }
   $("urgent-help").addEventListener("click", () => $("urgent-help-dialog").showModal());
   $("phone-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -320,6 +325,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   api("GET", "/health").then((health) => {
     mockStaging = Boolean(health?.mock_staging);
+    paymentSandbox = Boolean(health?.payment_sandbox);
     $("staging").hidden = !mockStaging && !health?.test_mode;
     $("role-admin").hidden = !health?.test_mode;
     if (mockStaging) {

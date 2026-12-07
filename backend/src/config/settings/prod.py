@@ -1,5 +1,8 @@
 """Production. Every secret comes from the environment and fails loudly when absent."""
 
+from urllib.parse import urlsplit
+from uuid import UUID
+
 from django.core.exceptions import ImproperlyConfigured
 
 from core.crypto import load_key, normalise_phone
@@ -25,6 +28,28 @@ if MOCK_STAGING and not PRELAUNCH:
 MOCK_STAGING_GATE_KEY = env("RAVANYAR_MOCK_STAGING_GATE_KEY", "")
 if MOCK_STAGING and (len(MOCK_STAGING_GATE_KEY) < 32 or not MOCK_STAGING_GATE_KEY.isascii()):
     raise ImproperlyConfigured("RAVANYAR_MOCK_STAGING_GATE_KEY needs at least 32 ASCII characters")
+ZARINPAL_SANDBOX_MERCHANT_ID = env("ZARINPAL_SANDBOX_MERCHANT_ID", "")
+ZARINPAL_RETURN_URL = env("ZARINPAL_RETURN_URL", "")
+if ZARINPAL_SANDBOX_MERCHANT_ID:
+    if not PRELAUNCH or MOCK_STAGING:
+        raise ImproperlyConfigured("ZarinPal sandbox requires pre-launch without mock staging")
+    try:
+        valid_merchant = str(UUID(ZARINPAL_SANDBOX_MERCHANT_ID)) == ZARINPAL_SANDBOX_MERCHANT_ID
+        callback = urlsplit(ZARINPAL_RETURN_URL)
+    except ValueError as exc:
+        raise ImproperlyConfigured("Invalid ZarinPal sandbox configuration") from exc
+    if not valid_merchant:
+        raise ImproperlyConfigured("Invalid ZarinPal sandbox merchant ID")
+    if (
+        callback.scheme != "https"
+        or callback.hostname not in ALLOWED_HOSTS
+        or callback.netloc != callback.hostname
+        or callback.path not in ("", "/")
+        or callback.query
+        or callback.fragment
+    ):
+        raise ImproperlyConfigured("ZarinPal return URL must be the HTTPS site root")
+
 VERSIONS = [*CONSENT_VERSIONS.values(), *OPTIONAL_CONSENTS.values()]
 if not PRELAUNCH and any("-draft-" in version for version in VERSIONS):
     raise ImproperlyConfigured("placeholder consent versions cannot run in production (SPEC-0001)")
