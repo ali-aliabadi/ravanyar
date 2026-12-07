@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from django.core.paginator import Paginator
@@ -16,12 +16,14 @@ from core.booking import SESSION
 from core.crypto import aad
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
+from core.resources import CATALOG, Resource, ResourceId
 from core.verification import require_role
 
 
 class Payload(TypedDict):
     text: str
     complete: bool
+    resource_id: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class Entry:
     session_at: datetime
     text: str
     complete: bool
+    resource: Resource | None
 
 
 def _location(entry: Exercise) -> bytes:
@@ -73,7 +76,9 @@ def _finished_session(therapist: Account, booking_id: UUID) -> Booking:
 
 
 @transaction.atomic
-def assign(therapist: Account, booking_id: UUID, text: str) -> UUID:
+def assign(
+    therapist: Account, booking_id: UUID, text: str, resource_id: ResourceId | None = None
+) -> UUID:
     booking = _finished_session(therapist, booking_id)
     # Account deletion locks its account row before removing exercises.
     accounts = {
@@ -86,7 +91,10 @@ def assign(therapist: Account, booking_id: UUID, text: str) -> UUID:
     if not owner.is_active or not accounts[therapist.pk].is_active:
         raise NotFoundError
     entry = Exercise(booking=booking)
-    entry.payload_ct = _sealed(owner, entry, {"text": text, "complete": False})
+    payload: Payload = {"text": text, "complete": False}
+    if resource_id is not None:
+        payload["resource_id"] = resource_id
+    entry.payload_ct = _sealed(owner, entry, payload)
     entry.save(force_insert=True)
     return entry.pk
 
@@ -99,10 +107,21 @@ def _page(
     if not selected:
         return [], page.count
     grant = authorize(actor, owner, Purpose.EXERCISE)
-    return [
-        Entry(entry.pk, entry.booking.slot.start_at, **_payload(grant, owner, entry))
-        for entry in selected
-    ], page.count
+    items = []
+    for entry in selected:
+        payload = _payload(grant, owner, entry)
+        resource_id = payload.get("resource_id")
+        resource = CATALOG.get(resource_id) if resource_id else None
+        items.append(
+            Entry(
+                entry.pk,
+                entry.booking.slot.start_at,
+                payload["text"],
+                payload["complete"],
+                resource,
+            )
+        )
+    return items, page.count
 
 
 def client_page(client: Account, number: int) -> tuple[list[Entry], int]:

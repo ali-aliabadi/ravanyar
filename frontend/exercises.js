@@ -1,4 +1,5 @@
 import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
+import { resourceLink } from "./explore.js";
 
 const MINE = "/me/exercises";
 const ASSIGNED = "/therapist/exercises";
@@ -27,7 +28,10 @@ async function renderExercises(view, { me }) {
       return h("li", {}, h("div", { class: "note stack" },
         h("div", { class: "row" }, h("small", { class: "muted" }, sessionLabel(item.session_at)),
           chip(item.complete ? "انجام‌شده" : "در انتظار انجام", item.complete ? "ok" : "")),
-        h("p", { class: "exercise-text", dir: "auto" }, item.text),
+        item.text && h("p", { class: "exercise-text", dir: "auto" }, item.text),
+        item.resource && h("div", {},
+          resourceLink(item.resource, item.resource.title),
+          h("small", { class: "muted" }, ` ${item.resource.publisher}، ${item.resource.language}`)),
         toggle && h("div", {}, toggle)));
     });
     const nav = (target, label) => h("button", { class: "btn ghost small", type: "button",
@@ -51,27 +55,38 @@ async function renderExercises(view, { me }) {
     panel.append(h("p", { class: "muted" }, "هنوز جلسهٔ پایان‌یافته‌ای برای تعریف تمرین ندارید."));
     return;
   }
+  const catalog = await api("GET", "/resources");
+  if (!panel.isConnected) return;
   const select = h("select", {}, sessions.map((session) =>
     h("option", { value: session.booking_id }, sessionLabel(session.start_at))));
   const text = h("textarea", { rows: 4, dir: "auto", required: true, maxlength: 2000 });
+  const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
+    catalog.map((item) => h("option", { value: item.id }, item.title)));
+  resource.addEventListener("change", () => { text.required = !resource.value; });
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
-  const form = h("form", { class: "stack" }, field("متن تمرین", text), h("div", {}, send));
+  const form = h("form", { class: "stack" }, field("متن تمرین", text),
+    field("منبع آموزشی", resource), h("div", {}, send));
   const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", () => {
     choose();
     text.value = "";
+    resource.value = "";
+    text.required = true;
     list.replaceChildren();
     busy(select, () => loadPage(1));
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const value = text.value.trim();
-    if (!value) return;
+    const resourceId = resource.value;
+    if (!value && !resourceId) return;
     const target = path;
     busy(send, async () => {
-      await api("POST", target, { text: value });
+      await api("POST", target, { text: value, resource_id: resourceId || null });
       if (path !== target || !panel.isConnected) return;
       if (text.value.trim() === value) text.value = "";
+      if (resource.value === resourceId) resource.value = "";
+      text.required = !resource.value;
       await loadPage(1);
     });
   });

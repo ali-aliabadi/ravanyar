@@ -4,10 +4,11 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import Field, StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import exercises
 from core.auth import current
+from core.resources import CATALOG, Resource, ResourceId
 
 router = Router()
 Page = Annotated[int, Field(ge=1)]
@@ -26,6 +27,7 @@ class ExerciseOut(ExerciseId):
     session_at: datetime
     text: str
     complete: bool
+    resource: Resource | None
 
 
 class ExercisePage(Schema):
@@ -34,11 +36,23 @@ class ExercisePage(Schema):
 
 
 class AssignIn(Schema):
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    resource_id: ResourceId | None = None
+
+    @model_validator(mode="after")
+    def has_content(self) -> "AssignIn":
+        if not self.text and self.resource_id is None:
+            raise ValueError("An instruction or catalog resource is required")
+        return self
 
 
 class CompletionIn(Schema):
     complete: StrictBool
+
+
+@router.get("/resources", response=list[Resource])
+def catalog(request: HttpRequest) -> list[Resource]:
+    return list(CATALOG.values())
 
 
 @router.get("/therapist/exercises/sessions", response=list[SessionOut])
@@ -52,7 +66,9 @@ def sessions(request: HttpRequest, response: HttpResponse) -> list[SessionOut]:
 
 @router.post("/therapist/exercises/{booking_id}", response={201: ExerciseId})
 def assign(request: HttpRequest, booking_id: UUID, payload: AssignIn) -> Status[ExerciseId]:
-    assigned = exercises.assign(current(request).account, booking_id, payload.text)
+    assigned = exercises.assign(
+        current(request).account, booking_id, payload.text, payload.resource_id
+    )
     return Status(201, ExerciseId(id=assigned))
 
 
