@@ -100,6 +100,7 @@ async function route() {
 }
 
 function signedOut() {
+  leaveCall();
   store.del("token");
   me = null;
   show("phone");
