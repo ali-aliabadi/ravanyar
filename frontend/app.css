@@ -96,7 +96,7 @@ small.muted { display: block; margin-top: 6px; font-size: 0.82rem; }
 }
 .logo::before { inset-block-start: 9px; inset-inline-start: 8px; }
 .logo::after { inset-block-start: 13px; inset-inline-start: 15px; opacity: 0.62; }
-#logout { grid-column: 3; justify-self: end; }
+.bar-actions { grid-column: 3; justify-self: end; }
 
 .tabs {
   display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; padding: 4px;
@@ -452,7 +452,7 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
 
 @media (max-width: 700px) {
   .bar-inner { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-  #logout { grid-column: 2; grid-row: 1; }
+  .bar-actions { grid-column: 2; grid-row: 1; }
   .tabs { grid-column: 1 / -1; grid-row: 2; justify-content: start; }
   .tab { padding-inline: 9px; }
   .auth-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
