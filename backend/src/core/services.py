@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import booking, exercises, journal, notes, sms, verification
+from core import booking, exercises, journal, notes, session_consent, sms, verification
 from core.access import authorize, name_location, read_name, read_phone, seal
 from core.crypto import aad, blind_index, encrypt, new_data_key, wrap
 from core.errors import (
@@ -170,6 +170,7 @@ def delete_account(account: Account) -> None:
         verification.forget(account)
         booking.forget(account)
         notes.forget(account)
+        session_consent.forget(account)
         journal.forget(account)
         exercises.forget(account)
 
@@ -197,8 +198,11 @@ def grant_consent(account: Account, document: Document, version: str) -> None:
 
 def withdraw_consent(account: Account, document: Document) -> None:
     with transaction.atomic():
+        if document == Document.SESSION_AI:
+            Account.objects.select_for_update().get(pk=account.pk)
         Consent.objects.filter(account=account, document=document, withdrawn_at=None).update(
             withdrawn_at=timezone.now()
         )
         if document == Document.SESSION_AI:  # SPEC-0005: stop, and drop what nobody confirmed
+            session_consent.withdraw_for_account(account)
             notes.drop_unconfirmed(account)

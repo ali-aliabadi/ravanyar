@@ -5,9 +5,9 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import Field
+from pydantic import Field, StrictBool
 
-from core import calls, notes
+from core import calls, notes, session_consent
 from core.auth import current
 from core.models import Role
 
@@ -35,6 +35,34 @@ class NoteOut(Schema):
 
 class NoteIn(Schema):
     summary: str = Field(min_length=1, max_length=8000)
+
+
+class ConsentState(Schema):
+    version: str
+    active: bool
+    can_enable: bool
+
+
+class BookingConsentIn(Schema):
+    enabled: StrictBool
+    version: str | None = Field(default=None, max_length=32)
+
+
+@router.get("/bookings/{booking_id}/ai-consent", response=ConsentState)
+def booking_consent(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> ConsentState:
+    response["Cache-Control"] = "no-store"
+    return ConsentState.model_validate(session_consent.state(current(request).account, booking_id))
+
+
+@router.put("/bookings/{booking_id}/ai-consent", response=ConsentState)
+def update_booking_consent(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: BookingConsentIn
+) -> ConsentState:
+    response["Cache-Control"] = "no-store"
+    state = session_consent.update(
+        current(request).account, booking_id, payload.enabled, payload.version
+    )
+    return ConsentState.model_validate(state)
 
 
 @router.get("/bookings/{booking_id}/call", response=CallOut)

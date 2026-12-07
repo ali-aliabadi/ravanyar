@@ -63,6 +63,24 @@ class Booking(models.Model):
         return str(self.pk)
 
 
+class SessionAiConsent(models.Model):
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    version = models.CharField(max_length=32)
+    given_at = models.DateTimeField(auto_now_add=True)
+    withdrawn_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=["booking", "account", "version"], name="one_ai_grant_per_version"
+            ),
+        )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class NoteStatus(models.TextChoices):
     LISTENING = "listening"  # the assistant is in the call
     DRAFTED = "drafted"  # an AI draft waits for the therapist

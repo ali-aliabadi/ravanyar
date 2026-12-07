@@ -52,7 +52,7 @@ AUTH_USER_MODEL = "core.Account"
 # accepts it again before using the API. Draft versions refuse to start in production.
 CONSENT_VERSIONS = {"terms": "terms-draft-0", "privacy": "privacy-draft-0"}
 # SPEC-0005: consents a person may give or not; no route requires them.
-OPTIONAL_CONSENTS = {"session_ai": "session-ai-draft-0"}
+OPTIONAL_CONSENTS = {"session_ai": "session-ai-draft-1"}
 
 # SPEC-0005: the LiveKit server, as the app reaches it. Browsers use /livekit on this origin.
 LIVEKIT_HOST = os.environ.get("LIVEKIT_HOST", "http://127.0.0.1:7880")

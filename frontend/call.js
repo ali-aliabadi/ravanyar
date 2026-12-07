@@ -53,16 +53,45 @@ function deviceCheck(kind, label, signal) {
   return h("div", {}, button, result);
 }
 
+function sessionConsent(bookingId, signal) {
+  const path = `/bookings/${encodeURIComponent(bookingId)}/ai-consent`;
+  const summary = h("summary", {}, "خلاصهٔ هوشمند این جلسه (اختیاری)");
+  const status = h("p", { class: "muted", role: "status" }, "در حال بررسی رضایت…");
+  const change = h("button", { class: "btn ghost small", type: "button", hidden: true });
+  let state;
+  function show(next) {
+    if (signal.aborted) return;
+    state = next;
+    summary.textContent = next.active ? "خلاصهٔ هوشمند این جلسه (رضایت ثبت شد)" : "خلاصهٔ هوشمند این جلسه (اختیاری)";
+    status.textContent = next.active ? "رضایت شما برای همین جلسه ثبت شده است."
+      : next.can_enable ? "هنوز رضایت نداده‌اید." : "این گزینه اکنون برای این جلسه در دسترس نیست.";
+    change.textContent = next.active ? "پس گرفتن رضایت این جلسه" : "رضایت برای همین جلسه";
+    change.hidden = !next.active && !next.can_enable;
+  }
+  change.addEventListener("click", () => busy(change, async () => {
+    const next = await api("PUT", path, { enabled: !state.active, version: state.version });
+    show(next);
+  }));
+  api("GET", path).then(show).catch(() => {
+    if (!signal.aborted) status.textContent = "وضعیت رضایت بارگذاری نشد. همچنان می‌توانید وارد جلسه شوید.";
+  });
+  return h("details", { class: "card" }, summary,
+    h("p", {}, "اگر هر دو نفر برای این جلسه رضایت بدهید، صدای جلسه برای تبدیل به متن و ساخت پیش‌نویس خلاصه " +
+      "به Gemini شرکت Google فرستاده می‌شود. درمانگر پیش‌نویس را بازبینی می‌کند. می‌توانید رضایت را در همین جلسه پس بگیرید."),
+    status, change);
+}
+
 export function renderCall(view, bookingId, backHash) {
   leaveCall();
   callAttempt = new AbortController();
   const { signal } = callAttempt;
+  const consent = sessionConsent(bookingId, signal);
   const title = h("h1", { tabindex: -1 }, "آمادگی برای جلسهٔ آنلاین");
   const join = h("button", { class: "btn primary", type: "button" }, "ورود به جلسه");
   join.addEventListener("click", () => busy(join, async () => {
     try {
       const call = await api("GET", `/bookings/${encodeURIComponent(bookingId)}/call`);
-      if (!signal.aborted) await connectCall(view, call, backHash, signal);
+      if (!signal.aborted) await connectCall(view, call, backHash, consent, signal);
     } catch (error) {
       if (!signal.aborted) throw error;
     }
@@ -74,11 +103,12 @@ export function renderCall(view, bookingId, backHash) {
         "می‌توانید پیش از ورود، دسترسی دوربین و میکروفون را بررسی کنید. این بررسی اختیاری است و صدا یا تصویر ارسال نمی‌شود."),
       h("div", { class: "stack" }, deviceCheck("video", "دوربین", signal), deviceCheck("audio", "میکروفون", signal)),
       h("div", { class: "row" }, join, h("a", { class: "btn ghost", href: `#${backHash}` }, "بازگشت"))),
+    consent,
   );
   title.focus({ preventScroll: true });
 }
 
-async function connectCall(view, call, backHash, signal) {
+async function connectCall(view, call, backHash, consent, signal) {
   const LK = await loadLib();
   if (signal.aborted) return;
   const other = call.role === "client" ? "درمانگر" : "مراجع";
@@ -136,6 +166,7 @@ async function connectCall(view, call, backHash, signal) {
   view.replaceChildren(
     h("div", { class: "hero" }, title, status),
     helper, unblock,
+    consent,
     h("div", { class: "stage" }, remote, local),
     h("div", { class: "row" }, mic, cam, leave),
   );

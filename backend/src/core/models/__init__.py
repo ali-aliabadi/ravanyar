@@ -11,7 +11,15 @@ from core.models.accounts import (
     Role,
     SignInCode,
 )
-from core.models.booking import Booking, BookingStatus, NoteStatus, Party, SessionNote, Slot
+from core.models.booking import (
+    Booking,
+    BookingStatus,
+    NoteStatus,
+    Party,
+    SessionAiConsent,
+    SessionNote,
+    Slot,
+)
 from core.models.exercise import Exercise
 from core.models.journal import JournalEntry
 from core.models.practice import (
@@ -42,6 +50,7 @@ __all__ = [
     "RejectReason",
     "Review",
     "Role",
+    "SessionAiConsent",
     "SessionNote",
     "SignInCode",
     "Slot",
