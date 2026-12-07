@@ -9,9 +9,9 @@ from ninja.files import UploadedFile
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import StringConstraints
 
-from core import journal
+from core import journal, journal_sharing
 from core.auth import current
-from core.models import JournalAudioFormat, JournalEntry
+from core.models import JournalAudioFormat, JournalEntry, JournalShare
 
 router = Router()
 
@@ -32,6 +32,32 @@ class EntryOut(EntryDate):
 
 class VoiceAvailability(Schema):
     enabled: bool
+
+
+class ShareIn(Schema):
+    booking_id: UUID
+    version: Annotated[str, StringConstraints(max_length=32)]
+
+
+class ShareId(Schema):
+    id: UUID
+
+
+class ReceivedShare(ShareId):
+    appointment_at: datetime
+    entry_at: datetime
+
+    @staticmethod
+    def resolve_appointment_at(row: JournalShare) -> datetime:
+        return row.booking.slot.start_at
+
+    @staticmethod
+    def resolve_entry_at(row: JournalShare) -> datetime:
+        return row.entry.created_at
+
+
+class ReceivedText(Schema):
+    body: str
 
 
 @router.get("/me/journal", response=list[EntryDate])
@@ -91,3 +117,44 @@ def delete(request: HttpRequest, response: HttpResponse, entry_id: UUID) -> Stat
     response["Cache-Control"] = "no-store"
     journal.delete(current(request).account, entry_id)
     return Status(204, None)
+
+
+@router.get("/me/journal/{entry_id}/share", response=journal_sharing.State)
+def share_state(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID
+) -> journal_sharing.State:
+    response["Cache-Control"] = "no-store"
+    return journal_sharing.state(current(request).account, entry_id)
+
+
+@router.post("/me/journal/{entry_id}/share", response={201: ShareId})
+def share(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, payload: ShareIn
+) -> Status[ShareId]:
+    response["Cache-Control"] = "no-store"
+    receipt = journal_sharing.share(
+        current(request).account, entry_id, payload.booking_id, payload.version
+    )
+    return Status(201, ShareId(id=receipt))
+
+
+@router.delete("/me/journal/{entry_id}/share/{share_id}", response={204: None})
+def withdraw_share(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, share_id: UUID
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    journal_sharing.withdraw(current(request).account, entry_id, share_id)
+    return Status(204, None)
+
+
+@router.get("/therapist/journal-shares", response=list[ReceivedShare])
+@paginate(PageNumberPagination, page_size=20)
+def received(request: HttpRequest, response: HttpResponse) -> QuerySet[JournalShare]:
+    response["Cache-Control"] = "no-store"
+    return journal_sharing.received(current(request).account)
+
+
+@router.get("/therapist/journal-shares/{share_id}", response=ReceivedText)
+def received_text(request: HttpRequest, response: HttpResponse, share_id: UUID) -> ReceivedText:
+    response["Cache-Control"] = "no-store"
+    return ReceivedText(body=journal_sharing.read(current(request).account, share_id))

@@ -5,6 +5,7 @@ from django.db import models
 from django.db.models import Q
 
 from core.models.accounts import Account
+from core.models.booking import Booking
 
 
 class JournalAudioFormat(models.TextChoices):
@@ -29,6 +30,25 @@ class JournalEntry(models.Model):
                 condition=Q(audio_ct__isnull=True, audio_format__isnull=True)
                 | Q(audio_ct__isnull=False, audio_format__isnull=False),
                 name="journal_voice_fields_together",
+            ),
+        )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class JournalShare(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    entry = models.ForeignKey(JournalEntry, on_delete=models.CASCADE)
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
+    version = models.CharField(max_length=32)
+    given_at = models.DateTimeField(auto_now_add=True)
+    withdrawn_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=["entry"], condition=Q(withdrawn_at=None), name="one_active_journal_share"
             ),
         )
 

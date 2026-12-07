@@ -6,10 +6,10 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
 
-from core.access import authorize, seal, unseal
+from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad
 from core.errors import AccessDeniedError, BadAudioError, NotFoundError
-from core.models import Account, JournalAudioFormat, JournalEntry, Purpose, Role
+from core.models import Account, JournalAudioFormat, JournalEntry, JournalShare, Purpose, Role
 from core.verification import require_role
 
 AUDIO_LIMIT = 2 * 1024 * 1024
@@ -90,8 +90,13 @@ def _own_entry(owner: Account, entry_id: UUID, skip: str) -> JournalEntry:
 def read(owner: Account, entry_id: UUID) -> tuple[JournalEntry, str]:
     entry = _own_entry(owner, entry_id, "audio_ct")
     grant = authorize(owner, entry.owner, Purpose.JOURNAL)
-    body = unseal(grant, entry.owner, _location(entry.pk, "body"), bytes(entry.body_ct)).decode()
-    return entry, body
+    return entry, open_body(grant, entry)
+
+
+def open_body(grant: Grant, entry: JournalEntry) -> str:
+    if grant.purpose == Purpose.JOURNAL_SHARE and grant.resource != entry.pk:
+        raise AccessDeniedError
+    return unseal(grant, entry.owner, _location(entry.pk, "body"), bytes(entry.body_ct)).decode()
 
 
 def read_audio(owner: Account, entry_id: UUID) -> tuple[str, bytes]:
@@ -112,4 +117,5 @@ def delete(owner: Account, entry_id: UUID) -> None:
 
 
 def forget(owner: Account) -> None:
+    JournalShare.objects.filter(booking__slot__therapist=owner).delete()
     JournalEntry.objects.filter(owner=owner).delete()

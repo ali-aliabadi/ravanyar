@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
+import { journalShareButton } from "./journal-sharing.js";
 import { voiceComposer } from "./voice-journal.js";
 
 const PATH = "/me/journal";
@@ -71,6 +72,7 @@ async function renderJournal(view) {
     }
     detail.replaceChildren(h("article", { class: "note stack" },
       h("h3", {}, faDateTime(opened.created_at)), content,
+      !opened.audio_format && journalShareButton(path),
       h("div", { class: "row" }, close, remove)));
     detail.hidden = false;
   }
@@ -108,7 +110,7 @@ async function renderJournal(view) {
     });
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
-    h("p", { class: "muted" }, "یادداشت‌های این دفترچه فقط برای شما نمایش داده می‌شوند.")),
+    h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
   form, panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!availability?.enabled || !active || !panel.isConnected) return;

@@ -8,6 +8,8 @@ rules to `authorize` and nowhere else.
 from dataclasses import dataclass
 from uuid import UUID
 
+from django.db.models import F, QuerySet
+
 from core.crypto import aad, decrypt, encrypt, unwrap
 from core.errors import AccessDeniedError
 from core.models import (
@@ -17,10 +19,14 @@ from core.models import (
     BookingStatus,
     Decision,
     Exercise,
+    JournalShare,
     Purpose,
+    Review,
     Role,
     SessionNote,
 )
+
+JOURNAL_SHARE_VERSION = "journal-share-draft-1"
 
 
 @dataclass(frozen=True)
@@ -28,9 +34,32 @@ class Grant:
     actor_id: UUID
     subject_id: UUID
     purpose: Purpose
+    resource: UUID | None = None
 
 
-def _allowed(actor: Account, subject: Account, purpose: Purpose) -> bool:
+def active_journal_shares(therapist: Account) -> QuerySet[JournalShare]:
+    return JournalShare.objects.filter(
+        booking__slot__therapist=therapist,
+        booking__slot__therapist__is_active=True,
+        booking__slot__therapist__role=Role.THERAPIST,
+        booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+        booking__status=BookingStatus.BOOKED,
+        entry__owner=F("booking__client_id"),
+        entry__owner__is_active=True,
+        entry__audio_format=None,
+        withdrawn_at=None,
+        version=JOURNAL_SHARE_VERSION,
+    )
+
+
+def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
+    if purpose == Purpose.JOURNAL_SHARE:
+        return (
+            resource is not None
+            and active_journal_shares(actor)
+            .filter(entry_id=resource, entry__owner=subject)
+            .exists()
+        )
     if actor.pk == subject.pk:
         return True
     if purpose == Purpose.CREDENTIALS:  # SPEC-0003: an admin reviews a therapist's documents
@@ -59,8 +88,10 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose) -> bool:
     return False
 
 
-def authorize(actor: Account, subject: Account, purpose: Purpose) -> Grant:
-    allowed = _allowed(actor, subject, purpose)
+def authorize(
+    actor: Account, subject: Account, purpose: Purpose, *, resource: UUID | None = None
+) -> Grant:
+    allowed = _allowed(actor, subject, purpose, resource)
     AccessLog.objects.create(
         actor=actor,
         subject=subject,
@@ -69,7 +100,7 @@ def authorize(actor: Account, subject: Account, purpose: Purpose) -> Grant:
     )
     if not allowed:
         raise AccessDeniedError
-    return Grant(actor.pk, subject.pk, purpose)
+    return Grant(actor.pk, subject.pk, purpose, resource)
 
 
 def read_phone(grant: Grant, account: Account) -> str:

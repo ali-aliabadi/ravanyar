@@ -22,7 +22,7 @@ from core.models.booking import (
 )
 from core.models.checkout import Checkout, CheckoutStatus
 from core.models.exercise import Exercise
-from core.models.journal import JournalAudioFormat, JournalEntry
+from core.models.journal import JournalAudioFormat, JournalEntry, JournalShare
 from core.models.practice import (
     Credential,
     CredentialKind,
@@ -48,6 +48,7 @@ __all__ = [
     "Exercise",
     "JournalAudioFormat",
     "JournalEntry",
+    "JournalShare",
     "NoteStatus",
     "Party",
     "Purpose",
