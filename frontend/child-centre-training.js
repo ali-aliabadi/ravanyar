@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, fa, faDateTime, field, h } from "./lib.js";
+import { certificatePrintControls } from "./print-certificate.js";
 
 const PROGRESS = "/me/child-centre-training";
 
@@ -79,7 +80,7 @@ function activity(item) {
   return card;
 }
 
-function learningCheck(item, initial) {
+function learningCheck(item, initial, updateRecordLink) {
   const path = `${PROGRESS}/${item.module}`;
   const status = h("p", { role: "status" });
   const score = h("p", { role: "status" });
@@ -105,6 +106,7 @@ function learningCheck(item, initial) {
     status.replaceChildren(completedAt ? "تکمیل شد در " : "در انتظار تکمیل",
       ...(completedAt ? [h("time", { datetime: completedAt }, faDateTime(completedAt))] : []));
     clear.hidden = !completedAt;
+    updateRecordLink(item.module, Boolean(completedAt));
   }
   update(initial?.completed_at);
   const form = h("form", { class: "stack", onsubmit: (event) => {
@@ -125,11 +127,35 @@ function learningCheck(item, initial) {
 
 export async function renderChildCentreTraining(view) {
   const checks = h("section", { class: "stack", "aria-label": "سنجش یادگیری" });
+  const certificate = h("a", { class: "btn ghost small", href: "#guide/child-centres/record", hidden: true }, "گواهی تکمیل تمرین");
+  const completed = new Set();
+  function updateRecordLink(module, done) {
+    if (done) completed.add(module);
+    else completed.delete(module);
+    certificate.hidden = completed.size !== CHECKS.length;
+  }
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین کارکنان مراکز کودک"),
     h("p", {}, "موقعیت‌های ساختگی برای تمرین گفت‌وگو و حفاظت از حریم خصوصی کودکان."),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")),
+    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"), certificate),
   h("section", { class: "stack", "aria-label": "تمرین‌های کارکنان" }, ACTIVITIES.map(activity)), checks);
   const progress = await api("GET", PROGRESS);
   if (checks.isConnected) checks.replaceChildren(...CHECKS.map((item) =>
-    learningCheck(item, progress.find((row) => row.module === item.module))));
+    learningCheck(item, progress.find((row) => row.module === item.module), updateRecordLink)));
+}
+
+export async function renderChildCentreRecord(view) {
+  const section = h("article", { class: "card stack certificate" });
+  const toolbar = h("div", { class: "hero" }, h("h1", {}, "گواهی تکمیل تمرین"),
+    h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "بازگشت به تمرین‌ها"));
+  view.replaceChildren(toolbar, section);
+  const record = await api("GET", `${PROGRESS}/record`);
+  if (!section.isConnected) return;
+  const controls = certificatePrintControls();
+  toolbar.append(controls.toolbar);
+  section.replaceChildren(h("h2", {}, "تکمیل تمرین‌های کارکنان مراکز کودک"),
+    h("p", { class: "muted" }, "روان‌یار"), controls.printedName,
+    h("p", {}, "تاریخ تکمیل سنجش‌های آموزشی ", h("time", { datetime: record.completed_at }, faDateTime(record.completed_at))),
+    h("ul", { class: "docs" }, record.modules.map((row) => h("li", {},
+      h("span", {}, CHECKS.find((item) => item.module === row.module)?.title),
+      h("small", {}, `ویرایش ${fa(row.edition.split("-").at(-1))}`)))));
 }

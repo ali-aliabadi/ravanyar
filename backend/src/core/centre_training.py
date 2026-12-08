@@ -48,6 +48,12 @@ class Result:
     completed_at: datetime | None
 
 
+@dataclass(frozen=True)
+class Record:
+    modules: list[Completion]
+    completed_at: datetime
+
+
 def _location(account: Account) -> bytes:
     return aad("core_account", "centre_training", account.pk)
 
@@ -86,6 +92,13 @@ def completions(account: Account) -> list[Completion]:
         for module, (edition, _) in KEYS.items()
         if module in rows and rows[module]["edition"] == edition
     ]
+
+
+def completion_record(account: Account) -> Record:
+    modules = completions(account)
+    if len(modules) != len(KEYS):
+        raise NotFoundError
+    return Record(modules, max(item.completed_at for item in modules))
 
 
 @transaction.atomic

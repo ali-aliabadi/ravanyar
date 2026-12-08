@@ -64,3 +64,33 @@ def test_child_centre_completion_uses_current_scoring_and_stays_private(
     assert app.delete("/api/me", **learner).status_code == 204
     account.refresh_from_db()
     assert account.centre_training_ct is None and account.wrapped_key is None
+
+
+def test_staff_record_requires_both_current_editions_and_is_owner_only(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.centre_training import KEYS, Module
+
+    learner = bearer(sign_in(make_phone(1005)))
+    other = bearer(sign_in(make_phone(1006)))
+    app = Client()
+    record = f"{PATH}/record"
+    assert app.get(record, **learner).status_code == 404
+    communication = {"edition": "communication-1", "answers": ["a", "b"]}
+    privacy = {"edition": "privacy-1", "answers": ["b", "a"]}
+    first = app.post(f"{PATH}/communication", communication, JSON, **learner).json()
+    assert app.get(record, **learner).status_code == 404
+    second = app.post(f"{PATH}/privacy", privacy, JSON, **learner).json()
+    issued = app.get(record, **learner)
+    assert issued["Cache-Control"] == "no-store"
+    proof = issued.json()
+    assert set(proof) == {"modules", "completed_at"}
+    assert proof["completed_at"] == max(first["completed_at"], second["completed_at"])
+    assert [row["edition"] for row in proof["modules"]] == ["communication-1", "privacy-1"]
+    assert app.get(record, **other).status_code == 404
+    assert app.delete(f"{PATH}/privacy", **learner).status_code == 204
+    assert app.get(record, **learner).status_code == 404
+    assert app.post(f"{PATH}/privacy", privacy, JSON, **learner).status_code == 200
+    monkeypatch.setitem(KEYS, Module.PRIVACY, ("privacy-2", ("b", "a")))
+    assert app.get(record, **learner).status_code == 404
+    assert app.post(f"{PATH}/privacy", privacy, JSON, **learner).status_code == 422
