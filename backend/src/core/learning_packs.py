@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from core.crypto import blind_index
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
-from core.models import Account, LearningPack, LearningPackAccess, Role
+from core.models import Account, LearningPack, LearningPackAccess, LearningPackEdition, Role
 from core.verification import require_role
 
 
@@ -71,9 +71,21 @@ def save(account: Account, content: Content, identity: UUID | None = None) -> UU
 def set_published(account: Account, identity: UUID, published: bool) -> None:
     require_role(account, Role.ADMIN)
     pack = _get(LearningPack.objects.select_for_update(), identity)
-    if (pack.published_at is not None) != published:
-        pack.published_at = timezone.now() if published else None
-        pack.save(update_fields=["published_at"])
+    if (pack.published_at is not None) == published:
+        return
+    pack.published_at = timezone.now() if published else None
+    if pack.published_at is not None:
+        pack.edition += 1
+        LearningPackEdition.objects.create(
+            pack=pack, number=pack.edition, published_at=pack.published_at
+        )
+    pack.save(update_fields=["published_at", "edition"])
+
+
+def editions(account: Account, identity: UUID) -> QuerySet[LearningPackEdition]:
+    require_role(account, Role.ADMIN)
+    pack = _get(LearningPack.objects.defer("lesson_text"), identity)
+    return LearningPackEdition.objects.filter(pack=pack).order_by("-number")
 
 
 def _free_packs() -> QuerySet[LearningPack]:
