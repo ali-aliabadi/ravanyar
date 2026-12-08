@@ -36,6 +36,7 @@ class Details:
     capacity: int
     group_size: int | None = None
     price_rial: int | None = None
+    objectives: list[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -128,12 +129,15 @@ def save(
     _valid_time(details.start_at, details.end_at)
     values = asdict(details)
     if identity is None:
+        values["objectives"] = details.objectives or []
         return Workshop.objects.create(organizer=owner, **values).pk
     workshop = _one(owner, identity)
     if workshop.published_at is not None or workshop.registrations.exists():
         raise WrongStateError
     if keep_price:
         values.pop("price_rial")
+    if details.objectives is None:
+        values.pop("objectives")
     Workshop.objects.filter(pk=identity).update(**values)
     return identity
 

@@ -20,6 +20,17 @@ class WorkshopIn(Schema):
     description: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
     ]
+    objectives: (
+        Annotated[
+            list[
+                Annotated[
+                    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=180)
+                ]
+            ],
+            Field(max_length=6),
+        ]
+        | None
+    ) = None
     delivery: Delivery
     start_at: AwareDatetime
     end_at: AwareDatetime
@@ -39,6 +50,7 @@ class WorkshopId(Schema):
 
 
 class WorkshopOut(WorkshopIn, WorkshopId):
+    objectives: list[str]
     organizer_name: str
     registered: bool
     seats_remaining: int
@@ -57,6 +69,7 @@ class WorkshopOut(WorkshopIn, WorkshopId):
 
 
 class OwnWorkshop(WorkshopIn, WorkshopId):
+    objectives: list[str]
     published_at: datetime | None
 
 

@@ -27,6 +27,7 @@ async function renderWorkshops(view, ctx) {
   const listing = h("section", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
   const description = h("textarea", { rows: 4, maxlength: 2000, required: true, dir: "auto" });
+  const objectives = h("textarea", { rows: 4, dir: "auto" });
   const start = h("input", { type: "datetime-local", required: true });
   const end = h("input", { type: "datetime-local", required: true });
   const capacity = h("input", { type: "number", min: 1, max: 10000, required: true });
@@ -36,7 +37,9 @@ async function renderWorkshops(view, ctx) {
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const newDraft = h("button", { type: "button", class: "btn ghost small" }, "پیش‌نویس تازه");
   const form = h("form", { class: "stack" }, field("نام کارگاه", title),
-    field("توضیح عمومی کارگاه", description), field("شیوهٔ برگزاری", delivery),
+    field("توضیح عمومی کارگاه", description),
+    field("هدف‌های یادگیری (اختیاری)", objectives, "حداکثر ۶ هدف، هر هدف در یک خط و تا ۱۸۰ نویسه."),
+    field("شیوهٔ برگزاری", delivery),
     field("شروع (تهران)", start), field("پایان (تهران)", end), field("ظرفیت", capacity),
     field("قیمت به ریال (اختیاری)", price, "برای ارائهٔ رایگان، قیمت را خالی بگذارید."),
     field("اندازهٔ گروه تمرین (اختیاری)", groupSize, "برای تمرین گروهی ۲ تا ۸ نفر انتخاب کنید."),
@@ -53,6 +56,8 @@ async function renderWorkshops(view, ctx) {
     editing = item?.id ?? "";
     title.value = item?.title ?? "";
     description.value = item?.description ?? "";
+    objectives.value = (item?.objectives ?? []).join("\n");
+    objectives.setCustomValidity("");
     delivery.value = item?.delivery ?? "online";
     start.value = item ? local(item.start_at) : "";
     end.value = item ? local(item.end_at) : "";
@@ -65,13 +70,20 @@ async function renderWorkshops(view, ctx) {
   }
 
   newDraft.addEventListener("click", () => setDraft());
+  objectives.addEventListener("input", () => objectives.setCustomValidity(""));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const id = editing;
+    const goals = objectives.value.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (goals.length > 6 || goals.some((line) => Array.from(line).length > 180)) {
+      objectives.setCustomValidity("حداکثر ۶ هدف، هر هدف در یک خط و تا ۱۸۰ نویسه وارد کنید.");
+      objectives.reportValidity();
+      return;
+    }
     const payload = { title: title.value.trim(), description: description.value.trim(), delivery: delivery.value,
       start_at: instant(start.value), end_at: instant(end.value), capacity: Number(capacity.value),
       group_size: groupSize.value ? Number(groupSize.value) : null,
-      price_rial: price.value ? Number(price.value) : null };
+      price_rial: price.value ? Number(price.value) : null, objectives: goals };
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${OWN}/${encodeURIComponent(id)}` : OWN, payload);
       if (!listing.isConnected) return;
@@ -109,6 +121,9 @@ async function renderWorkshops(view, ctx) {
     const cards = items.map((item) => h("article", { class: "card stack" },
       h("h2", { dir: "auto" }, item.title),
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
+      item.objectives?.length && h("div", {},
+        h("h3", {}, "هدف‌های یادگیری"),
+        h("ul", {}, item.objectives.map((goal) => h("li", { dir: "auto" }, goal)))),
       h("p", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)} تا ${faDay(item.end_at)}، ساعت ${faTime(item.end_at)}`),
       h("div", { class: "row" }, chip(DELIVERY[item.delivery]), h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
         chip(item.price_rial ? `${item.price_rial.toLocaleString("fa-IR")} ریال` : "رایگان"),
