@@ -77,6 +77,8 @@ MOCK_STAGING = False
 MOCK_STAGING_GATE_KEY = ""
 ZARINPAL_SANDBOX_MERCHANT_ID = ""
 ZARINPAL_LIVE_MERCHANT_ID = ""
+ZARINPAL_LIVE_RETURN_URL = ""
+ZARINPAL_LIVE_BOOKING_CHECKOUT = False
 ZARINPAL_RETURN_URL = ""
 
 # Uploads stay in memory and are encrypted before they are stored: never a plaintext temp

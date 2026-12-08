@@ -39,6 +39,16 @@ def live_enabled() -> bool:
     )
 
 
+def appointment_mode() -> Mode | None:
+    if (
+        live_enabled()
+        and settings.ZARINPAL_LIVE_BOOKING_CHECKOUT
+        and settings.ZARINPAL_LIVE_RETURN_URL
+    ):
+        return Mode.LIVE
+    return Mode.SANDBOX if enabled() else None
+
+
 def _request(operation: str, payload: dict[str, int | str], *, mode: Mode) -> dict[str, object]:
     if mode == Mode.LIVE and not live_enabled():
         raise PaymentUnavailableError

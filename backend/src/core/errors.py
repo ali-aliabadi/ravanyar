@@ -46,6 +46,11 @@ class PaymentUnavailableError(ServiceError):
     code = "payment_unavailable"
 
 
+class PaymentAmountChangedError(ServiceError):
+    status = 409
+    code = "payment_amount_changed"
+
+
 class NotFoundError(ServiceError):
     status = 404
     code = "not_found"

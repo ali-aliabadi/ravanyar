@@ -1,10 +1,12 @@
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
+from pydantic import Field
 
 from core import checkout, zarinpal
 from core.auth import current
@@ -15,6 +17,7 @@ router = Router()
 
 class StartIn(Schema):
     slot_id: UUID
+    expected_amount: Annotated[int, Field(strict=True, gt=0)] | None = None
 
 
 class StartOut(Schema):
@@ -29,6 +32,7 @@ class ResultOut(Schema):
     booking_id: UUID | None
     reference: str | None
     reviewed_at: datetime | None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class PendingCheckout(Schema):
@@ -36,6 +40,7 @@ class PendingCheckout(Schema):
     amount: int
     created_at: datetime
     expires_at: datetime
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class ReceiptSummary(Schema):
@@ -45,6 +50,7 @@ class ReceiptSummary(Schema):
     created_at: datetime
     verified_at: datetime | None
     reviewed_at: datetime | None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class ReceiptDetail(ReceiptSummary):
@@ -56,19 +62,29 @@ class PaymentReview(Schema):
     id: UUID
     amount: int
     verified_at: datetime
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 @router.post("/bookings/checkouts", response={201: StartOut})
 def start(request: HttpRequest, response: HttpResponse, payload: StartIn) -> Status[StartOut]:
     response["Cache-Control"] = "no-store"
-    intent, authority = checkout.start(current(request).account, payload.slot_id)
+    intent, authority = checkout.start(
+        current(request).account, payload.slot_id, payload.expected_amount
+    )
     return Status(
         201,
-        StartOut(id=intent.pk, amount=intent.amount, payment_url=zarinpal.payment_url(authority)),
+        StartOut(
+            id=intent.pk,
+            amount=intent.amount,
+            payment_url=zarinpal.payment_url(
+                authority,
+                mode=zarinpal.Mode(intent.gateway_mode),
+            ),
+        ),
     )
 
 
-@router.post("/bookings/checkouts/{checkout_id}/verify", response=ResultOut)
+@router.post("/bookings/checkouts/{checkout_id}/verify", response=ResultOut, exclude_defaults=True)
 def verify(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> ResultOut:
     response["Cache-Control"] = "no-store"
     intent, reference = checkout.verify(current(request).account, checkout_id)
@@ -78,24 +94,25 @@ def verify(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> R
         booking_id=intent.booking_id,
         reference=reference,
         reviewed_at=intent.reviewed_at,
+        gateway_mode=zarinpal.Mode(intent.gateway_mode),
     )
 
 
-@router.get("/me/pending-payment-checkouts", response=list[PendingCheckout])
+@router.get("/me/pending-payment-checkouts", response=list[PendingCheckout], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def pending(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
     response["Cache-Control"] = "no-store"
     return checkout.pending_checkouts(current(request).account)
 
 
-@router.get("/me/payment-receipts", response=list[ReceiptSummary])
+@router.get("/me/payment-receipts", response=list[ReceiptSummary], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def receipts(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
     response["Cache-Control"] = "no-store"
     return checkout.receipts(current(request).account)
 
 
-@router.get("/me/payment-receipts/{checkout_id}", response=ReceiptDetail)
+@router.get("/me/payment-receipts/{checkout_id}", response=ReceiptDetail, exclude_defaults=True)
 def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> ReceiptDetail:
     response["Cache-Control"] = "no-store"
     record, reference = checkout.receipt(current(request).account, checkout_id)
@@ -105,7 +122,7 @@ def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> 
     return ReceiptDetail(**summary.model_dump(), reference=reference, booking_start_at=start_at)
 
 
-@router.get("/admin/payment-reviews", response=list[PaymentReview])
+@router.get("/admin/payment-reviews", response=list[PaymentReview], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def payment_reviews(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
     response["Cache-Control"] = "no-store"
