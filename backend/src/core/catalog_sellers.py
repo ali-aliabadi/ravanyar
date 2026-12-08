@@ -1,0 +1,69 @@
+"""Published business profiles managed by marketplace administrators."""
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from core.errors import NotFoundError, WrongStateError
+from core.models import Account, CatalogSeller, Role, SellerKind
+from core.verification import require_role
+
+
+@dataclass(frozen=True)
+class Details:
+    name: str
+    description: str
+    kind: SellerKind
+
+
+def published(kind: SellerKind | None = None) -> QuerySet[CatalogSeller]:
+    rows = CatalogSeller.objects.filter(published_at__isnull=False)
+    if kind is not None:
+        rows = rows.filter(kind=kind)
+    return rows.order_by("name", "pk")
+
+
+def profile(identity: UUID) -> CatalogSeller:
+    seller = published().filter(pk=identity).first()
+    if seller is None:
+        raise NotFoundError
+    return seller
+
+
+def administration(admin: Account) -> QuerySet[CatalogSeller]:
+    require_role(admin, Role.ADMIN)
+    return CatalogSeller.objects.order_by("-created_at", "-pk")
+
+
+def _lock(identity: UUID) -> CatalogSeller:
+    seller = CatalogSeller.objects.select_for_update().filter(pk=identity).first()
+    if seller is None:
+        raise NotFoundError
+    return seller
+
+
+@transaction.atomic
+def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID:
+    require_role(admin, Role.ADMIN)
+    if identity is None:
+        return CatalogSeller.objects.create(
+            name=details.name, description=details.description, kind=details.kind
+        ).pk
+    seller = _lock(identity)
+    if seller.published_at is not None:
+        raise WrongStateError
+    seller.name, seller.description, seller.kind = details.name, details.description, details.kind
+    seller.save(update_fields=["name", "description", "kind"])
+    return seller.pk
+
+
+@transaction.atomic
+def set_publication(admin: Account, identity: UUID, publish: bool) -> None:
+    require_role(admin, Role.ADMIN)
+    seller = _lock(identity)
+    if (seller.published_at is not None) != publish:
+        seller.published_at = timezone.now() if publish else None
+        seller.save(update_fields=["published_at"])

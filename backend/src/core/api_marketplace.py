@@ -8,9 +8,9 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_validator
 
-from core import marketplace, marketplace_cart
+from core import catalog_sellers, marketplace, marketplace_cart
 from core.auth import current
-from core.models import CatalogProduct, ProductKind
+from core.models import CatalogProduct, CatalogSeller, ProductKind, SellerKind
 
 router = Router()
 
@@ -30,6 +30,22 @@ class ProductIn(Schema):
 
 class ProductId(Schema):
     id: UUID
+
+
+class SellerIn(Schema):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1600)
+    ]
+    kind: SellerKind
+
+
+class SellerOut(SellerIn):
+    id: UUID
+
+
+class SellerDraft(SellerOut):
+    published_at: datetime | None
 
 
 class CatalogIn(ProductIn):
@@ -167,6 +183,52 @@ def _details(payload: CatalogIn) -> marketplace.Details:
 def create(request: HttpRequest, payload: CatalogIn) -> Status[ProductId]:
     identity = marketplace.save(current(request).account, _details(payload))
     return Status(201, ProductId(id=identity))
+
+
+@router.get("/marketplace/sellers", response=list[SellerOut])
+@paginate(PageNumberPagination, page_size=20)
+def sellers(request: HttpRequest, kind: SellerKind | None = None) -> QuerySet[CatalogSeller]:
+    return catalog_sellers.published(kind)
+
+
+@router.get("/marketplace/sellers/{identity}", response=SellerOut)
+def seller_profile(request: HttpRequest, identity: UUID) -> CatalogSeller:
+    return catalog_sellers.profile(identity)
+
+
+@router.get("/admin/marketplace/sellers", response=list[SellerDraft])
+@paginate(PageNumberPagination, page_size=20)
+def seller_drafts(request: HttpRequest, response: HttpResponse) -> QuerySet[CatalogSeller]:
+    response["Cache-Control"] = "no-store"
+    return catalog_sellers.administration(current(request).account)
+
+
+@router.post("/admin/marketplace/sellers", response={201: SellerOut})
+def create_seller(request: HttpRequest, payload: SellerIn) -> Status[SellerOut]:
+    identity = catalog_sellers.save(
+        current(request).account, catalog_sellers.Details(**payload.model_dump())
+    )
+    return Status(201, SellerOut(id=identity, **payload.model_dump()))
+
+
+@router.put("/admin/marketplace/sellers/{identity}", response={204: None})
+def edit_seller(request: HttpRequest, identity: UUID, payload: SellerIn) -> Status[None]:
+    catalog_sellers.save(
+        current(request).account, catalog_sellers.Details(**payload.model_dump()), identity
+    )
+    return Status(204, None)
+
+
+@router.post("/admin/marketplace/sellers/{identity}/publish", response={204: None})
+def publish_seller(request: HttpRequest, identity: UUID) -> Status[None]:
+    catalog_sellers.set_publication(current(request).account, identity, True)
+    return Status(204, None)
+
+
+@router.delete("/admin/marketplace/sellers/{identity}/publish", response={204: None})
+def withdraw_seller(request: HttpRequest, identity: UUID) -> Status[None]:
+    catalog_sellers.set_publication(current(request).account, identity, False)
+    return Status(204, None)
 
 
 @router.put("/admin/marketplace/{identity}", response={204: None})

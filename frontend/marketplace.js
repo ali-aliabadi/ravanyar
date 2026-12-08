@@ -1,11 +1,12 @@
 import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
 import { renderLearningPacks } from "./learning-packs.js";
 import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
+import { listingPanel } from "./catalog-listing.js";
+import { renderCatalogSellers } from "./catalog-sellers.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
 const SERVICES = "/professional-services";
-const PAGE_SIZE = 20;
 const KINDS = { book: "کتاب", course: "دورهٔ آموزشی", tool: "ابزار آموزشی" };
 const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر", family: "خدمات مکمل خانواده" };
 const REVIEW_SOURCES = { "": "ثبت نشده", website: "وب‌سایت ارائه‌دهنده", registry: "فهرست عمومی حرفه‌ای" };
@@ -29,21 +30,8 @@ function product(item, controls) {
   controls);
 }
 
-function listingPanel(list, path, render) {
-  let latest = 0;
-  return async function load(page, filters = {}) {
-    const request = ++latest;
-    const query = new URLSearchParams({ ...filters, page: String(page) });
-    const { items, count } = await api("GET", `${path}?${query}`);
-    if (request !== latest || !list.isConnected) return;
-    const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
-      onclick: (event) => busy(event.currentTarget, () => load(target, filters)) }, text);
-    list.replaceChildren(items.length ? h("div", { class: "directory-grid" }, items.map((item) => render(item, page)))
-      : h("p", { class: "muted" }, "هنوز محصولی در این فهرست نیست."),
-      h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
-        page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
-  };
-}
+const sellerLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/sellers" },
+  admin ? "مدیریت صفحه‌های فروشندگان" : "ناشران و فروشندگان");
 
 async function renderCatalog(view, client) {
   const services = location.hash === "#marketplace/services";
@@ -54,7 +42,7 @@ async function renderCatalog(view, client) {
   kind.addEventListener("change", () => busy(kind, () => load(1, kind.value ? { kind: kind.value } : {})));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
-      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false),
+      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false), !services && sellerLink(false),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
     h("div", { class: "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind)), list);
   await load(1);
@@ -138,7 +126,8 @@ async function renderAdministration(view) {
     h("div", { class: "checks" }, h("label", {}, sponsor, "محصول تبلیغاتی")), h("div", { class: "row" }, save, reset));
   const editor = h("details", { class: "card" }, caption, form);
   const reportsOnly = h("input", { type: "checkbox" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true)), editor,
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true),
+    sellerLink(true)), editor,
     h("div", { class: "checks" }, h("label", {}, reportsOnly, "فقط موارد گزارش‌شده")), list);
   let editing = "";
 
@@ -222,8 +211,9 @@ async function renderAdministration(view) {
 export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me, paymentSandbox }) {
   const admin = me.role === "admin";
   const client = me.role === "client";
-  const page = location.hash.split("/")[1];
+  const [, page, identity] = location.hash.split("/");
   if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
   if (client && page === "cart") return renderMarketplaceCart(view);
+  if (page === "sellers") return renderCatalogSellers(view, admin, identity);
   return admin ? renderAdministration(view) : renderCatalog(view, client);
 } };
