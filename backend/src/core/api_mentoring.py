@@ -43,6 +43,12 @@ class MentorRequestOut(RequestId):
     proposed_start: datetime | None
     confirmed_at: datetime | None
 
+    @staticmethod
+    def resolve_status(row: MentorRequest) -> MentorRequestStatus:
+        if mentoring_requests.scheduled_end_has_passed(row):
+            return MentorRequestStatus.ENDED
+        return MentorRequestStatus(row.status)
+
 
 class LearnerRequestOut(MentorRequestOut):
     mentor_name: str

@@ -318,3 +318,46 @@ def test_academic_call_accepts_only_participants_in_the_confirmed_window(
     assert get(path, learner).status_code == 409
     schedule(start)
     assert claims(learner, "learner") != first_room
+
+
+def test_ended_academic_session_keeps_history_and_releases_new_request(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mentor = therapist(sign_in, 938)
+    learner = sign_in(make_phone(939))
+    app = Client()
+    assert (
+        app.put(
+            "/api/therapist/mentoring",
+            {"topics": ["case_study"]},
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    listed = get("/api/academic-mentors", learner).json()["items"][0]["id"]
+    fields = {"mentor_id": listed, "topic": "case_study"}
+    first = post(LEARNER, learner, fields).json()["id"]
+    assert post(f"{MENTOR}/{first}/reply", mentor, {"accepted": True}).status_code == 204
+    start = (timezone.now() + timedelta(days=1)).replace(microsecond=0)
+    time = {"start_at": start.isoformat()}
+    assert (
+        app.put(
+            f"{MENTOR}/{first}/proposal", time, "application/json", **bearer(mentor)
+        ).status_code
+        == 204
+    )
+    assert post(f"{LEARNER}/{first}/confirmation", learner, time).status_code == 204
+    assert post(LEARNER, learner, fields).json()["id"] == first
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=30))
+    past = get(LEARNER, learner).json()["items"][0]
+    assert past["status"] == "ended" and past["confirmed_at"] is not None
+    assert get(MENTOR, mentor).json()["items"][0]["status"] == "ended"
+    assert post(f"{MENTOR}/{first}/cancel-confirmation", mentor, time).status_code == 409
+    assert app.delete(f"{LEARNER}/{first}", **bearer(learner)).status_code == 409
+    second = post(LEARNER, learner, fields).json()["id"]
+    assert first != second
+    assert post(LEARNER, learner, fields).json()["id"] == second
+    history = {row["id"]: row for row in get(LEARNER, learner).json()["items"]}
+    assert history[first] == past and history[second]["status"] == "pending"
+    assert get(f"/api/mentoring-requests/{first}/call", learner).status_code == 409

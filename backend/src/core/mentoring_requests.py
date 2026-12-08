@@ -25,6 +25,15 @@ def _listed(mentor_id: UUID, topic: MentoringTopic) -> None:
         raise NotFoundError
 
 
+def scheduled_end_has_passed(request: MentorRequest) -> bool:
+    start = request.proposed_start
+    return (
+        start is not None
+        and request.confirmed_at is not None
+        and start + mentoring_schedule.ACADEMIC_SESSION <= timezone.now()
+    )
+
+
 @transaction.atomic
 def send(learner: Account, mentor_id: UUID, topic: MentoringTopic) -> UUID:
     require_role(learner, Role.CLIENT)
@@ -37,6 +46,13 @@ def send(learner: Account, mentor_id: UUID, topic: MentoringTopic) -> UUID:
     if len(locked) != 2:
         raise NotFoundError
     _listed(mentor_id, topic)
+    MentorRequest.objects.filter(
+        learner=learner,
+        mentor_id=mentor_id,
+        status=MentorRequestStatus.ACCEPTED,
+        confirmed_at__isnull=False,
+        proposed_start__lte=timezone.now() - mentoring_schedule.ACADEMIC_SESSION,
+    ).update(status=MentorRequestStatus.ENDED)
     request, _ = MentorRequest.objects.select_for_update().get_or_create(
         learner=learner, mentor_id=mentor_id, status__in=OPEN, defaults={"topic": topic}
     )
@@ -182,6 +198,8 @@ def confirm(learner: Account, identity: UUID, start: datetime) -> None:
     request = _locked(outbox, identity)
     if request.status != MentorRequestStatus.ACCEPTED or request.proposed_start != start:
         raise WrongStateError
+    if scheduled_end_has_passed(request):
+        raise WrongStateError
     if request.confirmed_at is not None:
         return
     booking.lock_approved_schedule(request.mentor)
@@ -208,7 +226,7 @@ def cancel_confirmation(mentor: Account, identity: UUID, start: datetime) -> Non
     request = _locked(received(mentor), identity)
     if request.confirmed_at is None:
         return
-    if request.proposed_start != start:
+    if request.proposed_start != start or scheduled_end_has_passed(request):
         raise WrongStateError
     _close_active_call(request, timezone.now())
     request.proposed_start = None
@@ -221,7 +239,7 @@ def withdraw(learner: Account, identity: UUID) -> None:
     request = _locked(sent(learner), identity)
     if request.status == MentorRequestStatus.WITHDRAWN:
         return
-    if request.status not in OPEN:
+    if request.status not in OPEN or scheduled_end_has_passed(request):
         raise WrongStateError
     _close_active_call(request, timezone.now())
     request.status = MentorRequestStatus.WITHDRAWN

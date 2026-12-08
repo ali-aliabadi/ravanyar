@@ -11,6 +11,7 @@ class MentorRequestStatus(models.TextChoices):
     ACCEPTED = "accepted"
     DECLINED = "declined"
     WITHDRAWN = "withdrawn"
+    ENDED = "ended"
 
 
 class MentorRequest(models.Model):
