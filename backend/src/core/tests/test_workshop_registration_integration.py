@@ -5,7 +5,7 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from core.models import Workshop, WorkshopRegistration
+from core.models import AccessLog, Purpose, Workshop, WorkshopRegistration
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
@@ -77,3 +77,38 @@ def test_workshop_withdrawal_preserves_client_cancellation_record(
     assert get(MY, client).json()["items"][0]["title"] == "کارگاه نمونه"
     assert app.delete("/api/me", **bearer(client)).status_code == 204
     assert not Workshop.objects.exists() and not WorkshopRegistration.objects.exists()
+
+
+def test_joining_instructions_follow_the_active_registration(sign_in: Callable[..., str]) -> None:
+    organizer, identity = published(sign_in, 614)
+    client, other = (sign_in(make_phone(number)) for number in (615, 616))
+    own = f"{OWN}/{identity}/instructions"
+    instructions = f"{LIST}/{identity}/instructions"
+    registration = f"{LIST}/{identity}/registration"
+    text = "برای کارگاه ساختگی به اتاق نمونه بروید."
+    app = Client()
+    saved = app.put(own, {"text": text}, "application/json", **bearer(organizer))
+    assert saved.status_code == 204
+    value = Workshop.objects.get(pk=identity).instructions_ct
+    assert value and text.encode() not in bytes(value)
+    assert get(own, organizer).json()["text"] == text
+    assert get(instructions, client).status_code == 404
+    assert post(registration, client).status_code == 204
+    assert get(instructions, other).status_code == 404
+    opened = get(instructions, client)
+    assert opened.status_code == 200 and opened["Cache-Control"] == "no-store"
+    assert opened.json()["text"] == text
+    assert AccessLog.objects.filter(
+        purpose=Purpose.WORKSHOP_INSTRUCTIONS, actor__role="client"
+    ).exists()
+    assert text not in get(LIST, client).content.decode()
+    assert text not in get(MY, client).content.decode()
+    assert app.delete(registration, **bearer(client)).status_code == 204
+    assert get(instructions, client).status_code == 404
+    assert post(registration, client).status_code == 204
+    past = timezone.now() - timedelta(days=1)
+    Workshop.objects.filter(pk=identity).update(start_at=past, end_at=past + timedelta(hours=1))
+    assert get(instructions, client).status_code == 404
+    assert app.delete("/api/me", **bearer(organizer)).status_code == 204
+    assert Workshop.objects.get(pk=identity).instructions_ct is None
+    assert get(instructions, client).status_code == 404

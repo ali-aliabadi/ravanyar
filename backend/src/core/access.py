@@ -27,6 +27,7 @@ from core.models import (
     Review,
     Role,
     SessionNote,
+    WorkshopRegistration,
 )
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
@@ -77,6 +78,19 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
     )
 
 
+def active_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
+    return WorkshopRegistration.objects.filter(
+        client=client,
+        client__role=Role.CLIENT,
+        client__is_active=True,
+        cancelled_at=None,
+        workshop__published_at__isnull=False,
+        workshop__end_at__gt=timezone.now(),
+        workshop__organizer__is_active=True,
+        workshop__organizer__therapist_profile__status=Review.APPROVED,
+    )
+
+
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
     if purpose == Purpose.REFERRAL:
         return resource is not None and (
@@ -114,6 +128,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
                 slot__therapist__therapist_profile__status=Review.APPROVED,
                 status=BookingStatus.BOOKED,
             ).exists()
+        )
+    if purpose == Purpose.WORKSHOP_INSTRUCTIONS:
+        return (
+            resource is not None
+            and active_workshop_seats(actor)
+            .filter(workshop_id=resource, workshop__organizer=subject)
+            .exists()
         )
     if purpose == Purpose.SESSION_NOTE:  # SPEC-0005: notes of sessions on their own slots
         return (
