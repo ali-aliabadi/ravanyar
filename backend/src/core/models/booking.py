@@ -71,6 +71,24 @@ class SessionAttendance(models.Model):
         return str(self.pk)
 
 
+class AppointmentTechnicalReport(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
+    reporter = models.ForeignKey(Account, on_delete=models.CASCADE)
+    category_ct = models.BinaryField()
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=["booking", "reporter"], name="one_technical_report_per_participant"
+            ),
+        )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class SessionAiConsent(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
     account = models.ForeignKey(Account, on_delete=models.PROTECT)

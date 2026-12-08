@@ -12,6 +12,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import (
+    appointment_support,
     assessments,
     booking,
     care_goals,
@@ -195,6 +196,7 @@ def delete_account(account: Account) -> None:
         AuthSession.objects.filter(account=account, revoked_at=None).update(revoked_at=now)
         verification.forget(account)
         booking.forget(account)
+        appointment_support.forget(account)
         notes.forget(account)
         session_consent.forget(account)
         session_attendance.forget(account)

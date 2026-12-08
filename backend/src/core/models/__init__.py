@@ -14,6 +14,7 @@ from core.models.accounts import (
 from core.models.assessment_instrument import AssessmentInstrument
 from core.models.assessment_result import AssessmentResult
 from core.models.booking import (
+    AppointmentTechnicalReport,
     Booking,
     BookingStatus,
     NoteStatus,
@@ -61,6 +62,7 @@ from core.models.workshop import (
 __all__ = [
     "AccessLog",
     "Account",
+    "AppointmentTechnicalReport",
     "AssessmentInstrument",
     "AssessmentResult",
     "AuthSession",
