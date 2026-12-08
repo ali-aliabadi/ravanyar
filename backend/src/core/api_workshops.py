@@ -154,6 +154,15 @@ class RosterConsent(Schema):
     notice_version: str
 
 
+class RosterName(Schema):
+    display_name: str
+
+
+class RosterPage(Schema):
+    items: list[RosterName]
+    count: int
+
+
 class HandoutFollowUpOut(Schema):
     text: str
     revision: str | None
@@ -252,6 +261,18 @@ def share_roster_alias(
 def withdraw_roster_alias(request: HttpRequest, identity: UUID) -> Status[None]:
     workshop_roster.withdraw(current(request).account, identity)
     return Status(204, None)
+
+
+@router.get("/therapist/workshops/{identity}/consented-roster", response=RosterPage)
+def consented_roster(
+    request: HttpRequest,
+    response: HttpResponse,
+    identity: UUID,
+    page: Annotated[int, Field(ge=1)] = 1,
+) -> RosterPage:
+    response["Cache-Control"] = "no-store"
+    items, count = workshop_roster.names(current(request).account, identity, page)
+    return RosterPage(items=[RosterName(display_name=name) for name in items], count=count)
 
 
 @router.get("/workshops/{identity}/calendar")

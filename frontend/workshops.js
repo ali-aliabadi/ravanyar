@@ -5,6 +5,7 @@ import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 import { workshopCertificate } from "./workshop-certificate.js";
 import { privateRating } from "./private-rating.js";
 import { renderWorkshopCheckouts } from "./workshop-checkout.js";
+import { workshopOrganizerRoster } from "./workshop-roster.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -143,6 +144,8 @@ async function renderWorkshops(view, ctx) {
         item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(currentPage), ctx.paymentSandbox),
+      own && approved && item.published_at && Date.parse(item.end_at) > Date.now()
+        && workshopOrganizerRoster(item.id),
       own && approved && Date.parse(item.end_at) > Date.now()
         && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, {
           edit: true, hybrid: item.delivery === "hybrid",

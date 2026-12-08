@@ -49,3 +49,34 @@ export function workshopRosterChoice(identity) {
   });
   return panel;
 }
+
+export function workshopOrganizerRoster(identity) {
+  const path = `/therapist/workshops/${encodeURIComponent(identity)}/consented-roster`;
+  const summary = h("summary", {}, "نام‌های نمایشی شرکت‌کنندگان");
+  const content = h("div", { class: "stack", "aria-live": "polite" });
+  const panel = h("details", {}, summary, content);
+  let latest = 0;
+
+  async function load(page) {
+    const request = ++latest;
+    const { items, count } = await api("GET", `${path}?page=${page}`);
+    if (!panel.isConnected || !panel.open || latest !== request) return;
+    if (page > 1 && count <= (page - 1) * 20) return load(page - 1);
+    const go = (page, label) => h("button", { type: "button", class: "btn ghost small",
+      onclick: (event) => busy(event.currentTarget, () => load(page)) }, label);
+    content.replaceChildren(items.length
+      ? h("ul", { class: "docs" }, items.map((item) => h("li", {}, h("bdi", {}, item.display_name))))
+      : h("p", { class: "muted" }, "هنوز نامی برای نمایش به شما به اشتراک گذاشته نشده است."),
+    h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
+      page * 20 < count && go(page + 1, "صفحهٔ بعد")));
+  }
+
+  panel.addEventListener("toggle", () => {
+    if (panel.open) busy(summary, () => load(1));
+    else {
+      latest++;
+      content.replaceChildren();
+    }
+  });
+  return panel;
+}

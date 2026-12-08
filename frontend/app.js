@@ -316,7 +316,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash === "#guide/trusted-contact"
         || location.hash.startsWith("#guide/mentoring-requests/feedback/")
         || location.hash.startsWith("#marketplace/learning-packs/purchases")
-        || location.hash.startsWith("#workshops/payments"))) route();
+        || tab === "#workshops")) route();
   });
   const query = new URLSearchParams(location.search);
   const checkout = query.get("checkout");
