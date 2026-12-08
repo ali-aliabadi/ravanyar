@@ -41,6 +41,7 @@ SECOND_OPINION_VERSIONS = (SECOND_OPINION_VERSION, SECOND_OPINION_QUESTION_VERSI
 WRITTEN_OPINION_VERSION = "written-opinion-draft-1"
 OPINION_SHARE_VERSION = "share-written-opinion-draft-1"
 SESSION_FEEDBACK_SHARE_VERSION = "session-feedback-share-draft-1"
+WORKSHOP_ROSTER_VERSION = "workshop-roster-draft-1"
 VISIBLE_CLINICAL_READS = (
     Purpose.SESSION_NOTE,
     Purpose.SESSION_ATTENDANCE,
@@ -146,6 +147,23 @@ def active_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return _published_workshop_seats(client).filter(workshop__end_at__gt=timezone.now())
 
 
+def consented_workshop_roster(organizer: Account) -> QuerySet[WorkshopRegistration]:
+    return WorkshopRegistration.objects.filter(
+        client__is_active=True,
+        client__role=Role.CLIENT,
+        cancelled_at=None,
+        roster_name_ct__isnull=False,
+        roster_shared_at__isnull=False,
+        roster_version=WORKSHOP_ROSTER_VERSION,
+        workshop__organizer=organizer,
+        workshop__organizer__is_active=True,
+        workshop__organizer__role=Role.THERAPIST,
+        workshop__organizer__therapist_profile__status=Review.APPROVED,
+        workshop__published_at__isnull=False,
+        workshop__end_at__gt=timezone.now(),
+    )
+
+
 def breakout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return active_workshop_seats(client).filter(
         group_number__isnull=False,
@@ -240,6 +258,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
             resource is not None
             and active_workshop_seats(actor)
             .filter(workshop_id=resource, workshop__organizer=subject)
+            .exists()
+        )
+    if purpose == Purpose.WORKSHOP_ROSTER:
+        return (
+            resource is not None
+            and consented_workshop_roster(actor)
+            .filter(workshop_id=resource, client=subject)
             .exists()
         )
     if purpose == Purpose.WORKSHOP_HANDOUT:
