@@ -270,11 +270,14 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveJournal);
   window.addEventListener("pagehide", leaveRecordProfile);
   window.addEventListener("pagehide", () => {
-    if (location.hash.startsWith("#referrals/")) $("screen-view").replaceChildren();
+    const hash = location.hash;
+    if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/") || hash === "#record/assessments") {
+      $("screen-view").replaceChildren();
+    }
   });
   window.addEventListener("pageshow", (event) => {
     const tab = location.hash.split("/")[0];
-    if (event.persisted && ["#journal", "#record", "#referrals"].includes(tab)) route();
+    if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab) || location.hash.startsWith("#notes/assessment/"))) route();
   });
   const checkout = new URLSearchParams(location.search).get("checkout");
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {

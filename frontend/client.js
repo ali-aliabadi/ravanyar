@@ -9,6 +9,7 @@ import { renderPaymentReceipts } from "./payment-receipts.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
 import { careGoalsPanel } from "./care-goals.js";
+import { renderClientAssessments } from "./assessment-results.js";
 import { renderSessionFeedback } from "./session-feedback.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
@@ -150,8 +151,10 @@ const bookingRow = (b, ...actions) => h("li", {},
   ...actions);
 
 async function renderRecord(view) {
+  if (location.hash === "#record/assessments") return renderClientAssessments(view);
   const summaries = h("section", { class: "card" }, h("p", { role: "status" }, "در حال بارگذاری…"));
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من")),
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من"),
+    h("a", { class: "btn ghost small", href: "#record/assessments" }, "نتیجه‌های ارزیابی")),
     recordProfilePanel(), careGoalsPanel(), summaries, accessHistoryPanel());
   const all = await api("GET", "/me/bookings");
   const confirmed = all.filter((b) => b.summary);

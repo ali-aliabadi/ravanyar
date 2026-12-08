@@ -91,6 +91,7 @@ class Purpose(models.TextChoices):
     PLANNER = "planner"
     RECORD_PROFILE = "record_profile"
     CARE_GOAL = "care_goal"
+    ASSESSMENT = "assessment"
     WORKSHOP_INSTRUCTIONS = "workshop_instructions"
     WORKSHOP_ATTENDANCE = "workshop_attendance"
     SESSION_FEEDBACK = "session_feedback"

@@ -1,0 +1,82 @@
+from collections.abc import Callable
+from datetime import timedelta
+
+import pytest
+from django.test import Client
+from django.utils import timezone
+
+from core.models import AssessmentResult, Booking, Review, Slot, TherapistProfile
+from core.planner_dates import tehran_today
+from core.tests.conftest import bearer
+from core.tests.test_call_integration import get, session
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+OWN = "/api/me/record/assessments"
+CLINICIAN = "/api/therapist/assessments"
+
+
+def test_assessment_result_is_confirmed_and_scoped_to_its_appointment(
+    sign_in: Callable[..., str],
+) -> None:
+    clinician, client, booking_id = session(sign_in, 662, timedelta(hours=-3))
+    other, outsider, other_booking = session(sign_in, 664, timedelta(hours=2))
+    result = {
+        "instrument": "ابزار ساختگی",
+        "assessed_on": tehran_today().isoformat(),
+        "result": "نتیجهٔ ساختگی",
+    }
+    path = f"{CLINICIAN}/{booking_id}"
+    app = Client()
+
+    def save(route: str, who: str, payload: dict[str, str]) -> int:
+        return app.put(route, payload, "application/json", **bearer(who)).status_code
+
+    assert get(path, clinician).json()["assessment"] is None
+    assert get(path, other).status_code == 404
+    assert get(OWN, clinician).status_code == 403
+    assert save(path, client, result) == 403
+    assert save(f"{CLINICIAN}/{other_booking}", other, result) == 409
+    assert (
+        save(
+            path,
+            clinician,
+            result | {"assessed_on": (tehran_today() + timedelta(days=1)).isoformat()},
+        )
+        == 422
+    )
+    assert save(path, clinician, result) == 204
+    record = AssessmentResult.objects.get()
+    sealed = bytes(record.payload_ct)
+    assert (
+        result["instrument"].encode() not in sealed and result["assessed_on"].encode() not in sealed
+    )
+    assert result["result"].encode() not in sealed
+    assert get(path, clinician)["Cache-Control"] == "no-store"
+    assert get(path, clinician).json()["assessment"] == result
+    visible = get(OWN, client)
+    assert visible["Cache-Control"] == "no-store"
+    assert visible.json()["items"] == [result]
+    assert get(OWN, outsider).json()["items"] == []
+    log = get("/api/me/record/access-history", client).json()["items"]
+    assert any(row["purpose"] == "assessment" for row in log)
+    new_slot = Slot.objects.create(
+        therapist_id=Booking.objects.get(pk=other_booking).slot.therapist_id,
+        start_at=timezone.now() - timedelta(days=1),
+    )
+    new_booking = Booking.objects.create(client_id=record.booking.client_id, slot=new_slot)
+    assert get(f"{CLINICIAN}/{new_booking.pk}", other).json()["assessment"] is None
+    assert save(path, other, result) == 404
+    profile = TherapistProfile.objects.get(pk=record.booking.slot.therapist_id)
+    TherapistProfile.objects.filter(pk=profile.pk).update(status=Review.REJECTED)
+    assert get(path, clinician).status_code == 404
+    TherapistProfile.objects.filter(pk=profile.pk).update(status=Review.APPROVED)
+    changed = result | {"result": "اصلاح نتیجهٔ ساختگی"}
+    assert save(path, clinician, changed) == 204
+    assert AssessmentResult.objects.get().pk == record.pk
+    assert get(OWN, client).json()["items"] == [changed]
+    assert app.delete(path, **bearer(other)).status_code == 404
+    assert app.delete(path, **bearer(clinician)).status_code == 204
+    assert get(OWN, client).json()["items"] == []
+    assert save(path, clinician, changed) == 204
+    assert app.delete("/api/me", **bearer(client)).status_code == 204
+    assert not AssessmentResult.objects.exists()

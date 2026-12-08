@@ -38,6 +38,7 @@ VISIBLE_CLINICAL_READS = (
     Purpose.JOURNAL_SHARE,
     Purpose.REFERRAL,
     Purpose.CARE_GOAL,
+    Purpose.ASSESSMENT,
 )
 
 
@@ -115,7 +116,7 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
                 client=subject, slot__therapist=actor, status=BookingStatus.BOOKED
             ).exists()
         )
-    if purpose == Purpose.CARE_GOAL:
+    if purpose in (Purpose.CARE_GOAL, Purpose.ASSESSMENT):
         return (
             resource is not None
             and actor.role == Role.THERAPIST
