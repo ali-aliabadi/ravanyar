@@ -28,10 +28,21 @@ class Result(Schema):
     completed_at: datetime | None
 
 
+class Record(Schema):
+    modules: list[Completion]
+    completed_at: datetime
+
+
 @router.get("/me/child-centre-training", response=list[Completion])
 def completions(request: HttpRequest, response: HttpResponse) -> list[centre_training.Completion]:
     response["Cache-Control"] = "no-store"
     return centre_training.completions(current(request).account)
+
+
+@router.get("/me/child-centre-training/record", response=Record)
+def completion_record(request: HttpRequest, response: HttpResponse) -> centre_training.Record:
+    response["Cache-Control"] = "no-store"
+    return centre_training.completion_record(current(request).account)
 
 
 @router.post("/me/child-centre-training/{module}", response=Result)

@@ -1,5 +1,5 @@
 import { renderAcademicMentors } from "./academic-mentors.js";
-import { renderChildCentreTraining } from "./child-centre-training.js";
+import { renderChildCentreRecord, renderChildCentreTraining } from "./child-centre-training.js";
 import { renderEmotionsActivity } from "./emotions-activity.js";
 import { h } from "./lib.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
@@ -56,7 +56,9 @@ export const guide = {
     }
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
     if (location.hash === "#guide/teamwork") return renderTeamworkActivity(view);
-    if (location.hash === "#guide/child-centres") return renderChildCentreTraining(view);
+    if (section === "child-centres") {
+      return choice === "record" ? renderChildCentreRecord(view) : renderChildCentreTraining(view);
+    }
     if (location.hash === "#guide/workplace" && me.role === "client") return renderWorkplaceGuide(view);
     if (location.hash === "#guide/trusted-contact" && me.role === "client") return renderTrustedContact(view);
     const { title, steps } = GUIDES[me.role];
