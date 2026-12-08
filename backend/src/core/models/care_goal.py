@@ -14,3 +14,13 @@ class CareGoal(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class CareGoalStateEvent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    goal = models.ForeignKey(CareGoal, on_delete=models.CASCADE)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+    state_ct = models.BinaryField()
+
+    def __str__(self) -> str:
+        return str(self.pk)

@@ -5,9 +5,9 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from core.models import Booking, CareGoal, Slot
+from core.models import AccessLog, Booking, CareGoal, CareGoalStateEvent, Purpose, Slot
 from core.planner_dates import tehran_today
-from core.tests.conftest import bearer
+from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -123,3 +123,36 @@ def test_care_goal_review_date_is_encrypted_and_legacy_state_updates_preserve_it
         == 204
     )
     assert "review_on" not in get(ME, client).json()["items"][0]
+
+
+def test_care_goal_status_history_is_private_and_tracks_actual_changes(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking_id = session(sign_in, 909, timedelta(hours=-2))
+    other = sign_in(make_phone(911))
+    identity = post(f"{THERAPIST}/{booking_id}", therapist, {"text": TEXT}).json()["id"]
+    change = f"{THERAPIST}/{identity}/status"
+    path = f"/api/care-goals/{identity}/history"
+    app = Client()
+    review = (tehran_today() + timedelta(days=2)).isoformat()
+    assert (
+        app.put(
+            change, {"state": "active", "review_on": review}, JSON, **bearer(therapist)
+        ).status_code
+        == 204
+    )
+    assert app.put(change, {"state": "reached"}, JSON, **bearer(therapist)).status_code == 204
+    assert app.put(change, {"state": "reached"}, JSON, **bearer(therapist)).status_code == 204
+    assert app.put(change, {"state": "closed"}, JSON, **bearer(therapist)).status_code == 204
+    response = get(path, client)
+    assert response["Cache-Control"] == "no-store" and response.json()["count"] == 3
+    events = response.json()["items"]
+    assert [item["state"] for item in events] == ["closed", "reached", "active"]
+    assert all(set(item) == {"state", "occurred_at"} for item in events)
+    assert get(path, therapist).json()["items"] == events
+    assert get(path, other).status_code == 404
+    assert AccessLog.objects.filter(purpose=Purpose.CARE_GOAL, actor__role="therapist").exists()
+    ciphertexts = CareGoalStateEvent.objects.values_list("state_ct", flat=True)
+    assert all(b"reached" not in bytes(ct) for ct in ciphertexts)
+    assert app.delete("/api/me", **bearer(client)).status_code == 204
+    assert not CareGoalStateEvent.objects.exists()
