@@ -27,6 +27,8 @@ class Content:
     free_access: bool
     rights_basis: RightsBasis | None = None
     free_access_days: int | None = None
+    price_rial: int | None = None
+    paid_access_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ def save(
     identity: UUID | None = None,
     *,
     update_duration: bool = True,
+    update_offer: bool = True,
 ) -> UUID:
     require_role(account, Role.ADMIN)
     fields = asdict(content)
@@ -83,6 +86,8 @@ def save(
         raise WrongStateError
     if content.free_access and not update_duration:
         del fields["free_access_days"]
+    if not content.free_access and not update_offer:
+        del fields["price_rial"], fields["paid_access_days"]
     LearningPack.objects.filter(pk=identity).update(**fields)
     return pack.pk
 
@@ -103,6 +108,8 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             number=pack.edition,
             published_at=pack.published_at,
             rights_basis=pack.rights_basis,
+            price_rial=pack.price_rial,
+            paid_access_days=pack.paid_access_days,
         )
     pack.save(update_fields=["published_at", "edition"])
 

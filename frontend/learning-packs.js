@@ -6,6 +6,8 @@ const PAGE_SIZE = 20;
 const HASH = "#marketplace/learning-packs";
 const RIGHTS = Object.freeze({ "": "ثبت نشده", original: "مالکیت حقوق انتشار روان‌یار",
   permission: "مجوز انتشار از دارندهٔ حقوق" });
+const offerTerms = ({ price_rial, paid_access_days }) =>
+  `${price_rial.toLocaleString("fa-IR")} ریال برای ${fa(paid_access_days)} روز دسترسی`;
 
 function card(pack, controls) {
   return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, pack.title),
@@ -13,6 +15,7 @@ function card(pack, controls) {
     h("div", { class: "row" }, h("small", { dir: "auto" }, `مدرس ${pack.instructor}`),
       pack.published_at && pack.edition > 0 && chip(`نسخهٔ ${fa(pack.edition)}`),
       pack.published_at && h("small", {}, `انتشار ${faDate(pack.published_at)}`)),
+    pack.price_rial && h("p", {}, offerTerms(pack)),
     h("details", {}, h("summary", {}, "سرفصل‌ها"),
       h("p", { class: "learning-text", dir: "auto" }, pack.outline)), controls);
 }
@@ -45,6 +48,7 @@ export async function renderLearningPacks(view, admin) {
 }
 
 function learnerLink(pack) {
+  if (pack.price_rial) return h("p", { class: "muted" }, "خرید آنلاین هنوز فعال نیست.");
   return pack.free_access && h("div", { class: "row" },
     h("a", { class: "btn ghost small", href: `${HASH}/${pack.id}` }, "درس رایگان"),
     pack.free_access_days && h("small", {}, accessTerm(pack.free_access_days)));
@@ -102,8 +106,16 @@ function editorialForm(load) {
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
   const duration = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
-  const syncDuration = () => { duration.disabled = !free.checked; };
-  free.addEventListener("change", syncDuration);
+  const price = h("input", { type: "number", min: 1000, max: 10 ** 12, step: 1 });
+  const paidDays = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
+  const syncTerms = () => {
+    duration.disabled = !free.checked;
+    price.disabled = free.checked;
+    paidDays.disabled = free.checked || !price.value;
+    paidDays.required = !paidDays.disabled;
+  };
+  free.addEventListener("change", syncTerms);
+  price.addEventListener("input", syncTerms);
   const inputs = { title, instructor, description, outline, lesson_text: lesson, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
@@ -114,6 +126,8 @@ function editorialForm(load) {
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
     field("مدت دسترسی رایگان به روز", duration, "برای دسترسی بدون محدودیت، این فیلد را خالی بگذارید."),
+    field("قیمت به ریال", price, "برای انتشار تنها معرفی بسته، قیمت را خالی بگذارید."),
+    field("مدت دسترسی طرح پولی به روز", paidDays),
     h("div", { class: "row" }, save, reset));
   const section = h("details", { class: "card" }, caption, form);
   let identity = "";
@@ -123,7 +137,9 @@ function editorialForm(load) {
     for (const [name, input] of Object.entries(inputs)) input.value = pack[name] ?? "";
     free.checked = Boolean(pack.free_access);
     duration.value = pack.free_access_days ?? "";
-    syncDuration();
+    price.value = pack.price_rial ?? "";
+    paidDays.value = pack.paid_access_days ?? "";
+    syncTerms();
     caption.textContent = id ? "ویرایش بسته" : "بستهٔ تازه";
     section.open = true;
     title.focus();
@@ -135,13 +151,15 @@ function editorialForm(load) {
     const data = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]));
     data.free_access = free.checked;
     data.free_access_days = free.checked && duration.value ? Number(duration.value) : null;
+    data.price_rial = !price.disabled && price.value ? Number(price.value) : null;
+    data.paid_access_days = !paidDays.disabled ? Number(paidDays.value) : null;
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${ADMIN}/${encodeURIComponent(id)}` : ADMIN, data);
       if (!section.isConnected) return;
       section.open = false;
       identity = "";
       form.reset();
-      syncDuration();
+      syncTerms();
       caption.textContent = "بستهٔ تازه";
       caption.focus();
       await load();
@@ -187,9 +205,10 @@ function editionHistory(path) {
     if (request !== latest || !panel.isConnected || !panel.open) return;
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    list.replaceChildren(h("ul", { class: "docs" }, items.map(({ number, published_at, rights_basis }) => h("li", {},
-      h("span", {}, `نسخهٔ ${fa(number)}`), h("time", { datetime: published_at }, faDate(published_at)),
-      h("small", {}, RIGHTS[rights_basis ?? ""])))),
+    list.replaceChildren(h("ul", { class: "docs" }, items.map((item) => h("li", {},
+      h("span", {}, `نسخهٔ ${fa(item.number)}`), h("time", { datetime: item.published_at }, faDate(item.published_at)),
+      h("small", {}, RIGHTS[item.rights_basis ?? ""]),
+      item.price_rial && h("small", {}, offerTerms(item))))),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
