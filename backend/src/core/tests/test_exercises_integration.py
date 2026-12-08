@@ -63,3 +63,31 @@ def test_exercise_privacy_and_deletion(sign_in: Callable[..., str]) -> None:
     assert Client().delete("/api/me", **bearer(therapist)).status_code == 204
     assert not Exercise.objects.filter(pk=exercise_id).exists()
     assert get("/api/me/exercises", client).json()["items"] == []
+
+
+def test_therapist_can_only_assign_catalog_resources_to_own_client(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking_id = session(sign_in, 970, timedelta(hours=-2))
+    stranger = sign_in(make_phone(972), role="therapist")
+    path = f"/api/therapist/exercises/{booking_id}"
+    catalog = get("/api/resources", client)
+    assert catalog.status_code == 200
+    resource = next(item for item in catalog.json() if item["id"] == "sleep-guide")
+    assert post(path, stranger, {"resource_id": resource["id"]}).status_code == 404
+    assert post(path, therapist, {"resource_id": "https://example.com/"}).status_code == 422
+    assert post(path, therapist, {"text": "  "}).status_code == 422
+
+    assigned = post(path, therapist, {"resource_id": resource["id"]})
+    assert assigned.status_code == 201
+    entry_id = assigned.json()["id"]
+    assert b"sleep-guide" not in bytes(Exercise.objects.get(pk=entry_id).payload_ct)
+    path_to_complete = f"/api/me/exercises/{entry_id}"
+    assert (
+        Client().put(path_to_complete, {"complete": True}, JSON, **bearer(client)).status_code
+        == 204
+    )
+    assert get("/api/me/exercises", client).json()["items"][0]["resource"] == resource
+    assert get(path, therapist).json()["items"][0]["resource"] == resource
+    assert get(path, therapist).json()["items"][0]["complete"] is True
+    assert get("/api/me/exercises", sign_in(make_phone(973))).json()["items"] == []
