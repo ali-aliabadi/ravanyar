@@ -10,7 +10,7 @@ from django.db import transaction
 
 from core.access import authorize, seal, unseal
 from core.crypto import aad
-from core.errors import NotFoundError
+from core.errors import NotFoundError, WrongStateError
 from core.models import Account, Purpose, Role
 from core.verification import require_role
 
@@ -146,6 +146,10 @@ def _location(client: Account) -> bytes:
     return aad("core_account", "explore_topics", client.pk)
 
 
+def _dismissal_location(client: Account) -> bytes:
+    return aad("core_account", "explore_dismissals", client.pk)
+
+
 def topics(client: Account) -> list[Topic]:
     require_role(client, Role.CLIENT)
     if client.explore_topics_ct is None:
@@ -155,14 +159,51 @@ def topics(client: Account) -> list[Topic]:
     return [Topic(value) for value in json.loads(raw)]
 
 
-@transaction.atomic
-def set_topics(client: Account, preferences: list[Topic]) -> None:
+def _lock_client(client: Account) -> Account:
     require_role(client, Role.CLIENT)
     owner = Account.objects.select_for_update().filter(pk=client.pk, is_active=True).first()
     if owner is None:
         raise NotFoundError
+    return owner
+
+
+@transaction.atomic
+def set_topics(client: Account, preferences: list[Topic]) -> None:
+    owner = _lock_client(client)
     selected = sorted(set(preferences))
     owner.explore_topics_ct = (
         seal(owner, _location(owner), json.dumps(selected).encode()) if selected else None
     )
-    owner.save(update_fields=["explore_topics_ct"])
+    if selected:
+        owner.save(update_fields=["explore_topics_ct"])
+    else:
+        owner.explore_dismissals_ct = None
+        owner.save(update_fields=["explore_topics_ct", "explore_dismissals_ct"])
+
+
+def dismissals(client: Account) -> list[ResourceId]:
+    require_role(client, Role.CLIENT)
+    if client.explore_dismissals_ct is None:
+        return []
+    grant = authorize(client, client, Purpose.EXPLORE)
+    raw = unseal(grant, client, _dismissal_location(client), bytes(client.explore_dismissals_ct))
+    saved = json.loads(raw)
+    return [identity for identity in ResourceId if identity in saved]
+
+
+@transaction.atomic
+def set_dismissal(client: Account, identity: ResourceId, dismiss: bool) -> None:
+    owner = _lock_client(client)
+    if dismiss and CATALOG[identity].topic not in topics(owner):
+        raise WrongStateError
+    current = set(dismissals(owner))
+    if dismiss:
+        current.add(identity)
+    else:
+        current.discard(identity)
+    owner.explore_dismissals_ct = (
+        seal(owner, _dismissal_location(owner), json.dumps(sorted(current)).encode())
+        if current
+        else None
+    )
+    owner.save(update_fields=["explore_dismissals_ct"])
