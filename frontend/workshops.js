@@ -1,5 +1,5 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
-import { registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
+import { DELIVERY, registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
 import { workshopInstructions } from "./workshop-instructions.js";
 import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 import { workshopCertificate } from "./workshop-certificate.js";
@@ -7,7 +7,6 @@ import { workshopCertificate } from "./workshop-certificate.js";
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
 const PAGE_SIZE = 20;
-const DELIVERY = { online: "آنلاین", in_person: "حضوری" };
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const local = (iso) => `${tehranDay(iso)}T${time.format(new Date(iso))}`;
 const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
@@ -99,7 +98,9 @@ async function renderWorkshops(view, ctx) {
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(page)),
       own && approved && Date.parse(item.end_at) > Date.now()
-        && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, true),
+        && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, {
+          edit: true, hybrid: item.delivery === "hybrid",
+        }),
       own && approved && item.published_at && workshopRunning(item) && attendanceForm(item.id)));
     const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, text);

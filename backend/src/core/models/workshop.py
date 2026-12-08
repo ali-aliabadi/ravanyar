@@ -9,6 +9,7 @@ from core.models.accounts import Account
 class Delivery(models.TextChoices):
     ONLINE = "online"
     IN_PERSON = "in_person"
+    HYBRID = "hybrid"
 
 
 class Workshop(models.Model):

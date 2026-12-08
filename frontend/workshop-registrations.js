@@ -3,6 +3,7 @@ import { workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 
 const PAGE_SIZE = 20;
+export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
 const STATUS = {
   reserved: ["صندلی رزرو شد", "ok"], cancelled: ["رزرو را لغو کردید", "off"], withdrawn: ["کارگاه لغو شد", "off"],
 };
@@ -39,7 +40,8 @@ export async function renderWorkshopRegistrations(view) {
     const { items, count } = await api("GET", `/me/workshop-registrations?page=${page}`);
     if (request !== latest || !panel.isConnected) return;
     const rows = items.map((item) => h("li", {}, h("div", { class: "meta", dir: "auto" },
-      h("strong", {}, item.title), h("small", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)}`)),
+      h("strong", {}, item.title), h("small", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)}`),
+      DELIVERY[item.delivery] && chip(DELIVERY[item.delivery])),
       item.status === "reserved" && Date.parse(item.start_at) > Date.now()
         ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
       item.status === "reserved" && Date.parse(item.end_at) > Date.now()

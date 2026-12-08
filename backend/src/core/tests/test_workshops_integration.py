@@ -60,3 +60,41 @@ def test_workshops_are_public_only_while_published_and_approved(
     assert get(BROWSE, client).json()["items"][0]["title"] == updated["title"]
     assert app.delete("/api/me", **bearer(organizer)).status_code == 204
     assert not Workshop.objects.filter(pk=identity).exists()
+
+
+def test_hybrid_workshops_use_shared_capacity_and_private_instructions(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer = therapist(sign_in, 671)
+    client = sign_in(make_phone(672))
+    other = sign_in(make_phone(673))
+    start = timezone.now() + timedelta(days=3)
+    fields = {
+        "title": "کارگاه ترکیبی ساختگی",
+        "description": "توضیح نمونه",
+        "delivery": "hybrid",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+        "capacity": 1,
+    }
+    created = post(MINE, organizer, fields)
+    assert created.status_code == 201
+    identity = created.json()["id"]
+    private = {"text": "نشانی حضوری نمونه\nhttps://example.test/remote"}
+    owner_url = f"{MINE}/{identity}"
+    app = Client()
+    assert (
+        app.put(f"{owner_url}/instructions", private, JSON, **bearer(organizer)).status_code == 204
+    )
+    assert post(f"{owner_url}/publish", organizer).status_code == 204
+    (listed,) = get(BROWSE, client).json()["items"]
+    assert listed["delivery"] == "hybrid"
+    assert "example.test" not in str(listed)
+    access = f"{BROWSE}/{identity}/instructions"
+    assert get(access, client).status_code == 404
+    assert post(f"{BROWSE}/{identity}/registration", client).status_code == 204
+    assert post(f"{BROWSE}/{identity}/registration", other).status_code == 409
+    assert get(access, other).status_code == 404
+    assert get(access, client).json() == private
+    (seat,) = get("/api/me/workshop-registrations", client).json()["items"]
+    assert seat["delivery"] == "hybrid"
