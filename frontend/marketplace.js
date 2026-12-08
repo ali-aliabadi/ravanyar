@@ -28,14 +28,13 @@ function product(item, controls) {
 
 function listingPanel(list, path, render) {
   let latest = 0;
-  return async function load(page, kind = "") {
+  return async function load(page, filters = {}) {
     const request = ++latest;
-    const query = new URLSearchParams({ page: String(page) });
-    if (kind) query.set("kind", kind);
+    const query = new URLSearchParams({ ...filters, page: String(page) });
     const { items, count } = await api("GET", `${path}?${query}`);
     if (request !== latest || !list.isConnected) return;
     const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
-      onclick: (event) => busy(event.currentTarget, () => load(target, kind)) }, text);
+      onclick: (event) => busy(event.currentTarget, () => load(target, filters)) }, text);
     list.replaceChildren(items.length ? h("div", { class: "directory-grid" }, items.map((item) => render(item, page)))
       : h("p", { class: "muted" }, "هنوز محصولی در این فهرست نیست."),
       h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
@@ -47,13 +46,43 @@ async function renderCatalog(view) {
   const services = location.hash === "#marketplace/services";
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
-  const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item));
-  kind.addEventListener("change", () => busy(kind, () => load(1, kind.value)));
+  const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
+    services && item.provider_listing_revision && providerReport(item)));
+  kind.addEventListener("change", () => busy(kind, () => load(1, kind.value ? { kind: kind.value } : {})));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
       services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false)),
     h("div", { class: "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind)), list);
   await load(1);
+}
+
+function providerReport(item) {
+  const path = `${SERVICES}/${encodeURIComponent(item.id)}/report`;
+  const summary = h("summary", {}, "گزارش اطلاعات قدیمی");
+  const body = h("div", { class: "stack" });
+  const panel = h("details", {}, summary, body);
+  let latest = 0;
+  panel.addEventListener("toggle", () => {
+    const request = ++latest;
+    body.replaceChildren();
+    if (!panel.open) return;
+    busy(summary, async () => {
+      const state = await api("GET", path);
+      if (request !== latest || !panel.isConnected) return;
+      if (state.revision !== item.provider_listing_revision) {
+        body.append(h("p", {}, "اطلاعات به‌روز شده است. فهرست را دوباره بارگیری کنید."));
+        return;
+      }
+      const label = () => state.flagged ? "پس گرفتن گزارش" : "ارسال گزارش";
+      const flag = h("button", { type: "button", class: "btn ghost small", onclick: () => busy(flag, async () => {
+        await api("PUT", path, { revision: state.revision, flagged: !state.flagged });
+        state.flagged = !state.flagged;
+        flag.textContent = label();
+      }) }, label());
+      body.append(h("small", {}, "گزارش فقط برای بررسی اطلاعات فهرست به مدیران می‌رسد."), flag);
+    });
+  });
+  return panel;
 }
 
 function providerReview(item, refresh) {
@@ -91,7 +120,9 @@ async function renderAdministration(view) {
     field("نام عمومی فروشنده یا ارائه‌دهنده", seller), field("گروه فهرست", kind), providerField, field("قیمت (ریال)", price),
     h("div", { class: "checks" }, h("label", {}, sponsor, "محصول تبلیغاتی")), h("div", { class: "row" }, save, reset));
   const editor = h("details", { class: "card" }, caption, form);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true)), editor, list);
+  const reportsOnly = h("input", { type: "checkbox" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true)), editor,
+    h("div", { class: "checks" }, h("label", {}, reportsOnly, "فقط موارد گزارش‌شده")), list);
   let editing = "";
 
   function syncProvider() {
@@ -127,16 +158,30 @@ async function renderAdministration(view) {
       if (!ok || !list.isConnected) return;
       await busy(toggle, async () => {
         await api(published ? "DELETE" : "POST", `${ADMIN}/${encodeURIComponent(item.id)}/publish`);
-        if (list.isConnected) await load(page);
+        if (list.isConnected) await refresh(page);
       });
     });
     return h("div", { class: "stack" }, h("div", { class: "row" },
       chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""),
       !published && h("button", { type: "button", class: "btn ghost small", onclick: () => draft(item) }, "ویرایش"), toggle),
-    item.provider_review_revision && providerReview(item, () => load(page)));
+    item.provider_review_revision && providerReview(item, () => refresh(page)),
+    item.provider_report_count > 0 && h("div", { class: "row" },
+      chip(`${fa(item.provider_report_count)} گزارش`, "warn"), h("button", { type: "button", class: "btn ghost small",
+        onclick: async (event) => {
+          const button = event.currentTarget;
+          if (!await confirmAction("رسیدگی به گزارش‌ها", "نشانه‌های گزارش این فهرست پاک می‌شوند.", "ثبت رسیدگی")
+              || !button.isConnected) return;
+          await busy(button, async () => {
+            await api("DELETE", `${ADMIN}/${encodeURIComponent(item.id)}/provider-reports`,
+              { revision: item.provider_review_revision });
+            if (list.isConnected) await refresh(page);
+          });
+        } }, "رسیدگی به گزارش‌ها")));
   }
 
   const load = listingPanel(list, ADMIN, (item, page) => product(item, controls(item, page)));
+  const refresh = (page) => load(page, reportsOnly.checked ? { reports_only: true } : {});
+  reportsOnly.addEventListener("change", () => busy(reportsOnly, () => refresh(1)));
   reset.addEventListener("click", () => draft());
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -150,7 +195,7 @@ async function renderAdministration(view) {
       draft();
       editor.open = false;
       caption.focus();
-      await load(1);
+      await refresh(1);
     });
   });
   await load(1);

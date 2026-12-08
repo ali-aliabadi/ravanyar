@@ -53,21 +53,32 @@ class ProductOut(ProductIn, ProductId):
 class ServiceOut(ProductOut):
     provider_url: str
     provider_reviewed_at: datetime | None
+    provider_listing_revision: str | None
+
+    @staticmethod
+    def resolve_provider_listing_revision(product: CatalogProduct) -> str | None:
+        return marketplace.review_revision(product)
 
 
 class AdminProduct(ServiceOut):
     published_at: datetime | None
     provider_review_source: str
     provider_review_revision: str | None
+    provider_report_count: int
 
-    @staticmethod
-    def resolve_provider_review_revision(product: CatalogProduct) -> str | None:
-        return marketplace.review_revision(product)
+    resolve_provider_review_revision = staticmethod(marketplace.review_revision)
 
 
-class ProviderReviewIn(Schema):
+class ListingRevision(Schema):
     revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class ProviderReviewIn(ListingRevision):
     source: marketplace.ReviewSource | None
+
+
+class ReportState(ListingRevision):
+    flagged: StrictBool
 
 
 @router.get("/marketplace", response=list[ProductOut])
@@ -82,11 +93,28 @@ def directory(request: HttpRequest, kind: ProductKind | None = None) -> QuerySet
     return marketplace.browse(kind, services=True)
 
 
+@router.get("/professional-services/{identity}/report", response=ReportState)
+def provider_report(request: HttpRequest, response: HttpResponse, identity: UUID) -> ReportState:
+    response["Cache-Control"] = "no-store"
+    revision, flagged = marketplace.report_state(current(request).account, identity)
+    return ReportState(revision=revision, flagged=flagged)
+
+
+@router.put("/professional-services/{identity}/report", response={204: None})
+def flag_provider(request: HttpRequest, identity: UUID, payload: ReportState) -> Status[None]:
+    marketplace.set_report(current(request).account, identity, payload.revision, payload.flagged)
+    return Status(204, None)
+
+
 @router.get("/admin/marketplace", response=list[AdminProduct])
 @paginate(PageNumberPagination, page_size=20)
-def catalog(request: HttpRequest, response: HttpResponse) -> QuerySet[CatalogProduct]:
+def catalog(
+    request: HttpRequest,
+    response: HttpResponse,
+    reports_only: bool = False,
+) -> QuerySet[CatalogProduct]:
     response["Cache-Control"] = "no-store"
-    return marketplace.drafts(current(request).account)
+    return marketplace.drafts(current(request).account, reports_only=reports_only)
 
 
 def _details(payload: CatalogIn) -> marketplace.Details:
@@ -124,4 +152,12 @@ def review_provider(
     request: HttpRequest, identity: UUID, payload: ProviderReviewIn
 ) -> Status[None]:
     marketplace.review(current(request).account, identity, payload.revision, payload.source)
+    return Status(204, None)
+
+
+@router.delete("/admin/marketplace/{identity}/provider-reports", response={204: None})
+def resolve_provider_reports(
+    request: HttpRequest, identity: UUID, payload: ListingRevision
+) -> Status[None]:
+    marketplace.clear_reports(current(request).account, identity, payload.revision)
     return Status(204, None)

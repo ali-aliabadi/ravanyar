@@ -6,12 +6,12 @@ from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, Exists, OuterRef, QuerySet
 from django.utils import timezone
 
 from core.crypto import blind_index
-from core.errors import NotFoundError, WrongStateError
-from core.models import Account, CatalogProduct, ProductKind, Role
+from core.errors import AccessDeniedError, NotFoundError, WrongStateError
+from core.models import Account, CatalogProduct, ProductKind, ProviderListingReport, Role
 from core.verification import require_role
 
 SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
@@ -37,9 +37,12 @@ def browse(kind: ProductKind | None, *, services: bool = False) -> QuerySet[Cata
     return rows.order_by("-published_at", "-id")
 
 
-def drafts(admin: Account) -> QuerySet[CatalogProduct]:
+def drafts(admin: Account, *, reports_only: bool = False) -> QuerySet[CatalogProduct]:
     require_role(admin, Role.ADMIN)
-    return CatalogProduct.objects.order_by("-created_at", "-id")
+    rows = CatalogProduct.objects.annotate(provider_report_count=Count("provider_reports"))
+    if reports_only:
+        rows = rows.filter(provider_report_count__gt=0)
+    return rows.order_by("-created_at", "-id")
 
 
 def _lock(identity: UUID) -> CatalogProduct:
@@ -60,6 +63,7 @@ def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID
         raise WrongStateError
     if any(getattr(product, name) != value for name, value in fields.items()):
         fields.update(provider_reviewed_at=None, provider_review_source="")
+        product.provider_reports.all().delete()
     CatalogProduct.objects.filter(pk=identity).update(**fields)
     return product.pk
 
@@ -92,3 +96,63 @@ def review(admin: Account, identity: UUID, revision: str, source: ReviewSource |
     product.provider_reviewed_at = timezone.now() if source is not None else None
     product.provider_review_source = source or ""
     product.save(update_fields=["provider_reviewed_at", "provider_review_source"])
+
+
+def _report_role(account: Account) -> None:
+    if account.role not in (Role.CLIENT, Role.THERAPIST):
+        raise AccessDeniedError
+
+
+def report_state(actor: Account, identity: UUID) -> tuple[str, bool]:
+    _report_role(actor)
+    own = ProviderListingReport.objects.filter(listing_id=OuterRef("pk"), reporter=actor)
+    listing = (
+        browse(None, services=True)
+        .filter(pk=identity)
+        .annotate(flagged_by_actor=Exists(own))
+        .first()
+    )
+    if listing is None:
+        raise NotFoundError
+    revision = review_revision(listing)
+    if revision is None:
+        raise NotFoundError
+    flagged: bool = listing.flagged_by_actor
+    return revision, flagged
+
+
+@transaction.atomic
+def set_report(actor: Account, identity: UUID, revision: str, flagged: bool) -> None:
+    _report_role(actor)
+    if (
+        not Account.objects.select_for_update(no_key=True)
+        .filter(pk=actor.pk, is_active=True)
+        .exists()
+    ):
+        raise AccessDeniedError
+    listing = _lock(identity)
+    current_revision = review_revision(listing)
+    if current_revision is None or listing.published_at is None:
+        raise NotFoundError
+    if current_revision != revision:
+        raise WrongStateError
+    if flagged:
+        listing.provider_reports.get_or_create(reporter=actor)
+    else:
+        listing.provider_reports.filter(reporter=actor).delete()
+
+
+@transaction.atomic
+def clear_reports(admin: Account, identity: UUID, revision: str) -> None:
+    require_role(admin, Role.ADMIN)
+    listing = _lock(identity)
+    current_revision = review_revision(listing)
+    if current_revision is None:
+        raise NotFoundError
+    if current_revision != revision:
+        raise WrongStateError
+    listing.provider_reports.all().delete()
+
+
+def forget(account: Account) -> None:
+    ProviderListingReport.objects.filter(reporter=account).delete()
