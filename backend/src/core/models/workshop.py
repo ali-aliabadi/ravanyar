@@ -14,6 +14,13 @@ class Delivery(models.TextChoices):
     HYBRID = "hybrid"
 
 
+class WorkshopAudience(models.TextChoices):
+    GENERAL = "general"
+    COUPLES = "couples"
+    CAREGIVERS = "caregivers"
+    PROFESSIONALS = "professionals"
+
+
 class Workshop(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     organizer = models.ForeignKey(Account, on_delete=models.PROTECT)
@@ -21,6 +28,9 @@ class Workshop(models.Model):
     description = models.TextField(max_length=2000)
     objectives = ArrayField(models.CharField(max_length=180), default=list, size=6)
     delivery = models.CharField(max_length=12, choices=Delivery.choices)
+    audience = models.CharField(
+        max_length=16, choices=WorkshopAudience.choices, default=WorkshopAudience.GENERAL
+    )
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     capacity = models.PositiveIntegerField()

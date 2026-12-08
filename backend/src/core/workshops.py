@@ -20,6 +20,7 @@ from core.models import (
     Review,
     Role,
     Workshop,
+    WorkshopAudience,
     WorkshopCheckout,
     WorkshopRegistration,
 )
@@ -37,6 +38,7 @@ class Details:
     group_size: int | None = None
     price_rial: int | None = None
     objectives: list[str] | None = None
+    audience: WorkshopAudience | None = None
 
 
 @dataclass(frozen=True)
@@ -64,16 +66,18 @@ def checkout_holds(now: datetime) -> QuerySet[WorkshopCheckout]:
     )
 
 
-def public_rows(client: Account) -> QuerySet[Workshop]:
+def public_rows(client: Account, audience: WorkshopAudience | None = None) -> QuerySet[Workshop]:
     require_role(client, Role.CLIENT)
     current = WorkshopRegistration.objects.filter(
         workshop_id=OuterRef("pk"), client=client, cancelled_at=None
     )
     holds = checkout_holds(timezone.now()).filter(workshop_id=OuterRef("pk"))
     held_count = holds.values("workshop_id").annotate(total=Count("pk")).values("total")
+    listings = available()
+    if audience is not None:
+        listings = listings.filter(audience=audience)
     return (
-        available()
-        .annotate(
+        listings.annotate(
             registered=Exists(current),
             checkout_on_hold=Exists(holds.filter(client=client)),
             seats_remaining=F("capacity")
@@ -130,6 +134,7 @@ def save(
     values = asdict(details)
     if identity is None:
         values["objectives"] = details.objectives or []
+        values["audience"] = details.audience or WorkshopAudience.GENERAL
         return Workshop.objects.create(organizer=owner, **values).pk
     workshop = _one(owner, identity)
     if workshop.published_at is not None or workshop.registrations.exists():
@@ -138,6 +143,8 @@ def save(
         values.pop("price_rial")
     if details.objectives is None:
         values.pop("objectives")
+    if details.audience is None:
+        values.pop("audience")
     Workshop.objects.filter(pk=identity).update(**values)
     return identity
 

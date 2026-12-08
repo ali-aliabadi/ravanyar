@@ -9,6 +9,10 @@ import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
 const PAGE_SIZE = 20;
+const AUDIENCES = {
+  general: "بزرگسالان", couples: "زوج‌ها", caregivers: "والدین و مراقبان", professionals: "متخصصان",
+};
+const audienceOptions = () => Object.entries(AUDIENCES).map(([value, label]) => h("option", { value }, label));
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const local = (iso) => `${tehranDay(iso)}T${time.format(new Date(iso))}`;
 const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
@@ -34,12 +38,14 @@ async function renderWorkshops(view, ctx) {
   const groupSize = h("input", { type: "number", min: 2, max: 8 });
   const price = h("input", { type: "number", min: 1000, max: 1e12, step: 1 });
   const delivery = h("select", {}, Object.entries(DELIVERY).map(([value, label]) => h("option", { value }, label)));
+  const audience = h("select", {}, audienceOptions());
+  const filter = h("select", {}, h("option", { value: "" }, "همهٔ مخاطبان"), audienceOptions());
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const newDraft = h("button", { type: "button", class: "btn ghost small" }, "پیش‌نویس تازه");
   const form = h("form", { class: "stack" }, field("نام کارگاه", title),
     field("توضیح عمومی کارگاه", description),
     field("هدف‌های یادگیری (اختیاری)", objectives, "حداکثر ۶ هدف، هر هدف در یک خط و تا ۱۸۰ نویسه."),
-    field("شیوهٔ برگزاری", delivery),
+    field("شیوهٔ برگزاری", delivery), field("مخاطب کارگاه", audience),
     field("شروع (تهران)", start), field("پایان (تهران)", end), field("ظرفیت", capacity),
     field("قیمت به ریال (اختیاری)", price, "برای ارائهٔ رایگان، قیمت را خالی بگذارید."),
     field("اندازهٔ گروه تمرین (اختیاری)", groupSize, "برای تمرین گروهی ۲ تا ۸ نفر انتخاب کنید."),
@@ -47,9 +53,11 @@ async function renderWorkshops(view, ctx) {
   const label = h("summary", {}, "کارگاه تازه");
   const editor = h("details", { class: "card", hidden: true }, label, form);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "کارگاه‌های آموزشی"),
-    !own && h("a", { class: "btn ghost small", href: "#workshops/registrations" }, "رزروهای کارگاه")), own && editor, listing);
+    !own && h("a", { class: "btn ghost small", href: "#workshops/registrations" }, "رزروهای کارگاه")),
+    own ? editor : h("div", { class: "card" }, field("مخاطب کارگاه", filter)), listing);
   let editing = "";
   let request = 0;
+  let currentPage = 1;
   let approved = false;
 
   function setDraft(item) {
@@ -59,6 +67,7 @@ async function renderWorkshops(view, ctx) {
     objectives.value = (item?.objectives ?? []).join("\n");
     objectives.setCustomValidity("");
     delivery.value = item?.delivery ?? "online";
+    audience.value = item?.audience ?? "general";
     start.value = item ? local(item.start_at) : "";
     end.value = item ? local(item.end_at) : "";
     capacity.value = item?.capacity ?? "";
@@ -80,7 +89,7 @@ async function renderWorkshops(view, ctx) {
       objectives.reportValidity();
       return;
     }
-    const payload = { title: title.value.trim(), description: description.value.trim(), delivery: delivery.value,
+    const payload = { title: title.value.trim(), description: description.value.trim(), delivery: delivery.value, audience: audience.value,
       start_at: instant(start.value), end_at: instant(end.value), capacity: Number(capacity.value),
       group_size: groupSize.value ? Number(groupSize.value) : null,
       price_rial: price.value ? Number(price.value) : null, objectives: goals };
@@ -116,7 +125,10 @@ async function renderWorkshops(view, ctx) {
 
   async function load(page) {
     const latest = ++request;
-    const { items, count } = await api("GET", `${own ? OWN : PUBLIC}?page=${page}`);
+    currentPage = page;
+    const query = new URLSearchParams({ page });
+    if (!own && filter.value) query.set("audience", filter.value);
+    const { items, count } = await api("GET", `${own ? OWN : PUBLIC}?${query}`);
     if (latest !== request || !listing.isConnected) return;
     const cards = items.map((item) => h("article", { class: "card stack" },
       h("h2", { dir: "auto" }, item.title),
@@ -125,11 +137,12 @@ async function renderWorkshops(view, ctx) {
         h("h3", {}, "هدف‌های یادگیری"),
         h("ul", {}, item.objectives.map((goal) => h("li", { dir: "auto" }, goal)))),
       h("p", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)} تا ${faDay(item.end_at)}، ساعت ${faTime(item.end_at)}`),
-      h("div", { class: "row" }, chip(DELIVERY[item.delivery]), h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
+      h("div", { class: "row" }, chip(DELIVERY[item.delivery]), chip(AUDIENCES[item.audience ?? "general"]),
+        h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
         chip(item.price_rial ? `${item.price_rial.toLocaleString("fa-IR")} ریال` : "رایگان"),
         item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
-      own ? controls(item, page) : registrationControls(item, () => load(page), ctx.paymentSandbox),
+      own ? controls(item, page) : registrationControls(item, () => load(currentPage), ctx.paymentSandbox),
       own && approved && Date.parse(item.end_at) > Date.now()
         && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, {
           edit: true, hybrid: item.delivery === "hybrid",
@@ -146,6 +159,7 @@ async function renderWorkshops(view, ctx) {
         page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
 
+  filter.addEventListener("change", () => busy(null, () => load(1)));
   if (own) {
     const profile = await api("GET", "/therapist/profile");
     if (!listing.isConnected) return;

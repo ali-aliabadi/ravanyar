@@ -177,3 +177,33 @@ def test_workshop_objectives_follow_draft_and_publication_rules(
     assert app.delete(f"{path}/publish", **bearer(organizer)).status_code == 204
     assert app.put(path, empty, JSON, **bearer(organizer)).status_code == 204
     assert get(MINE, organizer).json()["items"][0]["objectives"] == []
+
+
+def test_workshop_audiences_filter_only_published_lists(sign_in: Callable[..., str]) -> None:
+    organizer = therapist(sign_in, 921)
+    client = sign_in(make_phone(922))
+    start = timezone.now() + timedelta(days=2)
+    fields = {
+        "title": "کارگاه ساختگی",
+        "description": "معرفی نمونه",
+        "delivery": "online",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+        "capacity": 3,
+    }
+    assert post(MINE, organizer, fields | {"audience": "invalid"}).status_code == 422
+    adult = post(MINE, organizer, fields).json()["id"]
+    couples = post(MINE, organizer, fields | {"audience": "couples"}).json()["id"]
+    hidden = post(MINE, organizer, fields | {"audience": "professionals"}).json()["id"]
+    app = Client()
+    assert app.put(f"{MINE}/{couples}", fields, JSON, **bearer(organizer)).status_code == 204
+    for identity in (adult, couples):
+        assert post(f"{MINE}/{identity}/publish", organizer).status_code == 204
+    rows = {row["id"]: row["audience"] for row in get(BROWSE, client).json()["items"]}
+    assert rows == {adult: "general", couples: "couples"}
+    assert hidden not in rows
+    filtered = get(f"{BROWSE}?audience=couples", client)
+    assert filtered.json()["count"] == 1 and filtered.json()["items"][0]["id"] == couples
+    assert get(f"{BROWSE}?audience=professionals", client).json()["count"] == 0
+    assert get(f"{BROWSE}?audience=invalid", client).status_code == 422
+    assert post(f"{BROWSE}/{couples}/registration", client, ACKNOWLEDGEMENT).status_code == 204
