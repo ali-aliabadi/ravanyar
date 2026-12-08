@@ -70,6 +70,7 @@ class AgendaOut(Schema):
     exercises: list[DeadlineOut]
     academic_sessions: list[AppointmentOut] = Field(default_factory=list)
     workshops: list[AppointmentOut] = Field(default_factory=list)
+    goal_reviews: list[date] = Field(default_factory=list)
 
 
 @router.get("/me/planner/agenda", response=AgendaOut, exclude_defaults=True)

@@ -154,3 +154,51 @@ def test_agenda_only_includes_owned_active_workshop_reservations(
         == 204
     )
     assert "workshops" not in app.get(path, query, **bearer(attendee)).json()
+
+
+def test_agenda_returns_only_distinct_active_goal_review_days(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking = session(sign_in, 905, timedelta(hours=-2))
+    other = sign_in(make_phone(907))
+    today = timezone.localdate(timezone=ZoneInfo("Asia/Tehran"))
+    week = today + timedelta(days=1)
+    date = (week + timedelta(days=2)).isoformat()
+    goals = f"/api/therapist/care-goals/{booking}"
+    payload = {"text": "برنامهٔ بالینی ساختگی", "review_on": date}
+    first = post(goals, therapist, payload).json()["id"]
+    second = post(goals, therapist, payload).json()["id"]
+    assert (
+        post(
+            goals, therapist, payload | {"review_on": (week + timedelta(days=7)).isoformat()}
+        ).status_code
+        == 201
+    )
+    query = {"week": week.isoformat()}
+    path = "/api/me/planner/agenda"
+    app = Client()
+    response = app.get(path, query, **bearer(client))
+    assert response["Cache-Control"] == "no-store"
+    assert response.json() == {"appointments": [], "exercises": [], "goal_reviews": [date]}
+    assert "goal_reviews" not in app.get(path, query, **bearer(other)).json()
+    assert AccessLog.objects.filter(purpose=Purpose.CARE_GOAL, actor__role="client").exists()
+    assert (
+        app.put(
+            f"/api/therapist/care-goals/{first}/status",
+            {"state": "closed"},
+            "application/json",
+            **bearer(therapist),
+        ).status_code
+        == 204
+    )
+    assert app.get(path, query, **bearer(client)).json()["goal_reviews"] == [date]
+    assert (
+        app.put(
+            f"/api/therapist/care-goals/{second}/status",
+            {"state": "active", "review_on": None},
+            "application/json",
+            **bearer(therapist),
+        ).status_code
+        == 204
+    )
+    assert "goal_reviews" not in app.get(path, query, **bearer(client)).json()
