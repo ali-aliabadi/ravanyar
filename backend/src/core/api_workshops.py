@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, StrictBool, StringConstraints
 
 from core import workshop_attendance, workshop_feedback, workshop_registration, workshops
 from core.auth import current
@@ -82,6 +82,17 @@ class Instructions(Schema):
 
 class Handout(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
+class HandoutFollowUpOut(Schema):
+    text: str
+    revision: str | None
+    completed: bool
+
+
+class CompleteHandout(Schema):
+    revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    completed: StrictBool
 
 
 class ParticipationIn(Schema):
@@ -205,6 +216,24 @@ def write_instructions(request: HttpRequest, identity: UUID, payload: Instructio
 def attendee_handout(request: HttpRequest, response: HttpResponse, identity: UUID) -> Handout:
     response["Cache-Control"] = "no-store"
     return Handout(text=workshops.attendee_handout(current(request).account, identity))
+
+
+@router.get("/workshops/{identity}/handout/follow-up", response=HandoutFollowUpOut)
+def follow_up(
+    request: HttpRequest, identity: UUID, response: HttpResponse
+) -> workshops.HandoutFollowUp:
+    response["Cache-Control"] = "no-store"
+    return workshops.attendee_follow_up(current(request).account, identity)
+
+
+@router.put("/workshops/{identity}/handout/follow-up", response={204: None})
+def complete_handout(
+    request: HttpRequest, identity: UUID, payload: CompleteHandout
+) -> Status[None]:
+    workshops.complete_handout(
+        current(request).account, identity, payload.revision, payload.completed
+    )
+    return Status(204, None)
 
 
 @router.get("/therapist/workshops/{identity}/handout", response=Handout)

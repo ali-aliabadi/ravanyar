@@ -9,7 +9,7 @@ from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from core.access import active_workshop_seats, authorize, handout_workshop_seats, seal, unseal
-from core.crypto import aad
+from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
 from core.models import Account, Delivery, Purpose, Review, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
@@ -23,6 +23,13 @@ class Details:
     start_at: datetime
     end_at: datetime
     capacity: int
+
+
+@dataclass(frozen=True)
+class HandoutFollowUp:
+    text: str
+    revision: str | None
+    completed: bool
 
 
 def published() -> QuerySet[Workshop]:
@@ -202,6 +209,45 @@ def attendee_handout(client: Account, identity: UUID) -> str:
     if seat is None:
         raise NotFoundError
     return _open_handout(client, seat.workshop)
+
+
+def _follow_up_seats(client: Account, identity: UUID) -> QuerySet[WorkshopRegistration]:
+    require_role(client, Role.CLIENT)
+    return (
+        handout_workshop_seats(client)
+        .filter(
+            workshop_id=identity, workshop__end_at__lte=timezone.now(), attended_at__isnull=False
+        )
+        .select_related("workshop__organizer")
+    )
+
+
+def _handout_revision(seat: WorkshopRegistration) -> str | None:
+    encrypted = seat.workshop.handout_ct
+    return (
+        blind_index(f"workshop-follow-up:{seat.pk}:{bytes(encrypted).hex()}") if encrypted else None
+    )
+
+
+def attendee_follow_up(client: Account, identity: UUID) -> HandoutFollowUp:
+    seat = _follow_up_seats(client, identity).first()
+    if seat is None:
+        raise NotFoundError
+    version = _handout_revision(seat)
+    return HandoutFollowUp(
+        _open_handout(client, seat.workshop), version, version == seat.completed_handout
+    )
+
+
+@transaction.atomic
+def complete_handout(client: Account, identity: UUID, revision: str, completed: bool) -> None:
+    seat = _follow_up_seats(client, identity).select_for_update(of=("self", "workshop")).first()
+    if seat is None:
+        raise NotFoundError
+    if revision != _handout_revision(seat):
+        raise WrongStateError
+    seat.completed_handout = revision if completed else ""
+    seat.save(update_fields=["completed_handout"])
 
 
 @transaction.atomic
