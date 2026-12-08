@@ -31,3 +31,21 @@ export function trainingNeedsSurvey(program, invitation) {
   panel.append(title, form);
   return panel;
 }
+
+export function trainingNeedsReport(program) {
+  const summary = h("summary", {}, "نتیجهٔ برنامه‌ریزی آموزش");
+  const message = h("p", { role: "status" });
+  const panel = h("details", {}, summary, message);
+  panel.addEventListener("toggle", () => {
+    message.replaceChildren();
+    if (!panel.open) return;
+    busy(summary, async () => {
+      const report = await api("GET", `/admin/workplace-programs/${encodeURIComponent(program.id)}/needs-report`);
+      if (!panel.isConnected || !panel.open) return;
+      if (report.result === "leading") message.textContent = `موضوع پیشنهادی: ${TOPICS[report.topic]}`;
+      else if (report.result === "tied") message.textContent = "چند موضوع به یک اندازه انتخاب شده‌اند.";
+      else message.textContent = "پاسخ‌های هر گزینه به حداقل لازم برای نمایش نتیجه نرسیده‌اند.";
+    });
+  });
+  return panel;
+}

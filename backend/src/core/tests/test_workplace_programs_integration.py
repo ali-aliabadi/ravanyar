@@ -249,3 +249,40 @@ def test_workplace_needs_vote_is_invited_optional_and_one_time(
     assert Client().delete(f"{ADMIN}/{program.pk}/invite", **bearer(admin)).status_code == 204
     assert post(endpoint, client, data).status_code == 404
     assert not WorkplaceFeedbackReceipt.objects.filter(program=program).exists()
+
+
+def test_workplace_needs_report_requires_closed_survey_and_safe_topic_groups(
+    sign_in: Callable[..., str],
+) -> None:
+    from core import workplace_needs
+
+    admin_phone = make_phone(1130)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    numbers = {
+        topic: (6 if topic == workplace_needs.Topic.TEAMWORK else 5)
+        for topic in workplace_needs.Topic
+    }
+    phones = iter(range(1131, 1147))
+    voters = {
+        topic: [sign_in(make_phone(next(phones))) for _ in range(size)]
+        for topic, size in numbers.items()
+    }
+    first = voters[workplace_needs.Topic.COMMUNICATION][0]
+    for name, group_size in (("suppressed", 4), ("tied", 5), ("leading", 6)):
+        body = {"title": f"Synthetic {name} programme", "overview": "Training overview"}
+        invite = post(ADMIN, admin, body | {"collect_needs": True}).json()
+        path = f"{ADMIN}/{invite['id']}"
+        assert get(f"{path}/needs-report", first).status_code == 403
+        assert get(f"{path}/needs-report", admin).status_code == 409
+        for topic, people in voters.items():
+            size = group_size if topic == workplace_needs.Topic.TEAMWORK else 5
+            for learner in people[:size]:
+                data = {"code": invite["code"], "version": workplace_needs.VERSION, "topic": topic}
+                assert post("/api/workplace-programs/needs", learner, data).status_code == 204
+        assert Client().delete(f"{path}/invite", **bearer(admin)).status_code == 204
+        report = get(f"{path}/needs-report", admin)
+        assert report["Cache-Control"] == "no-store"
+        assert report.json() == {"result": name, "topic": "teamwork" if name == "leading" else None}
+    plain = post(ADMIN, admin, {"title": "Synthetic", "overview": "Education"}).json()["id"]
+    assert get(f"{ADMIN}/{plain}/needs-report", admin).status_code == 404

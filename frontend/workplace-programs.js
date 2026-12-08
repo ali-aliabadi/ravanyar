@@ -1,5 +1,5 @@
 import { api, busy, chip, confirmAction, download, faDateTime, field, h, tehranIso } from "./lib.js";
-import { trainingNeedsSurvey } from "./workplace-needs.js";
+import { trainingNeedsReport, trainingNeedsSurvey } from "./workplace-needs.js";
 
 const ADMIN = "/admin/workplace-programs";
 const SIZE = 20;
@@ -200,6 +200,7 @@ async function renderAdmin(view) {
       item.collects_feedback && h("small", {}, "بازخورد اختیاری برنامه"),
       item.collects_needs && h("small", {}, "پرسش موضوع آموزش بعدی"),
       item.retired_at && item.collects_feedback && feedbackReport(item),
+      item.retired_at && item.collects_needs && trainingNeedsReport(item),
       !item.retired_at && scheduleEditor(item));
   }
 

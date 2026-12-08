@@ -147,6 +147,14 @@ def record_need(request: HttpRequest, response: HttpResponse, payload: NeedsIn) 
     return Status(204, None)
 
 
+@router.get("/admin/workplace-programs/{identity}/needs-report", response=workplace_needs.Result)
+def needs_report(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> workplace_needs.Result:
+    response["Cache-Control"] = "no-store"
+    return workplace_programs.needs_report(current(request).account, identity)
+
+
 @router.get("/admin/workplace-programs/{identity}/feedback-report", response=FeedbackReport)
 def feedback_report(request: HttpRequest, response: HttpResponse, identity: UUID) -> FeedbackReport:
     response["Cache-Control"] = "no-store"
