@@ -68,15 +68,17 @@ class DeadlineOut(TaskId):
 class AgendaOut(Schema):
     appointments: list[AppointmentOut]
     exercises: list[DeadlineOut]
+    academic_sessions: list[AppointmentOut] = Field(default_factory=list)
 
 
-@router.get("/me/planner/agenda", response=AgendaOut)
+@router.get("/me/planner/agenda", response=AgendaOut, exclude_defaults=True)
 def agenda(request: HttpRequest, response: HttpResponse, week: date) -> AgendaOut:
     response["Cache-Control"] = "no-store"
-    appointments, exercises = planner.agenda(current(request).account, week)
+    appointments, exercises, academic = planner.agenda(current(request).account, week)
     return AgendaOut(
         appointments=[AppointmentOut.model_validate(item) for item in appointments],
         exercises=[DeadlineOut.model_validate(item) for item in exercises],
+        academic_sessions=[AppointmentOut.model_validate(item) for item in academic],
     )
 
 

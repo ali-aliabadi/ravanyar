@@ -21,12 +21,20 @@ function calendarReminder(path) {
   return h("details", {}, h("summary", {}, "یادآور تقویم"), form);
 }
 
-function agendaList({ appointments, exercises }) {
-  const rows = appointments.map(({ start_at }) => ({
+function timedAgendaRow(start_at, path, label) {
+  return {
     day: tehranDay(start_at),
-    node: h("li", {}, h("a", { href: "#bookings" }, "جلسه"), " · ",
+    instant: Date.parse(start_at),
+    node: h("li", {}, h("a", { href: path }, label), " · ",
       h("time", { datetime: start_at }, `${faDay(start_at)}، ${faTime(start_at)}`)),
-  }));
+  };
+}
+
+function agendaList({ appointments, exercises, academic_sessions = [] }) {
+  const rows = [
+    ...appointments.map(({ start_at }) => timedAgendaRow(start_at, "#bookings", "جلسه")),
+    ...academic_sessions.map(({ start_at }) => timedAgendaRow(start_at, "#guide/mentoring-requests", "جلسهٔ آموزشی")),
+  ].sort((first, second) => first.instant - second.instant);
   rows.push(...exercises.map((item) => ({
     day: item.due_on,
     node: h("li", {}, h("a", { href: "#exercises", dir: "auto" }, item.label || "تمرین"), " · ",
