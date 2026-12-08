@@ -44,6 +44,7 @@ class WorkshopRegistration(models.Model):
     attended_at = models.DateTimeField(null=True)
     code_ct = models.BinaryField(null=True)
     code_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
+    feedback_ct = models.BinaryField(null=True)
 
     class Meta:
         constraints = (

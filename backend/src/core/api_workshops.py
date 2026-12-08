@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from core import workshop_attendance, workshop_registration, workshops
+from core import workshop_attendance, workshop_feedback, workshop_registration, workshops
 from core.auth import current
 from core.models import Delivery, Workshop, WorkshopRegistration
 
@@ -80,6 +80,32 @@ class Instructions(Schema):
 
 class AttendanceCode(Schema):
     code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Fa-f0-9]{16}$")]
+
+
+class FeedbackIn(Schema):
+    score: Annotated[int, Field(strict=True, ge=1, le=5)]
+
+
+class FeedbackOut(Schema):
+    score: int | None
+
+
+@router.get("/workshops/{identity}/feedback", response=FeedbackOut)
+def read_feedback(request: HttpRequest, response: HttpResponse, identity: UUID) -> FeedbackOut:
+    response["Cache-Control"] = "no-store"
+    return FeedbackOut(score=workshop_feedback.read(current(request).account, identity))
+
+
+@router.put("/workshops/{identity}/feedback", response={204: None})
+def save_feedback(request: HttpRequest, identity: UUID, payload: FeedbackIn) -> Status[None]:
+    workshop_feedback.set_score(current(request).account, identity, payload.score)
+    return Status(204, None)
+
+
+@router.delete("/workshops/{identity}/feedback", response={204: None})
+def remove_feedback(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_feedback.set_score(current(request).account, identity, None)
+    return Status(204, None)
 
 
 @router.get(

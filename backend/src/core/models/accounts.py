@@ -94,6 +94,7 @@ class Purpose(models.TextChoices):
     ASSESSMENT = "assessment"
     WORKSHOP_INSTRUCTIONS = "workshop_instructions"
     WORKSHOP_ATTENDANCE = "workshop_attendance"
+    WORKSHOP_FEEDBACK = "workshop_feedback"
     SESSION_FEEDBACK = "session_feedback"
     REFERRAL = "referral"
 

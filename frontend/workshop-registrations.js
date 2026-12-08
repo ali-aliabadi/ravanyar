@@ -39,17 +39,23 @@ export async function renderWorkshopRegistrations(view) {
     const request = ++latest;
     const { items, count } = await api("GET", `/me/workshop-registrations?page=${page}`);
     if (request !== latest || !panel.isConnected) return;
-    const rows = items.map((item) => h("li", {}, h("div", { class: "meta", dir: "auto" },
-      h("strong", {}, item.title), h("small", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)}`),
-      DELIVERY[item.delivery] && chip(DELIVERY[item.delivery])),
-      item.status === "reserved" && Date.parse(item.start_at) > Date.now()
-        ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
-      item.status === "reserved" && Date.parse(item.end_at) > Date.now()
-        && workshopInstructions(`/workshops/${encodeURIComponent(item.workshop_id)}/instructions`),
-      item.attended_at ? chip("حضور ثبت شد", "ok")
-        : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id),
-      item.attended_at && Date.parse(item.end_at) <= Date.now() && h("a", { class: "btn ghost small",
-        href: `#workshops/certificate/${encodeURIComponent(item.workshop_id)}` }, "گواهی حضور")));
+    const rows = items.map((item) => {
+      const ended = Date.parse(item.end_at) <= Date.now();
+      const attended = Boolean(item.attended_at) && item.status !== "cancelled";
+      const id = encodeURIComponent(item.workshop_id);
+      return h("li", {}, h("div", { class: "meta", dir: "auto" },
+        h("strong", {}, item.title), h("small", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)}`),
+        DELIVERY[item.delivery] && chip(DELIVERY[item.delivery])),
+        item.status === "reserved" && Date.parse(item.start_at) > Date.now()
+          ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
+        item.status === "reserved" && Date.parse(item.end_at) > Date.now()
+          && workshopInstructions(`/workshops/${id}/instructions`),
+        attended ? chip("حضور ثبت شد", "ok")
+          : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id),
+        attended && ended && h("div", { class: "row" },
+          h("a", { class: "btn ghost small", href: `#workshops/certificate/${id}` }, "گواهی حضور"),
+          h("a", { class: "btn ghost small", href: `#workshops/feedback/${id}` }, "ارزیابی کارگاه")));
+    });
     const go = (next, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(next)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)

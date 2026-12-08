@@ -76,7 +76,7 @@ def mark(organizer: Account, identity: UUID, code: str) -> None:
         raise NotFoundError
 
 
-def certificate(client: Account, identity: UUID) -> Certificate:
+def completed_seat(client: Account, identity: UUID) -> WorkshopRegistration:
     require_role(client, Role.CLIENT)
     seat = (
         WorkshopRegistration.objects.filter(
@@ -91,8 +91,14 @@ def certificate(client: Account, identity: UUID) -> Certificate:
         .defer("code_ct", "code_index", "workshop__instructions_ct")
         .first()
     )
-    if seat is None or seat.attended_at is None:
+    if seat is None:
         raise NotFoundError
+    return seat
+
+
+def certificate(client: Account, identity: UUID) -> Certificate:
+    seat = completed_seat(client, identity)
+    assert seat.attended_at is not None
     authorize(client, client, Purpose.WORKSHOP_ATTENDANCE)
     code = blind_index(f"workshop-certificate:{identity}:{seat.pk}")[:24].upper()
     return Certificate(seat.workshop.title, seat.workshop.start_at, seat.attended_at, code)
