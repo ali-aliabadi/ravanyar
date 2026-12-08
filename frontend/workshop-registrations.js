@@ -5,6 +5,7 @@ import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 import { WORKSHOP_CHECKOUTS, workshopCheckoutButton } from "./workshop-checkout.js";
 import { workshopRosterChoice } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
+import { workshopAgenda } from "./workshop-agenda.js";
 
 const PAGE_SIZE = 20;
 export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
@@ -71,6 +72,7 @@ export async function renderWorkshopRegistrations(view) {
         item.status === "reserved" && !ended && workshopHandout(`/workshops/${id}/handout`),
         item.status === "reserved" && !ended && item.group_number
           && workshopBreakoutExercise(`/workshops/${id}/breakout-exercise`),
+        item.status === "reserved" && !ended && workshopAgenda(item.workshop_id),
         item.status === "reserved" && !ended && item.group_number && workshopRound(item.workshop_id),
         item.status === "reserved" && ended && attended && workshopFollowUp(`/workshops/${id}/handout/follow-up`),
         attended ? chip("حضور ثبت شد", "ok")

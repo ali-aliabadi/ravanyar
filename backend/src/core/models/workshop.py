@@ -47,6 +47,7 @@ class Workshop(models.Model):
     breakout_ct = models.BinaryField(null=True)
     breakout_round_ends_at = models.DateTimeField(null=True)
     study_case = models.CharField(max_length=16, choices=StudyCase.choices, blank=True, default="")
+    agenda = models.JSONField(default=list)
 
     class Meta:
         constraints = (

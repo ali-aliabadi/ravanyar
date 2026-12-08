@@ -144,6 +144,9 @@ def save(
     workshop = _one(owner, identity)
     if workshop.published_at is not None or workshop.registrations.exists():
         raise WrongStateError
+    duration = (details.end_at - details.start_at).total_seconds()
+    if workshop.agenda and workshop.agenda[-1]["minutes_after_start"] * 60 >= duration:
+        raise WrongStateError
     if keep_price:
         values.pop("price_rial")
     if details.objectives is None:
