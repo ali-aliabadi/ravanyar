@@ -76,20 +76,30 @@ async function showDetail(panel, identity, ctx) {
   const item = await api("GET", path);
   if (!panel.isConnected) return;
   const client = ctx.me.role === "client";
-  const contents = item.consultation_question ? "خلاصه و پرسش نظر دوم" : "خلاصه";
+  const contents = item.consultation_question
+    ? (item.summary ? "خلاصه و پرسش نظر دوم" : "پرسش نظر دوم") : "خلاصه";
   const term = h("select", {}, [1, 3, 7, 14].map((days) =>
     h("option", { value: days, selected: days === 14 }, `${fa(days)} روز`)));
-  const approve = h("button", { class: "btn primary small", type: "button" }, `رضایت به اشتراک ${contents}`);
+  const scope = item.question_only_version && h("select", {},
+    h("option", { value: item.question_only_version }, "فقط پرسش نظر دوم"),
+    h("option", { value: item.consent_version }, "خلاصه و پرسش نظر دوم"));
+  const selectedContents = () => scope && scope.value === item.question_only_version ? "پرسش نظر دوم" : contents;
+  const approve = h("button", { class: "btn primary small", type: "button" }, `رضایت به اشتراک ${selectedContents()}`);
+  if (scope) scope.addEventListener("change", () => {
+    approve.textContent = `رضایت به اشتراک ${selectedContents()}`;
+  });
   const withdraw = h("button", { class: "btn ghost small", type: "button" },
     item.status === "proposed" ? "نپذیرفتن ارجاع" : "پس گرفتن دسترسی");
   approve.addEventListener("click", async () => {
     const days = Number(term.value);
-    const ok = await confirmAction(`اشتراک ${contents}`,
-      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ${fa(days)} روز همین نسخهٔ ${contents} را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
+    const selected = selectedContents();
+    const version = scope?.value ?? item.consent_version;
+    const ok = await confirmAction(`اشتراک ${selected}`,
+      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ${fa(days)} روز همین نسخهٔ ${selected} را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
       "تأیید رضایت");
     if (!ok || !panel.isConnected) return;
     await busy(approve, async () => {
-      await api("PUT", `${path}/consent`, { version: item.consent_version, days });
+      await api("PUT", `${path}/consent`, { version, days });
       if (panel.isConnected) await ctx.rerender();
     });
   });
@@ -121,7 +131,8 @@ async function showDetail(panel, identity, ctx) {
       h("h2", {}, "پرسش برای نظر دوم"), h("p", { dir: "auto" }, item.consultation_question)),
     (item.written_opinion_shared || (item.consultation_question && item.status === "shared"
       && item.accepted_at && (client || canRespond))) && writtenOpinion(path, client, item.sender),
-    h("div", { class: "row" }, client && item.status === "proposed" && field("مدت دسترسی گیرنده", term),
+    h("div", { class: "row" }, scope && field("محتوای ارجاع", scope),
+      client && item.status === "proposed" && field("مدت دسترسی گیرنده", term),
       client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),

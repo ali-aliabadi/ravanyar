@@ -41,6 +41,7 @@ class ReferralDetail(ReferralEntry):
     summary: str | None
     consultation_question: str | None
     consent_version: str | None
+    question_only_version: str | None
     written_opinion_shared: bool
 
 
@@ -105,6 +106,7 @@ def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> Refe
         summary=item.summary,
         consultation_question=item.consultation_question,
         consent_version=item.consent_version,
+        question_only_version=item.question_only_version,
         written_opinion_shared=item.written_opinion_shared,
     )
 

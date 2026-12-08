@@ -13,6 +13,7 @@ from django.utils import timezone
 from core import notes
 from core.access import (
     REFERRAL_VERSION,
+    SECOND_OPINION_QUESTION_VERSION,
     SECOND_OPINION_VERSION,
     active_opinion_shares,
     active_referrals,
@@ -70,6 +71,7 @@ class Detail:
     summary: str | None = None
     consultation_question: str | None = None
     written_opinion_shared: bool = False
+    question_only_version: str | None = None
 
 
 def _location(item: Referral) -> bytes:
@@ -81,6 +83,8 @@ def _question_location(item: Referral) -> bytes:
 
 
 def _consent_version(item: Referral) -> str:
+    if item.version == SECOND_OPINION_QUESTION_VERSION:
+        return SECOND_OPINION_QUESTION_VERSION
     if item.question_ct is not None or item.version == SECOND_OPINION_VERSION:
         return SECOND_OPINION_VERSION
     return REFERRAL_VERSION
@@ -212,7 +216,11 @@ def lock_for_client(client: Account, identity: UUID) -> Referral:
 @transaction.atomic
 def approve(client: Account, identity: UUID, version: str, days: int = DURATION.days) -> None:
     item = lock_for_client(client, identity)
-    if version != _consent_version(item):
+    question_only = version == SECOND_OPINION_QUESTION_VERSION
+    narrower = (
+        question_only and item.status == ReferralStatus.PROPOSED and item.question_ct is not None
+    )
+    if version != _consent_version(item) and not narrower:
         raise OutdatedVersionError
     if not 1 <= days <= DURATION.days:
         raise BadDeadlineError
@@ -227,7 +235,9 @@ def approve(client: Account, identity: UUID, version: str, days: int = DURATION.
     item.version = version
     item.shared_at = now
     item.expires_at = now + timedelta(days=days)
-    item.save(update_fields=["status", "version", "shared_at", "expires_at"])
+    if question_only:
+        item.snapshot_ct = None
+    item.save(update_fields=["status", "version", "shared_at", "expires_at", "snapshot_ct"])
 
 
 @transaction.atomic
@@ -265,7 +275,9 @@ def detail(actor: Account, identity: UUID) -> Detail:
     if entry.received and entry.status != ReferralStatus.SHARED:
         raise NotFoundError
     consent_version = _consent_version(item) if actor.role == Role.CLIENT else None
-    if item.snapshot_ct is None or entry.status == ReferralStatus.CLOSED:
+    if (
+        item.snapshot_ct is None and item.question_ct is None
+    ) or entry.status == ReferralStatus.CLOSED:
         return Detail(entry, consent_version)
     owner = item.booking.client
     if not entry.received and actor.pk != owner.pk:
@@ -275,13 +287,24 @@ def detail(actor: Account, identity: UUID) -> Detail:
             written_opinion_shared=active_opinion_shares(actor).filter(pk=item.pk).exists(),
         )
     grant = authorize(actor, owner, Purpose.REFERRAL, resource=item.pk)
-    summary = unseal(grant, owner, _location(item), bytes(item.snapshot_ct)).decode()
+    summary = (
+        unseal(grant, owner, _location(item), bytes(item.snapshot_ct)).decode()
+        if item.snapshot_ct is not None
+        else None
+    )
     question = (
         unseal(grant, owner, _question_location(item), bytes(item.question_ct)).decode()
         if item.question_ct is not None
         else None
     )
-    return Detail(entry, consent_version, summary, question)
+    question_only_version = (
+        SECOND_OPINION_QUESTION_VERSION
+        if consent_version is not None and entry.status == ReferralStatus.PROPOSED and question
+        else None
+    )
+    return Detail(
+        entry, consent_version, summary, question, question_only_version=question_only_version
+    )
 
 
 def expire() -> int:

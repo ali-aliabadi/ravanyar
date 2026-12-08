@@ -11,7 +11,7 @@ from django.utils import timezone
 from core import referrals
 from core.access import (
     OPINION_SHARE_VERSION,
-    SECOND_OPINION_VERSION,
+    SECOND_OPINION_VERSIONS,
     WRITTEN_OPINION_VERSION,
     active_opinion_shares,
     active_referrals,
@@ -40,7 +40,7 @@ def _accepted(rows: QuerySet[Referral], identity: UUID) -> QuerySet[Referral]:
     return rows.filter(
         pk=identity,
         status=ReferralStatus.SHARED,
-        version=SECOND_OPINION_VERSION,
+        version__in=SECOND_OPINION_VERSIONS,
         accepted_at__isnull=False,
         expires_at__gt=timezone.now(),
         question_ct__isnull=False,
