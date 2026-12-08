@@ -59,6 +59,7 @@ class BookingOut(Schema):
 
 
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
+Revision = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
 
 class FeedbackCriteria(Schema):
@@ -77,7 +78,7 @@ class FeedbackOut(FeedbackCriteria):
 
 class FeedbackShareIn(Schema):
     version: Annotated[str, StringConstraints(max_length=32)]
-    revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    revision: Revision
 
 
 class FeedbackShare(Schema):
@@ -86,6 +87,16 @@ class FeedbackShare(Schema):
     revision: str | None
     active: bool
     can_share: bool
+    acknowledged_at: datetime | None
+
+
+class ReceivedFeedback(FeedbackOut):
+    grant_revision: str
+    acknowledged_at: datetime | None
+
+
+class FeedbackAcknowledgment(Schema):
+    grant_revision: Revision
 
 
 class Attendance(Schema):
@@ -185,6 +196,7 @@ def feedback_share(request: HttpRequest, response: HttpResponse, booking_id: UUI
         revision=state.revision,
         active=state.active,
         can_share=state.can_share,
+        acknowledged_at=state.acknowledged_at,
     )
 
 
@@ -207,13 +219,31 @@ def withdraw_feedback_share(
 
 
 @router.get(
-    "/therapist/bookings/{booking_id}/shared-feedback", response=FeedbackOut, exclude_unset=True
+    "/therapist/bookings/{booking_id}/shared-feedback",
+    response=ReceivedFeedback,
+    exclude_unset=True,
 )
-def shared_feedback(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> FeedbackOut:
+def shared_feedback(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> ReceivedFeedback:
     response["Cache-Control"] = "no-store"
-    return FeedbackOut.model_validate(
-        session_feedback.for_therapist(current(request).account, booking_id)
+    result = session_feedback.for_therapist(current(request).account, booking_id)
+    return ReceivedFeedback.model_validate(
+        result.ratings
+        | {
+            "grant_revision": result.grant_revision,
+            "acknowledged_at": result.acknowledged_at,
+        }
     )
+
+
+@router.put("/therapist/bookings/{booking_id}/shared-feedback/acknowledge", response={204: None})
+def acknowledge_feedback(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: FeedbackAcknowledgment
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_feedback.acknowledge(current(request).account, booking_id, payload.grant_revision)
+    return Status(204, None)
 
 
 @router.get("/me/bookings/{booking_id}/calendar")

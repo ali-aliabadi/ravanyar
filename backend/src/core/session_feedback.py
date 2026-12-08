@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from uuid import UUID
 
@@ -40,6 +41,14 @@ class Share:
     revision: str | None
     active: bool
     can_share: bool
+    acknowledged_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Received:
+    ratings: Ratings
+    grant_revision: str
+    acknowledged_at: datetime | None
 
 
 def available(session: Booking) -> bool:
@@ -103,6 +112,7 @@ def write(client: Account, identity: UUID, scores: Ratings) -> None:
     row.score_ct = seal(owner, _location(identity), json.dumps(values).encode())
     if row.shared_at is not None and row.share_withdrawn_at is None:
         row.share_withdrawn_at = timezone.now()
+    row.acknowledged_at = None
     row.save()
 
 
@@ -142,8 +152,13 @@ def share_state(client: Account, identity: UUID) -> Share:
     row = SessionFeedback.objects.filter(booking=session).first()
     if row is None:
         return Share({"score": None}, None, False, False)
+    active = _is_shared(row)
     return Share(
-        _own_ratings(session.client, row), _revision(row), _is_shared(row), _approved(session)
+        _own_ratings(session.client, row),
+        _revision(row),
+        active,
+        _approved(session),
+        row.acknowledged_at if active else None,
     )
 
 
@@ -177,26 +192,46 @@ def withdraw(client: Account, identity: UUID) -> None:
     _active_owner(client)
     SessionFeedback.objects.filter(
         booking=session, shared_at__isnull=False, share_withdrawn_at=None
-    ).update(share_withdrawn_at=timezone.now())
+    ).update(share_withdrawn_at=timezone.now(), acknowledged_at=None)
 
 
-def for_therapist(therapist: Account, identity: UUID) -> Ratings:
+def _grant_revision(row: SessionFeedback) -> str:
+    assert row.shared_at is not None
+    digest = sha256(bytes(row.score_ct))
+    digest.update(row.shared_at.isoformat().encode())
+    return digest.hexdigest()
+
+
+def _received_row(therapist: Account, identity: UUID, *, lock: bool = False) -> SessionFeedback:
     require_role(therapist, Role.THERAPIST)
-    row = (
-        shared_session_feedback(therapist)
-        .select_related("booking__client", "booking__slot")
-        .filter(pk=identity)
-        .first()
-    )
+    rows = shared_session_feedback(therapist).select_related("booking__client", "booking__slot")
+    if lock:
+        rows = rows.select_for_update(of=("self",))
+    row = rows.filter(pk=identity).first()
     if row is None or not available(row.booking):
         raise NotFoundError
+    return row
+
+
+def for_therapist(therapist: Account, identity: UUID) -> Received:
+    row = _received_row(therapist, identity)
     owner = row.booking.client
     grant = authorize(therapist, owner, Purpose.SHARED_SESSION_FEEDBACK, resource=identity)
-    return _ratings(grant, owner, row)
+    return Received(_ratings(grant, owner, row), _grant_revision(row), row.acknowledged_at)
+
+
+@transaction.atomic
+def acknowledge(therapist: Account, identity: UUID, grant_revision: str) -> None:
+    row = _received_row(therapist, identity, lock=True)
+    if grant_revision != _grant_revision(row):
+        raise OutdatedVersionError
+    if row.acknowledged_at is None:
+        row.acknowledged_at = timezone.now()
+        row.save(update_fields=["acknowledged_at"])
 
 
 def forget(account: Account) -> None:
     SessionFeedback.objects.filter(booking__client=account).delete()
     SessionFeedback.objects.filter(
         booking__slot__therapist=account, shared_at__isnull=False, share_withdrawn_at=None
-    ).update(share_withdrawn_at=timezone.now())
+    ).update(share_withdrawn_at=timezone.now(), acknowledged_at=None)
