@@ -72,6 +72,7 @@ class Detail:
     consultation_question: str | None = None
     written_opinion_shared: bool = False
     question_only_version: str | None = None
+    alternative_excluded_recipient: UUID | None = None
 
 
 def _location(item: Referral) -> bytes:
@@ -201,6 +202,24 @@ def propose(
     return item.pk
 
 
+def propose_alternative(
+    therapist: Account, previous_id: UUID, recipient_id: UUID, consultation_question: str | None
+) -> UUID:
+    require_role(therapist, Role.THERAPIST)
+    previous = (
+        Referral.objects.filter(
+            pk=previous_id, booking__slot__therapist=therapist, booking__client__is_active=True
+        )
+        .only("booking_id", "recipient_id", "status")
+        .first()
+    )
+    if previous is None:
+        raise NotFoundError
+    if previous.status != ReferralStatus.DECLINED or previous.recipient_id == recipient_id:
+        raise WrongStateError
+    return propose(therapist, previous.booking_id, recipient_id, consultation_question)
+
+
 def lock_for_client(client: Account, identity: UUID) -> Referral:
     require_role(client, Role.CLIENT)
     item = (
@@ -275,6 +294,12 @@ def detail(actor: Account, identity: UUID) -> Detail:
     if entry.received and entry.status != ReferralStatus.SHARED:
         raise NotFoundError
     consent_version = _consent_version(item) if actor.role == Role.CLIENT else None
+    if (
+        entry.status == ReferralStatus.DECLINED
+        and actor.role == Role.THERAPIST
+        and _approved().filter(pk=actor.pk).exists()
+    ):
+        return Detail(entry, None, alternative_excluded_recipient=item.recipient_id)
     if (
         item.snapshot_ct is None and item.question_ct is None
     ) or entry.status == ReferralStatus.CLOSED:

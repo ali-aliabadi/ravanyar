@@ -51,6 +51,62 @@ def referral_parties(
     return therapist, client, recipient, note, payload
 
 
+def test_alternative_after_decline_requires_new_recipient_and_consent(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, previous, _, payload = referral_parties(sign_in, 952)
+    replacement_phone = make_phone(955)
+    replacement = sign_in(replacement_phone, role="therapist")
+    specialist = Account.objects.get(phone_index=blind_index(replacement_phone))
+    TherapistProfile.objects.create(
+        account=specialist, display_name="متخصص جایگزین نمونه", status=Review.APPROVED
+    )
+    question = "پرسش آزمایشی اولیه"
+    original = post(PATH, sender, payload | {"consultation_question": question}).json()["id"]
+    prior = f"{PATH}/{original}"
+    alternative = f"{prior}/alternative"
+    choice = {"recipient_id": str(specialist.pk)}
+    app = Client()
+    assert get(prior, sender).json()["alternative_excluded_recipient"] is None
+    assert post(alternative, sender, choice).status_code == 409
+    assert (
+        app.put(
+            f"{prior}/consent", {"version": SECOND_OPINION_VERSION}, JSON, **bearer(owner)
+        ).status_code
+        == 204
+    )
+    assert (
+        app.put(f"{prior}/response", {"decision": "decline"}, JSON, **bearer(previous)).status_code
+        == 204
+    )
+    assert get(prior, sender).json()["alternative_excluded_recipient"] == payload["recipient_id"]
+    assert get(prior, owner).json()["alternative_excluded_recipient"] is None
+    assert get(prior, previous).status_code == 404
+    assert post(alternative, owner, choice).status_code == 403
+    assert post(alternative, previous, choice).status_code == 404
+    assert post(alternative, sender, {"recipient_id": payload["recipient_id"]}).status_code == 409
+    proposed = post(alternative, sender, choice)
+    assert proposed.status_code == 201 and proposed["Cache-Control"] == "no-store"
+    assert post(alternative, sender, choice).status_code == 409
+    new_path = f"{PATH}/{proposed.json()['id']}"
+    assert get(new_path, replacement).status_code == 404
+    preview = get(new_path, owner).json()
+    assert preview["recipient"] == "متخصص جایگزین نمونه"
+    assert preview["status"] == "proposed" and preview["summary"] == SUMMARY
+    assert (
+        preview["consultation_question"] is None and preview["consent_version"] == REFERRAL_VERSION
+    )
+    assert (
+        app.put(
+            f"{new_path}/consent", {"version": REFERRAL_VERSION}, JSON, **bearer(owner)
+        ).status_code
+        == 204
+    )
+    assert get(new_path, replacement).json()["summary"] == SUMMARY
+    assert get(prior, sender).json()["status"] == "declined"
+    assert Referral.objects.get(pk=original).question_ct is None
+
+
 def test_second_opinion_question_requires_its_own_consent_version(
     sign_in: Callable[..., str],
 ) -> None:
