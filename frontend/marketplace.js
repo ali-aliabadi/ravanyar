@@ -136,6 +136,6 @@ async function renderAdministration(view) {
 
 export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me }) {
   const admin = me.role === "admin";
-  if (location.hash === "#marketplace/learning-packs") return renderLearningPacks(view, admin);
+  if (location.hash.split("/")[1] === "learning-packs") return renderLearningPacks(view, admin);
   return admin ? renderAdministration(view) : renderCatalog(view);
 } };

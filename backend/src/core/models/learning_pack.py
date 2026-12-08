@@ -1,6 +1,9 @@
+from typing import ClassVar
 from uuid import uuid4
 
 from django.db import models
+
+from core.models.accounts import Account
 
 
 class LearningPack(models.Model):
@@ -10,8 +13,24 @@ class LearningPack(models.Model):
     instructor = models.CharField(max_length=100)
     outline = models.TextField(max_length=2000)
     lesson_text = models.TextField(max_length=12000)
+    free_access = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class LearningPackAccess(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE)
+    pack_index = models.CharField(max_length=64)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=("account", "pack_index"), name="learning_pack_one_access_per_account"
+            )
+        ]
 
     def __str__(self) -> str:
         return str(self.pk)

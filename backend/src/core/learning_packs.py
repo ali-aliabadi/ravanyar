@@ -4,11 +4,12 @@ from dataclasses import asdict, dataclass
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Case, Exists, QuerySet, TextField, When
 from django.utils import timezone
 
-from core.errors import NotFoundError, WrongStateError
-from core.models import Account, LearningPack, Role
+from core.crypto import blind_index
+from core.errors import AccessDeniedError, NotFoundError, WrongStateError
+from core.models import Account, LearningPack, LearningPackAccess, Role
 from core.verification import require_role
 
 
@@ -19,6 +20,13 @@ class Content:
     instructor: str
     outline: str
     lesson_text: str
+    free_access: bool
+
+
+@dataclass(frozen=True)
+class Lesson:
+    title: str
+    lesson_text: str | None
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -66,3 +74,40 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
     if (pack.published_at is not None) != published:
         pack.published_at = timezone.now() if published else None
         pack.save(update_fields=["published_at"])
+
+
+def _free_packs() -> QuerySet[LearningPack]:
+    return LearningPack.objects.filter(published_at__isnull=False, free_access=True)
+
+
+def _index(account: Account, identity: UUID) -> str:
+    return blind_index(f"learning-pack-access:{account.pk}:{identity}")
+
+
+def read_lesson(account: Account, identity: UUID) -> Lesson:
+    grants = LearningPackAccess.objects.filter(
+        account=account, account__is_active=True, pack_index=_index(account, identity)
+    )
+    visible_text = Case(When(Exists(grants), then="lesson_text"), output_field=TextField())
+    row = _free_packs().filter(pk=identity).values_list("title", visible_text).first()
+    if row is None:
+        raise NotFoundError
+    return Lesson(title=row[0], lesson_text=row[1])
+
+
+@transaction.atomic
+def claim(account: Account, identity: UUID) -> None:
+    if not Account.objects.select_for_update().filter(pk=account.pk, is_active=True).exists():
+        raise AccessDeniedError
+    _get(_free_packs().select_for_update().defer("lesson_text"), identity)
+    LearningPackAccess.objects.get_or_create(account=account, pack_index=_index(account, identity))
+
+
+def release(account: Account, identity: UUID) -> None:
+    LearningPackAccess.objects.filter(
+        account=account, pack_index=_index(account, identity)
+    ).delete()
+
+
+def forget(account: Account) -> None:
+    LearningPackAccess.objects.filter(account=account).delete()

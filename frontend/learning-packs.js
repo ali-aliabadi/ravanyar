@@ -3,6 +3,7 @@ import { api, busy, chip, confirmAction, faDate, field, h } from "./lib.js";
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
 const PAGE_SIZE = 20;
+const HASH = "#marketplace/learning-packs";
 
 function card(pack, controls) {
   return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, pack.title),
@@ -14,6 +15,8 @@ function card(pack, controls) {
 }
 
 export async function renderLearningPacks(view, admin) {
+  const identity = location.hash.slice(HASH.length + 1);
+  if (!admin && /^[0-9a-f-]{36}$/i.test(identity)) return renderLesson(view, identity);
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const editor = admin && editorialForm(load);
   let latest = 0;
@@ -29,12 +32,40 @@ export async function renderLearningPacks(view, admin) {
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     list.replaceChildren(items.length ? h("div", { class: "directory-grid" }, items.map((pack) =>
-      card(pack, editor && packControls(pack, page, editor, load))))
+      card(pack, editor ? packControls(pack, page, editor, load) : learnerLink(pack))))
       : h("p", { class: "muted" }, "هنوز بسته‌ای در این فهرست نیست."),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
 
+  await load();
+}
+
+function learnerLink(pack) {
+  return pack.free_access && h("div", {}, h("a", { class: "btn ghost small", href: `${HASH}/${pack.id}` }, "درس رایگان"));
+}
+
+async function renderLesson(view, identity) {
+  const path = `${CATALOG}/${encodeURIComponent(identity)}/access`;
+  const panel = h("section", { class: "card stack", "aria-live": "polite" });
+  view.replaceChildren(h("div", { class: "hero" },
+    h("a", { class: "btn ghost small", href: HASH }, "بازگشت به بسته‌های آموزشی")), panel);
+  async function load(focus = false) {
+    const lesson = await api("GET", path);
+    if (!panel.isConnected) return;
+    const hasAccess = lesson.lesson_text !== null;
+    const label = hasAccess ? "حذف دسترسی من" : "دریافت دسترسی رایگان";
+    const button = h("button", { class: "btn primary small", type: "button", onclick: () => busy(button, async () => {
+      await api(hasAccess ? "DELETE" : "POST", path);
+      if (!panel.isConnected) return;
+      if (hasAccess) panel.querySelector(".learning-text")?.remove();
+      await load(true);
+    }) }, label);
+    panel.replaceChildren(h("h1", { dir: "auto" }, lesson.title),
+      hasAccess ? h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text)
+        : h("p", {}, "برای خواندن متن درس، دسترسی رایگان را به حساب خود اضافه کنید."), h("div", {}, button));
+    if (focus) button.focus();
+  }
   await load();
 }
 
@@ -45,19 +76,23 @@ function editorialForm(load) {
   const description = textarea(3, 1600);
   const outline = textarea(4, 2000);
   const lesson = textarea(8, 12000);
+  const free = h("input", { type: "checkbox" });
   const inputs = { title, instructor, description, outline, lesson_text: lesson };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
   const caption = h("summary", {}, "بستهٔ تازه");
   const form = h("form", { class: "stack" }, field("نام بسته", title), field("نام عمومی مدرس", instructor),
     field("معرفی", description), field("سرفصل‌ها", outline), field("متن آموزشی", lesson,
-      "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."), h("div", { class: "row" }, save, reset));
+      "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
+    h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
+    h("div", { class: "row" }, save, reset));
   const section = h("details", { class: "card" }, caption, form);
   let identity = "";
 
   function edit(id, pack) {
     identity = id;
     for (const [name, input] of Object.entries(inputs)) input.value = pack[name] ?? "";
+    free.checked = Boolean(pack.free_access);
     caption.textContent = id ? "ویرایش بسته" : "بستهٔ تازه";
     section.open = true;
     title.focus();
@@ -67,6 +102,7 @@ function editorialForm(load) {
     event.preventDefault();
     const id = identity;
     const data = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]));
+    data.free_access = free.checked;
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${ADMIN}/${encodeURIComponent(id)}` : ADMIN, data);
       if (!section.isConnected) return;

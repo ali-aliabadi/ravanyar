@@ -16,6 +16,7 @@ from core import (
     care_goals,
     exercises,
     journal,
+    learning_packs,
     notes,
     planner,
     referrals,
@@ -195,6 +196,7 @@ def delete_account(account: Account) -> None:
         planner.forget(account)
         referrals.forget(account)
         workshops.forget(account)
+        learning_packs.forget(account)
 
 
 def has_current_consent(account: Account) -> bool:
