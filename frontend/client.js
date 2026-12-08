@@ -118,6 +118,21 @@ const summaryButton = (b) => h("button", { class: "btn ghost small", onclick: (e
   });
 } }, "خلاصهٔ جلسه");
 
+const bookingRow = (b, ...actions) => h("li", {},
+  h("div", { class: "meta" }, h("span", {}, b.therapist_name || "درمانگر"), h("small", {}, when(b.start_at))),
+  ...actions);
+
+async function renderRecord(view) {
+  const summaries = h("section", { class: "card" }, h("p", { role: "status" }, "در حال بارگذاری…"));
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من"),
+    h("p", { class: "muted" }, "خلاصه‌های تأییدشدهٔ جلسات شما در این بخش نمایش داده می‌شوند.")), summaries);
+  const all = await api("GET", "/me/bookings");
+  const confirmed = all.filter((b) => b.summary);
+  summaries.replaceChildren(confirmed.length
+    ? h("ul", { class: "docs" }, confirmed.map((b) => bookingRow(b, summaryButton(b))))
+    : h("p", { class: "muted" }, "هنوز خلاصهٔ تأییدشده‌ای ندارید."));
+}
+
 async function renderBookings(view, ctx) {
   const [, sub, bookingId] = location.hash.split("/"); // #bookings/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "bookings");
@@ -127,8 +142,6 @@ async function renderBookings(view, ctx) {
   const upcoming = all.filter((b) => b.status === "booked"
     && (new Date(b.start_at) > now || callOpen(b.start_at))).reverse();
   const rest = all.filter((b) => !upcoming.includes(b));
-  const item = (b, ...end) => h("li", {},
-    h("div", { class: "meta" }, h("span", {}, b.therapist_name || "درمانگر"), h("small", {}, when(b.start_at))), ...end);
   const cancel = (b) => h("button", { class: "btn ghost small", onclick: async (e) => {
     const btn = e.currentTarget;
     if (!await confirmAction("لغو جلسه", `جلسهٔ ${when(b.start_at)} لغو شود؟`, "لغو جلسه")) return;
@@ -137,7 +150,7 @@ async function renderBookings(view, ctx) {
   view.replaceChildren(
     h("div", { class: "hero" }, h("h1", {}, "نوبت‌های من")),
     h("div", { class: "card" }, h("h2", {}, "جلسه‌های پیش رو"),
-      upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => item(b,
+      upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => bookingRow(b,
         h("div", { class: "row" },
           callOpen(b.start_at) && h("button", { class: "btn primary small",
             onclick: () => { location.hash = `bookings/call/${b.id}`; } }, "ورود به جلسه"),
@@ -148,7 +161,7 @@ async function renderBookings(view, ctx) {
         : h("div", { class: "stack" }, h("p", { class: "muted" }, "جلسهٔ رزرو شده‌ای ندارید."),
           h("button", { class: "btn primary", onclick: () => { location.hash = "find"; } }, "یافتن درمانگر"))),
     ...(rest.length ? [h("div", { class: "card" }, h("h2", {}, "گذشته و لغو شده"),
-      h("ul", { class: "docs" }, rest.map((b) => item(b,
+      h("ul", { class: "docs" }, rest.map((b) => bookingRow(b,
         b.summary ? summaryButton(b)
           : chip(`${STATUS[b.status][0]} ${b.status === "cancelled" ? BY[b.cancelled_by] || "" : ""}`.trim(),
             STATUS[b.status][1]),
@@ -221,4 +234,5 @@ async function renderSearch(view, ctx) {
 export const tabs = [
   { id: "find", label: "یافتن درمانگر", render: renderSearch },
   { id: "bookings", label: "نوبت‌های من", render: renderBookings },
+  { id: "record", label: "پروندهٔ من", render: renderRecord },
 ];

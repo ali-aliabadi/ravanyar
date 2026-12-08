@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field
 
@@ -54,7 +54,8 @@ def my_notes(request: HttpRequest) -> list[NoteItemOut]:
 
 
 @router.get("/bookings/{booking_id}/note", response=NoteOut)
-def read_note(request: HttpRequest, booking_id: UUID) -> NoteOut:
+def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> NoteOut:
+    response["Cache-Control"] = "no-store"
     account = current(request).account
     if account.role == Role.THERAPIST:
         note, summary, transcript = notes.for_therapist(account, booking_id)

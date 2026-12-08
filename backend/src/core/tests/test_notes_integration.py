@@ -115,7 +115,9 @@ def test_confirm_shares_summary_and_drops_transcript(
     path = f"/api/bookings/{booking_id}/note"
     put = Client().put(path, {"summary": " ویرایش‌شده "}, JSON, **bearer(therapist))
     assert put.status_code == 204
-    assert get(path, client).json()["summary"] == "ویرایش‌شده"
+    confirmed = get(path, client)
+    assert confirmed["Cache-Control"] == "no-store"
+    assert confirmed.json()["summary"] == "ویرایش‌شده"
     assert SessionNote.objects.get().transcript_ct == []
     assert get(path, therapist).json()["transcript"] == ""
     assert get("/api/me/bookings", client).json()[0]["summary"] is True
