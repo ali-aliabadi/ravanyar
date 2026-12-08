@@ -161,7 +161,7 @@ def open_slots(therapist_id: UUID) -> QuerySet[Slot]:
 
 def book(client: Account, slot_id: UUID) -> Booking:
     require_role(client, Role.CLIENT)
-    if zarinpal.enabled():
+    if zarinpal.enabled() or zarinpal.live_enabled():
         raise PaymentRequiredError
     try:
         with transaction.atomic():

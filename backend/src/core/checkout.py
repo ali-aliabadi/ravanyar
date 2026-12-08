@@ -12,7 +12,12 @@ from django.utils import timezone
 from core import booking, zarinpal
 from core.access import authorize, seal, unseal
 from core.crypto import aad, blind_index
-from core.errors import NotFoundError, PaymentUnavailableError, WrongStateError
+from core.errors import (
+    NotFoundError,
+    PaymentAmountChangedError,
+    PaymentUnavailableError,
+    WrongStateError,
+)
 from core.models import (
     Account,
     Booking,
@@ -42,15 +47,23 @@ def _active_client(client_id: UUID) -> Account:
 
 
 @transaction.atomic
-def _reserve(client: Account, slot_id: UUID) -> tuple[Checkout, bool]:
+def _reserve(
+    client: Account, slot_id: UUID, mode: zarinpal.Mode, expected_amount: int | None
+) -> tuple[Checkout, bool]:
     slot = booking.lock_slot(slot_id)
     if slot is None:
         raise NotFoundError
     owner = _active_client(client.pk)
     existing = booking.active_checkouts().filter(slot=slot).first()
     if existing is not None:
-        if existing.client_id != owner.pk or existing.authority_ct is None:
+        if (
+            existing.client_id != owner.pk
+            or existing.authority_ct is None
+            or existing.gateway_mode != mode
+            or existing.gateway_account_index != _gateway_account(mode)
+        ):
             raise WrongStateError
+        _check_price(mode, expected_amount, existing.amount)
         existing.client = owner
         return existing, False
     if not booking.is_bookable(slot):
@@ -58,9 +71,26 @@ def _reserve(client: Account, slot_id: UUID) -> tuple[Checkout, bool]:
     amount = slot.therapist.therapist_profile.fee_rial
     if amount is None or amount < zarinpal.MIN_AMOUNT:
         raise WrongStateError
+    _check_price(mode, expected_amount, amount)
     return Checkout.objects.create(
-        client=owner, slot=slot, amount=amount, expires_at=timezone.now() + HOLD
+        client=owner,
+        slot=slot,
+        amount=amount,
+        expires_at=timezone.now() + HOLD,
+        gateway_mode=mode,
+        gateway_account_index=_gateway_account(mode),
     ), True
+
+
+def _check_price(mode: zarinpal.Mode, expected_amount: int | None, amount: int) -> None:
+    if mode == zarinpal.Mode.LIVE and expected_amount != amount:
+        raise PaymentAmountChangedError
+
+
+def _gateway_account(mode: zarinpal.Mode) -> str:
+    if mode == zarinpal.Mode.LIVE:
+        return blind_index(f"zarinpal-live:merchant:{settings.ZARINPAL_LIVE_MERCHANT_ID}")
+    return ""
 
 
 @transaction.atomic
@@ -69,21 +99,29 @@ def _store_authority(intent: Checkout, authority: str) -> None:
     intent.authority_ct = seal(
         owner, aad("core_checkout", "authority", intent.pk), authority.encode()
     )
-    intent.authority_index = blind_index(f"zarinpal-sandbox:authority:{authority}")
+    intent.authority_index = blind_index(f"zarinpal-{intent.gateway_mode}:authority:{authority}")
     intent.save(update_fields=["authority_ct", "authority_index"])
 
 
-def start(client: Account, slot_id: UUID) -> tuple[Checkout, str]:
+def start(
+    client: Account, slot_id: UUID, expected_amount: int | None = None
+) -> tuple[Checkout, str]:
     require_role(client, Role.CLIENT)
-    if not zarinpal.enabled():
+    mode = zarinpal.appointment_mode()
+    if mode is None:
         raise WrongStateError
-    pending, new = _reserve(client, slot_id)
+    pending, new = _reserve(client, slot_id, mode, expected_amount)
     if not new:
         assert pending.authority_ct is not None
         return pending, _read_gateway_value(pending, "authority", bytes(pending.authority_ct))
-    callback = f"{settings.ZARINPAL_RETURN_URL}?{urlencode({'checkout': pending.pk})}"
+    return_url = (
+        settings.ZARINPAL_LIVE_RETURN_URL
+        if mode == zarinpal.Mode.LIVE
+        else settings.ZARINPAL_RETURN_URL
+    )
+    callback = f"{return_url}?{urlencode({'checkout': pending.pk})}"
     try:
-        authority = zarinpal.request_payment(pending.amount, callback)
+        authority = zarinpal.request_payment(pending.amount, callback, mode=mode)
     except PaymentUnavailableError:
         Checkout.objects.filter(pk=pending.pk).update(status=CheckoutStatus.FAILED)
         raise
@@ -113,7 +151,7 @@ def _finalize(pending: Checkout, reference: str) -> Checkout:
     current.reference_ct = seal(
         owner, aad("core_checkout", "reference", current.pk), reference.encode()
     )
-    current.reference_index = blind_index(f"zarinpal-sandbox:reference:{reference}")
+    current.reference_index = blind_index(f"zarinpal-{current.gateway_mode}:reference:{reference}")
     current.verified_at = now
     current.status = CheckoutStatus.REVIEW
     if available:
@@ -127,7 +165,7 @@ def _finalize(pending: Checkout, reference: str) -> Checkout:
 
 def verify(client: Account, checkout_id: UUID) -> tuple[Checkout, str | None]:
     require_role(client, Role.CLIENT)
-    if not zarinpal.enabled():
+    if not (zarinpal.enabled() or zarinpal.live_enabled()):
         raise WrongStateError
     pending = (
         Checkout.objects.select_related("client")
@@ -137,8 +175,16 @@ def verify(client: Account, checkout_id: UUID) -> tuple[Checkout, str | None]:
     if pending is None:
         raise NotFoundError
     if pending.status == CheckoutStatus.PENDING and pending.authority_ct is not None:
+        mode = zarinpal.Mode(pending.gateway_mode)
+        if mode == zarinpal.Mode.LIVE:
+            if not zarinpal.live_enabled() or pending.gateway_account_index != _gateway_account(
+                mode
+            ):
+                raise PaymentUnavailableError
+        elif not zarinpal.enabled():
+            raise PaymentUnavailableError
         authority = _read_gateway_value(pending, "authority", bytes(pending.authority_ct))
-        reference = zarinpal.verify_payment(pending.amount, authority)
+        reference = zarinpal.verify_payment(pending.amount, authority, mode=mode)
         if reference is not None:
             pending = _finalize(pending, reference)
     if pending.reference_ct is None:
@@ -155,7 +201,7 @@ def pending_checkouts(client: Account) -> QuerySet[Checkout]:
             status=CheckoutStatus.PENDING,
             authority_ct__isnull=False,
         )
-        .only("id", "amount", "created_at", "expires_at")
+        .only("id", "amount", "created_at", "expires_at", "gateway_mode")
         .order_by("-created_at", "-id")
     )
 
@@ -205,7 +251,7 @@ def review_queue(admin: Account) -> QuerySet[Checkout]:
     return (
         _unmatched()
         .filter(reviewed_at=None)
-        .only("id", "amount", "verified_at")
+        .only("id", "amount", "verified_at", "gateway_mode")
         .order_by("verified_at", "id")
     )
 

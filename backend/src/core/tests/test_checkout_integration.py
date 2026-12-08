@@ -5,6 +5,7 @@ import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
 
+from core import zarinpal
 from core.crypto import blind_index
 from core.models import Account, Booking, Checkout, CheckoutStatus, Review, TherapistProfile
 from core.tests.conftest import bearer, make_phone
@@ -35,7 +36,8 @@ def accounts(sign_in: Callable[..., str]) -> tuple[str, str, str, str, str]:
 def sandbox(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, str]]:
     requests: list[tuple[int, str]] = []
 
-    def start(amount: int, callback: str) -> str:
+    def start(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         requests.append((amount, callback))
         return AUTHORITY
 
@@ -83,7 +85,7 @@ def test_checkout_verifies_owner_and_replays_same_booking(
     path = f"/api/bookings/checkouts/{checkout}/verify"
     calls: list[tuple[int, str]] = []
 
-    def verify(amount: int, authority: str) -> str | None:
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str | None:
         calls.append((amount, authority))
         return "12345" if len(calls) > 1 else None
 
@@ -125,7 +127,7 @@ def test_checkout_recovery_lists_only_the_owners_unverified_attempts(
         )
     verification: list[tuple[int, str]] = []
 
-    def verify(amount: int, authority: str) -> str:
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str:
         verification.append((amount, authority))
         return "12345"
 
@@ -158,7 +160,7 @@ def test_checkout_keeps_late_reference_without_booking(
     Checkout.objects.filter(pk=checkout).update(expires_at=timezone.now() - timedelta(minutes=1))
     with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
         assert post("/api/bookings", other, {"slot_id": slot}).status_code == 201
-    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: "67890")
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority, *, mode: "67890")
     late = post(f"/api/bookings/checkouts/{checkout}/verify", client).json()
     assert (late["status"], late["reference"], late["booking_id"]) == ("review", "67890", None)
     assert Booking.objects.count() == 1
@@ -193,7 +195,7 @@ def test_receipts_remain_available_to_owner_without_the_gateway(
     detail = f"{path}/{intent}"
     assert get(path, client).json()["items"] == []
     assert get(detail, client).status_code == 404
-    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: "76543")
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority, *, mode: "76543")
     assert post(f"/api/bookings/checkouts/{intent}/verify", client).status_code == 200
     with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
         assert get("/api/me", client).json()["has_sandbox_receipts"] is True
@@ -227,7 +229,8 @@ def test_verified_sandbox_receipt_follows_current_booking(
     verify = f"/api/bookings/checkouts/{checkout}/verify"
     calls: list[tuple[int, str]] = []
 
-    def confirm(amount: int, authority: str) -> str:
+    def confirm(amount: int, authority: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         calls.append((amount, authority))
         return "67890"
 
@@ -267,7 +270,7 @@ def test_only_an_admin_acknowledges_verified_unmatched_payments(
     Account.objects.filter(pk=account.pk).update(role="admin")
     checkout_id = post("/api/bookings/checkouts", client, {"slot_id": slot}).json()["id"]
     Checkout.objects.filter(pk=checkout_id).update(expires_at=timezone.now() - timedelta(minutes=1))
-    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: "98765")
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority, *, mode: "98765")
     assert (
         post(f"/api/bookings/checkouts/{checkout_id}/verify", client).json()["status"] == "review"
     )
@@ -289,3 +292,67 @@ def test_only_an_admin_acknowledges_verified_unmatched_payments(
     stored = Checkout.objects.get(pk=checkout_id)
     assert stored.status == "review" and stored.reviewed_by_id == account.pk
     assert not Booking.objects.exists()
+
+
+@override_settings(
+    PRELAUNCH=False,
+    ZARINPAL_LIVE_MERCHANT_ID="test-live-merchant",
+    ZARINPAL_LIVE_RETURN_URL="https://ravanyar.example/api/payments/zarinpal/return",
+    ZARINPAL_LIVE_BOOKING_CHECKOUT=True,
+)
+def test_live_checkout_uses_confirmed_price_and_saved_provider(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, other, earlier, slot = accounts(sign_in)
+    path = "/api/bookings/checkouts"
+    authority = "A" + "x" * 35
+    issued: list[tuple[int, str, zarinpal.Mode]] = []
+    verified: list[tuple[int, str, zarinpal.Mode]] = []
+
+    def start(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        issued.append((amount, callback, mode))
+        return authority
+
+    def verify(amount: int, stored: str, *, mode: zarinpal.Mode) -> str:
+        verified.append((amount, stored, mode))
+        return "91234"
+
+    monkeypatch.setattr(zarinpal, "request_payment", start)
+    monkeypatch.setattr(zarinpal, "verify_payment", verify)
+    assert post("/api/bookings", client, {"slot_id": slot}).status_code == 402
+    assert post(path, client, {"slot_id": slot}).json()["detail"] == "payment_amount_changed"
+    amount_changed = post(path, client, {"slot_id": slot, "expected_amount": PRICE - 1})
+    assert amount_changed.status_code == 409 and not Checkout.objects.exists() and not issued
+    requested = {"slot_id": slot, "expected_amount": PRICE}
+    intent = post(path, client, requested).json()
+    identity = intent["id"]
+    assert issued == [
+        (
+            PRICE,
+            f"https://ravanyar.example/api/payments/zarinpal/return?checkout={identity}",
+            zarinpal.Mode.LIVE,
+        )
+    ]
+    assert intent["payment_url"] == f"https://payment.zarinpal.com/pg/StartPay/{authority}"
+    assert post(path, client, requested).json() == intent
+    assert post(path, client, requested | {"expected_amount": PRICE + 1}).status_code == 409
+    record = Checkout.objects.get(pk=identity)
+    assert record.gateway_mode == zarinpal.Mode.LIVE
+    assert record.gateway_account_index == blind_index("zarinpal-live:merchant:test-live-merchant")
+    assert record.authority_index == blind_index(f"zarinpal-live:authority:{authority}")
+    verify_url = f"{path}/{identity}/verify"
+    assert post(verify_url, other).status_code == 404
+    with override_settings(ZARINPAL_LIVE_MERCHANT_ID="other-merchant"):
+        assert post(verify_url, client).status_code == 503
+    with override_settings(PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT):
+        assert post(verify_url, client).status_code == 503
+    assert not verified and not Booking.objects.exists()
+    with override_settings(ZARINPAL_LIVE_BOOKING_CHECKOUT=False):
+        assert post(path, client, {"slot_id": earlier, "expected_amount": PRICE}).status_code == 409
+        assert post("/api/bookings", client, {"slot_id": earlier}).status_code == 402
+        result = post(verify_url, client).json()
+    assert result["status"] == "booked" and result["gateway_mode"] == "live"
+    assert post(verify_url, client).json() == result
+    assert verified == [(PRICE, authority, zarinpal.Mode.LIVE)]
+    record.refresh_from_db()
+    assert record.reference_index == blind_index("zarinpal-live:reference:91234")
