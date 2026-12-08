@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import F, Q
 
@@ -18,6 +19,7 @@ class Workshop(models.Model):
     organizer = models.ForeignKey(Account, on_delete=models.PROTECT)
     title = models.CharField(max_length=120)
     description = models.TextField(max_length=2000)
+    objectives = ArrayField(models.CharField(max_length=180), default=list, size=6)
     delivery = models.CharField(max_length=12, choices=Delivery.choices)
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
@@ -45,6 +47,9 @@ class Workshop(models.Model):
                     Q(price_rial__isnull=True) | Q(price_rial__gte=1000, price_rial__lte=10**12)
                 ),
                 name="workshop_valid_price",
+            ),
+            models.CheckConstraint(
+                condition=Q(objectives__len__lte=6), name="workshop_objectives_limit"
             ),
         )
 

@@ -140,3 +140,40 @@ def test_price_terms_are_public_only_after_publish_and_block_free_reservation(
     assert post(f"{path}/publish", organizer).status_code == 204
     assert get(BROWSE, client).json()["items"][0]["price_rial"] is None
     assert post(seat, client, ACKNOWLEDGEMENT).status_code == 204
+
+
+def test_workshop_objectives_follow_draft_and_publication_rules(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer = therapist(sign_in, 918)
+    other = therapist(sign_in, 919)
+    client = sign_in(make_phone(920))
+    start = timezone.now() + timedelta(days=2)
+    fields = {
+        "title": "کارگاه ساختگی",
+        "description": "معرفی نمونه",
+        "delivery": "online",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+        "capacity": 3,
+    }
+    goal = "مرور یک موقعیت آموزشی"
+    goals = [goal, "گفت‌وگو دربارهٔ تمرین"]
+    for invalid in ([" "], [goal] * 7, ["آ" * 181]):
+        assert post(MINE, organizer, fields | {"objectives": invalid}).status_code == 422
+    draft = post(MINE, organizer, fields | {"objectives": [" " + goal, goals[1]]})
+    assert draft.status_code == 201
+    identity = draft.json()["id"]
+    path = f"{MINE}/{identity}"
+    app = Client()
+    assert get(BROWSE, client).json()["items"] == []
+    assert get(MINE, other).json()["items"] == []
+    assert app.put(path, fields, JSON, **bearer(organizer)).status_code == 204
+    assert get(MINE, organizer).json()["items"][0]["objectives"] == goals
+    assert post(f"{path}/publish", organizer).status_code == 204
+    assert get(BROWSE, client).json()["items"][0]["objectives"] == goals
+    empty = fields | {"objectives": []}
+    assert app.put(path, empty, JSON, **bearer(organizer)).status_code == 409
+    assert app.delete(f"{path}/publish", **bearer(organizer)).status_code == 204
+    assert app.put(path, empty, JSON, **bearer(organizer)).status_code == 204
+    assert get(MINE, organizer).json()["items"][0]["objectives"] == []
