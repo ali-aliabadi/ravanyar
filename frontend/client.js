@@ -151,7 +151,10 @@ async function renderBookings(view, ctx) {
       h("ul", { class: "docs" }, rest.map((b) => item(b,
         b.summary ? summaryButton(b)
           : chip(`${STATUS[b.status][0]} ${b.status === "cancelled" ? BY[b.cancelled_by] || "" : ""}`.trim(),
-            STATUS[b.status][1])))))] : []),
+            STATUS[b.status][1]),
+        b.status === "booked" && b.therapist_name && h("a", {
+          class: "btn ghost small", href: `#find/${encodeURIComponent(b.therapist_id)}`,
+        }, "رزرو دوباره")))))] : []),
     nameCard(me),
   );
   if (flash) { toast(flash, true); flash = ""; }
