@@ -13,6 +13,7 @@ from core.api_journal import router as journal_router
 from core.api_learning_pack_checkout import router as learning_pack_checkout_router
 from core.api_learning_packs import router as learning_packs_router
 from core.api_marketplace import router as marketplace_router
+from core.api_marketplace_orders import router as marketplace_orders_router
 from core.api_mentoring import router as mentoring_router
 from core.api_planner import router as planner_router
 from core.api_record import router as record_router
@@ -46,6 +47,7 @@ api.add_router("", workshop_router)
 api.add_router("", workshop_breakouts_router)
 api.add_router("", workshop_checkout_router)
 api.add_router("", marketplace_router)
+api.add_router("", marketplace_orders_router)
 api.add_router("", learning_packs_router)
 api.add_router("", learning_pack_checkout_router)
 api.add_router("", mentoring_router)

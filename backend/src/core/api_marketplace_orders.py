@@ -1,0 +1,61 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from django.db.models import QuerySet
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
+from pydantic import StringConstraints
+
+from core import marketplace_orders
+from core.api_marketplace import CartQuoteLine
+from core.auth import current
+from core.models import CatalogOrderDraft
+
+router = Router()
+
+
+class DraftIn(Schema):
+    revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class DraftId(Schema):
+    id: UUID
+
+
+class DraftDate(DraftId):
+    created_at: datetime
+
+
+class DraftOut(DraftDate):
+    items: list[CartQuoteLine]
+    subtotal_rial: int
+
+
+@router.get("/me/marketplace-orders", response=list[DraftDate])
+@paginate(PageNumberPagination, page_size=20)
+def list_dates(request: HttpRequest, response: HttpResponse) -> QuerySet[CatalogOrderDraft]:
+    response["Cache-Control"] = "no-store"
+    return marketplace_orders.list_dates(current(request).account)
+
+
+@router.post("/me/marketplace-orders", response={201: DraftId})
+def create(request: HttpRequest, response: HttpResponse, payload: DraftIn) -> Status[DraftId]:
+    response["Cache-Control"] = "no-store"
+    identity = marketplace_orders.create(current(request).account, payload.revision)
+    return Status(201, DraftId(id=identity))
+
+
+@router.get("/me/marketplace-orders/{identity}", response=DraftOut)
+def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> DraftOut:
+    response["Cache-Control"] = "no-store"
+    snapshot = marketplace_orders.open_draft(current(request).account, identity)
+    return DraftOut.model_validate(snapshot)
+
+
+@router.delete("/me/marketplace-orders/{identity}", response={204: None})
+def remove(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_orders.remove(current(request).account, identity)
+    return Status(204, None)
