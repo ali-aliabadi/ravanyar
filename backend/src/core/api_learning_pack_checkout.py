@@ -15,12 +15,12 @@ from core.models import LearningPackPurchase, PackPurchaseStatus
 router = Router()
 
 
-class StartIn(Schema):
+class LearningPackCheckoutIn(Schema):
     pack_id: UUID
     edition: Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 
 
-class StartOut(Schema):
+class LearningPackCheckoutStarted(Schema):
     id: UUID
     amount: int
     payment_url: str
@@ -33,7 +33,7 @@ class PurchaseSummary(Schema):
     access_until: datetime | None
 
 
-class Receipt(Schema):
+class LearningPackPaymentReceipt(Schema):
     id: UUID
     status: PackPurchaseStatus
     amount: int
@@ -49,19 +49,24 @@ class Lesson(Schema):
     edition: int
 
 
-class PaymentReview(Schema):
+class LearningPackPaymentReview(Schema):
     id: UUID
     verified_at: datetime
 
 
-@router.post("/me/learning-pack-purchases", response={201: StartOut})
-def start(request: HttpRequest, response: HttpResponse, payload: StartIn) -> Status[StartOut]:
+@router.post("/me/learning-pack-purchases", response={201: LearningPackCheckoutStarted})
+def start(
+    request: HttpRequest, response: HttpResponse, payload: LearningPackCheckoutIn
+) -> Status[LearningPackCheckoutStarted]:
     response["Cache-Control"] = "no-store"
     identity, amount, authority = learning_pack_checkout.start(
         current(request).account, payload.pack_id, payload.edition
     )
     return Status(
-        201, StartOut(id=identity, amount=amount, payment_url=zarinpal.payment_url(authority))
+        201,
+        LearningPackCheckoutStarted(
+            id=identity, amount=amount, payment_url=zarinpal.payment_url(authority)
+        ),
     )
 
 
@@ -74,7 +79,7 @@ def history(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPa
     )
 
 
-@router.get("/me/learning-pack-purchases/{identity}", response=Receipt)
+@router.get("/me/learning-pack-purchases/{identity}", response=LearningPackPaymentReceipt)
 def receipt(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> learning_pack_checkout.Receipt:
@@ -82,7 +87,7 @@ def receipt(
     return learning_pack_checkout.receipt(current(request).account, identity)
 
 
-@router.post("/me/learning-pack-purchases/{identity}/verify", response=Receipt)
+@router.post("/me/learning-pack-purchases/{identity}/verify", response=LearningPackPaymentReceipt)
 def verify(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> learning_pack_checkout.Receipt:
@@ -98,7 +103,7 @@ def lesson(
     return learning_pack_checkout.lesson(current(request).account, identity)
 
 
-@router.get("/admin/learning-pack-payment-reviews", response=list[PaymentReview])
+@router.get("/admin/learning-pack-payment-reviews", response=list[LearningPackPaymentReview])
 @paginate(PageNumberPagination, page_size=20)
 def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
     response["Cache-Control"] = "no-store"
