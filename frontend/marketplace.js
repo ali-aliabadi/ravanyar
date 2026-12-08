@@ -4,7 +4,7 @@ import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
 import { listingPanel } from "./catalog-listing.js";
 import { renderCatalogSellers, sellerAssignment } from "./catalog-sellers.js";
 import { KINDS, SERVICE_KINDS, product } from "./catalog-product.js";
-import { renderOrderDrafts } from "./marketplace-orders.js";
+import { renderOrderDrafts, renderOrderReceipt } from "./marketplace-orders.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
@@ -196,10 +196,13 @@ async function renderAdministration(view) {
 export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me, paymentSandbox }) {
   const admin = me.role === "admin";
   const client = me.role === "client";
-  const [, page, identity] = location.hash.split("/");
+  const [, page, identity, payment, source] = location.hash.split("/");
   if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
   if (client && page === "cart") return renderMarketplaceCart(view);
-  if (client && page === "orders") return renderOrderDrafts(view, identity);
+  if (client && page === "orders") {
+    if (identity === "payment" && payment) return renderOrderReceipt(view, payment, paymentSandbox, source === "return");
+    return renderOrderDrafts(view, identity, paymentSandbox);
+  }
   if (page === "sellers") return renderCatalogSellers(view, { admin, client, identity });
   return admin ? renderAdministration(view) : renderCatalog(view, client);
 } };
