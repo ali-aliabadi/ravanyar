@@ -1,4 +1,6 @@
-import { h } from "./lib.js";
+import { api, busy, confirmAction, fa, faDateTime, field, h } from "./lib.js";
+
+const PROGRESS = "/me/child-centre-training";
 
 const ACTIVITIES = [
   {
@@ -31,6 +33,39 @@ const ACTIVITIES = [
   },
 ];
 
+const CHECKS = [
+  {
+    module: "communication", edition: "communication-1", title: "سنجش گوش دادن و گفت‌وگو",
+    questions: [
+      ["کودک می‌گوید شروع بازی را نمی‌فهمد. کدام پاسخ حرف او را بازگو می‌کند؟", [
+        "می‌گویی شروع بازی روشن نیست. دوست داری مرحلهٔ اول را با هم مرور کنیم؟",
+        "بقیهٔ بچه‌ها بازی را فهمیده‌اند، تو هم زود یاد می‌گیری.",
+        "اول وارد بازی شو. بعداً دربارهٔ روش بازی حرف می‌زنیم.",
+      ]],
+      ["اگر کودک هنوز آمادهٔ پیوستن نیست، کدام پاسخ به او فرصت انتخاب می‌دهد؟", [
+        "زمانی برای تماشا نیست و همه باید هم‌زمان شروع کنند.",
+        "دوست داری اول تماشا کنی یا با کمک من بازی را شروع کنی؟",
+        "از بقیه می‌پرسم آیا باید همین حالا همراهشان شوی.",
+      ]],
+    ],
+  },
+  {
+    module: "privacy", edition: "privacy-1", title: "سنجش حریم خصوصی در انتشار",
+    questions: [
+      ["تصویری برای آلبوم داخلی مرکز گرفته شده است. پیش از انتشار عمومی چه چیزی باید بررسی شود؟", [
+        "فقط اندازهٔ تصویر را برای صفحهٔ عمومی تنظیم کنم.",
+        "مجوز همین انتشار و اینکه چه کسانی تصویر را خواهند دید.",
+        "چون مرکز عکس را گرفته، همان اجازه برای انتشار عمومی کافی است.",
+      ]],
+      ["برای معرفی وسایل کارگاه، کدام تصویر اطلاعات شناسایی کودکان را کمتر در معرض انتشار قرار می‌دهد؟", [
+        "عکسی از وسایل روی میز، بدون کودک، برچسب نام یا اطلاعات قابل‌شناسایی.",
+        "عکس گروهی شرکت‌کنندگان با نام زیر هر چهره.",
+        "تصویری از دفتر حضور و غیاب در کنار وسایل کارگاه.",
+      ]],
+    ],
+  },
+];
+
 function activity(item) {
   const feedback = h("p", { class: "learning-text", role: "status" });
   const choices = item.choices.map(([label, explanation]) => h("button", {
@@ -44,9 +79,57 @@ function activity(item) {
   return card;
 }
 
-export function renderChildCentreTraining(view) {
+function learningCheck(item, initial) {
+  const path = `${PROGRESS}/${item.module}`;
+  const status = h("p", { role: "status" });
+  const score = h("p", { role: "status" });
+  const fields = item.questions.map(([question, answers]) => {
+    const select = h("select", { required: true }, h("option", { value: "" }, "انتخاب پاسخ"),
+      answers.map((answer, index) => h("option", { value: ["a", "b", "c"][index] }, answer)));
+    return { select, node: field(question, select) };
+  });
+  const submit = h("button", { class: "btn primary small", type: "submit" }, "بررسی پاسخ‌ها");
+  const clear = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+    if (!await confirmAction("حذف تکمیل", "تاریخ تکمیل این بخش از حساب شما حذف می‌شود.", "حذف تکمیل")
+        || !clear.isConnected) return;
+    await busy(clear, async () => {
+      await api("DELETE", path);
+      if (clear.isConnected) {
+        update(null);
+        score.replaceChildren();
+      }
+    });
+  } }, "حذف تکمیل");
+
+  function update(completedAt) {
+    status.replaceChildren(completedAt ? "تکمیل شد در " : "در انتظار تکمیل",
+      ...(completedAt ? [h("time", { datetime: completedAt }, faDateTime(completedAt))] : []));
+    clear.hidden = !completedAt;
+  }
+  update(initial?.completed_at);
+  const form = h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    busy(submit, async () => {
+      const result = await api("POST", path, {
+        edition: item.edition, answers: fields.map(({ select }) => select.value),
+      });
+      if (!form.isConnected) return;
+      score.textContent = `${fa(result.score)} پاسخ درست از ${fa(result.total)} پرسش`;
+      update(result.completed_at);
+    });
+  } }, fields.map(({ node }) => node),
+  h("p", { class: "muted" }, "هنگام پاسخ درست به همهٔ پرسش‌ها، تاریخ تکمیل خصوصی در حساب شما ذخیره می‌شود."),
+  h("div", { class: "row" }, submit, clear), score);
+  return h("details", { class: "card" }, h("summary", {}, item.title), status, form);
+}
+
+export async function renderChildCentreTraining(view) {
+  const checks = h("section", { class: "stack", "aria-label": "سنجش یادگیری" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین کارکنان مراکز کودک"),
     h("p", {}, "موقعیت‌های ساختگی برای تمرین گفت‌وگو و حفاظت از حریم خصوصی کودکان."),
     h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")),
-  h("section", { class: "stack", "aria-label": "تمرین‌های کارکنان" }, ACTIVITIES.map(activity)));
+  h("section", { class: "stack", "aria-label": "تمرین‌های کارکنان" }, ACTIVITIES.map(activity)), checks);
+  const progress = await api("GET", PROGRESS);
+  if (checks.isConnected) checks.replaceChildren(...CHECKS.map((item) =>
+    learningCheck(item, progress.find((row) => row.module === item.module))));
 }

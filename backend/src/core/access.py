@@ -221,6 +221,8 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
         Purpose.WORKSHOP_DISCUSSION,
     ):
         return actor.pk == subject.pk and actor.role == Role.CLIENT
+    if purpose == Purpose.CENTRE_TRAINING:
+        return actor.pk == subject.pk and actor.role in (Role.CLIENT, Role.THERAPIST)
     if actor.pk == subject.pk:
         return True
     if purpose == Purpose.MENTOR_FEEDBACK:
