@@ -3,6 +3,11 @@ import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
+const STUDY_TEMPLATES = {
+  read: { title: "خواندن یک بخش از منبع آموزشی", cadence: "daily", count: 3 },
+  questions: { title: "آماده‌کردن پرسش‌ها برای جلسهٔ آموزشی", cadence: "once", count: "" },
+  review: { title: "مرور یادداشت‌های مطالعه", cadence: "weekly", count: 4 },
+};
 
 function calendarReminder(path) {
   const at = h("input", { type: "time", required: true });
@@ -67,9 +72,13 @@ async function renderPlanner(view) {
   const repetition = h("div", { class: "stack" }, field("تکرار", repeat), countField);
   const save = h("button", { class: "btn primary small", type: "submit" }, "ذخیرهٔ کار");
   const cancel = h("button", { class: "btn ghost small", type: "button" }, "انصراف");
+  const template = h("select", { name: "template" }, h("option", { value: "" }, "انتخاب قالب"),
+    Object.entries(STUDY_TEMPLATES).map(([id, item]) => h("option", { value: id }, item.title)));
+  const apply = h("button", { class: "btn ghost small", type: "button", disabled: true }, "پرکردن فرم با قالب");
+  const templates = h("div", { class: "row" }, field("قالب آموزشی", template), apply);
   const summary = h("summary", {}, "افزودن کار شخصی");
   const form = h("form", { class: "stack planner-form" },
-    field("عنوان کار", title), field("روز پایان مهلت (تهران)", due), repetition,
+    templates, field("عنوان کار", title), field("روز پایان مهلت (تهران)", due), repetition,
     h("div", { class: "checks" }, h("label", {}, high, "اولویت بالا")),
     h("div", { class: "row" }, save, cancel));
   const editor = h("details", { class: "card" }, summary, form);
@@ -100,12 +109,25 @@ async function renderPlanner(view) {
     repeat.value = "once";
     count.value = "";
     repetition.hidden = Boolean(item);
+    templates.hidden = Boolean(item);
+    template.value = "";
+    apply.disabled = true;
     updateDates(item?.due_on ?? "");
     summary.textContent = item ? "ویرایش کار شخصی" : "افزودن کار شخصی";
     editor.open = Boolean(item);
     if (item) title.focus();
   }
   setEditor(null);
+  template.addEventListener("change", () => { apply.disabled = !template.value; });
+  apply.addEventListener("click", () => {
+    const preset = STUDY_TEMPLATES[template.value];
+    if (editing || !preset) return;
+    title.value = preset.title;
+    repeat.value = preset.cadence;
+    count.value = preset.count;
+    updateDates(due.value);
+    title.focus();
+  });
   repeat.addEventListener("change", () => {
     count.value = repeat.value === "daily" ? "7" : "2";
     updateDates(due.value);
