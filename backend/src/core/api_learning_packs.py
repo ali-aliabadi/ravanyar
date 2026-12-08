@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StringConstraints
+from pydantic import StrictBool, StringConstraints
 
 from core import learning_packs
 from core.auth import current
@@ -24,6 +24,7 @@ class PackOverview(Schema):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
     ]
     outline: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    free_access: StrictBool = False
 
 
 class DraftIn(PackOverview):
@@ -40,10 +41,33 @@ class PackSummary(PackOverview, PackId):
     published_at: datetime | None
 
 
+class LessonOut(Schema):
+    title: str
+    lesson_text: str | None
+
+
 @router.get("/learning-packs", response=list[PackSummary])
 @paginate(PageNumberPagination, page_size=20)
 def browse(request: HttpRequest) -> QuerySet[LearningPack]:
     return learning_packs.catalog()
+
+
+@router.get("/learning-packs/{identity}/access", response=LessonOut)
+def lesson(request: HttpRequest, identity: UUID, response: HttpResponse) -> learning_packs.Lesson:
+    response["Cache-Control"] = "no-store"
+    return learning_packs.read_lesson(current(request).account, identity)
+
+
+@router.post("/learning-packs/{identity}/access", response={204: None})
+def claim(request: HttpRequest, identity: UUID) -> Status[None]:
+    learning_packs.claim(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.delete("/learning-packs/{identity}/access", response={204: None})
+def release(request: HttpRequest, identity: UUID) -> Status[None]:
+    learning_packs.release(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.get("/admin/learning-packs", response=list[PackSummary])
