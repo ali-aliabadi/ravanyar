@@ -4,6 +4,7 @@ import { workshopBreakoutExercise, workshopHandout, workshopInstructions } from 
 import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 import { workshopCertificate } from "./workshop-certificate.js";
 import { privateRating } from "./private-rating.js";
+import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -14,7 +15,8 @@ const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
 
 async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
-  const [, sub, identity] = location.hash.split("/");
+  const [, sub, identity, source] = location.hash.split("/");
+  if (!own && sub === "payments") return renderWorkshopCheckouts(view, ctx.paymentSandbox, identity, source === "return");
   if (!own && sub === "certificate" && identity) return workshopCertificate(view, identity);
   if (!own && sub === "feedback" && identity) return privateRating(view, {
     path: `${PUBLIC}/${encodeURIComponent(identity)}/feedback`,
@@ -112,7 +114,7 @@ async function renderWorkshops(view, ctx) {
         chip(item.price_rial ? `${item.price_rial.toLocaleString("fa-IR")} ریال` : "رایگان"),
         item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
-      own ? controls(item, page) : registrationControls(item, () => load(page)),
+      own ? controls(item, page) : registrationControls(item, () => load(page), ctx.paymentSandbox),
       own && approved && Date.parse(item.end_at) > Date.now()
         && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, {
           edit: true, hybrid: item.delivery === "hybrid",

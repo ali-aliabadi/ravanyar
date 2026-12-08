@@ -5,13 +5,24 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
+from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core.access import active_workshop_seats, authorize, handout_workshop_seats, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
-from core.models import Account, Delivery, Purpose, Review, Role, Workshop, WorkshopRegistration
+from core.models import (
+    Account,
+    CheckoutStatus,
+    Delivery,
+    Purpose,
+    Review,
+    Role,
+    Workshop,
+    WorkshopCheckout,
+    WorkshopRegistration,
+)
 from core.verification import require_role
 
 
@@ -46,17 +57,27 @@ def available() -> QuerySet[Workshop]:
     return published().filter(start_at__gt=timezone.now())
 
 
+def checkout_holds(now: datetime) -> QuerySet[WorkshopCheckout]:
+    return WorkshopCheckout.objects.filter(
+        status=CheckoutStatus.PENDING, expires_at__gt=now, publication=F("workshop__published_at")
+    )
+
+
 def public_rows(client: Account) -> QuerySet[Workshop]:
     require_role(client, Role.CLIENT)
     current = WorkshopRegistration.objects.filter(
         workshop_id=OuterRef("pk"), client=client, cancelled_at=None
     )
+    holds = checkout_holds(timezone.now()).filter(workshop_id=OuterRef("pk"))
+    held_count = holds.values("workshop_id").annotate(total=Count("pk")).values("total")
     return (
         available()
         .annotate(
             registered=Exists(current),
+            checkout_on_hold=Exists(holds.filter(client=client)),
             seats_remaining=F("capacity")
-            - Count("registrations", filter=Q(registrations__cancelled_at=None)),
+            - Count("registrations", filter=Q(registrations__cancelled_at=None))
+            - Coalesce(Subquery(held_count), 0),
         )
         .select_related("organizer__therapist_profile")
         .defer("instructions_ct", "handout_ct", "breakout_ct")
@@ -271,6 +292,7 @@ def write_handout(owner: Account, identity: UUID, text: str) -> None:
 
 
 def forget(owner: Account) -> None:
+    WorkshopCheckout.objects.filter(client=owner).delete()
     seats = WorkshopRegistration.objects.filter(client=owner)
     prior = list(seats.values_list("workshop_id", flat=True))
     seats.delete()

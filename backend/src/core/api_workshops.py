@@ -42,6 +42,14 @@ class WorkshopOut(WorkshopIn, WorkshopId):
     organizer_name: str
     registered: bool
     seats_remaining: int
+    published_at: str
+    checkout_on_hold: bool
+
+    @staticmethod
+    def resolve_published_at(row: Workshop) -> str:
+        # The checkout binds to the exact publication, including microseconds.
+        assert row.published_at is not None
+        return row.published_at.isoformat()
 
     @staticmethod
     def resolve_organizer_name(row: Workshop) -> str:
@@ -63,6 +71,11 @@ class RegistrationOut(Schema):
     participation_version: str
     participation_at: datetime | None
     group_number: int | None
+    price_rial: int | None
+
+    @staticmethod
+    def resolve_price_rial(row: WorkshopRegistration) -> int | None:
+        return row.workshop.price_rial
 
     @staticmethod
     def resolve_title(row: WorkshopRegistration) -> str:

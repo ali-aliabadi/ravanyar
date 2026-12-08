@@ -103,6 +103,7 @@ class Purpose(models.TextChoices):
     WORKSHOP_BREAKOUT = "workshop_breakout"
     WORKSHOP_ATTENDANCE = "workshop_attendance"
     WORKSHOP_FEEDBACK = "workshop_feedback"
+    WORKSHOP_CHECKOUT = "workshop_checkout"
     SESSION_FEEDBACK = "session_feedback"
     SHARED_SESSION_FEEDBACK = "shared_session_feedback"
     SESSION_ATTENDANCE = "session_attendance"

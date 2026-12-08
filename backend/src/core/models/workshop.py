@@ -4,6 +4,7 @@ from django.db import models
 from django.db.models import F, Q
 
 from core.models.accounts import Account
+from core.models.checkout import CheckoutStatus
 
 
 class Delivery(models.TextChoices):
@@ -71,6 +72,30 @@ class WorkshopRegistration(models.Model):
                 fields=["workshop", "client"], name="one_workshop_seat_per_client"
             ),
         )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class WorkshopCheckout(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    client = models.ForeignKey(Account, on_delete=models.CASCADE)
+    workshop = models.ForeignKey(Workshop, on_delete=models.SET_NULL, null=True)
+    publication = models.DateTimeField()
+    participation_version = models.CharField(max_length=32)
+    participation_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    status = models.CharField(
+        max_length=12, choices=CheckoutStatus.choices, default=CheckoutStatus.PENDING
+    )
+    amount_ct = models.BinaryField()
+    authority_ct = models.BinaryField(null=True)
+    reference_ct = models.BinaryField(null=True)
+    reference_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
+
+    class Meta:
+        indexes = (models.Index(fields=["workshop", "publication", "status", "expires_at"]),)
 
     def __str__(self) -> str:
         return str(self.pk)

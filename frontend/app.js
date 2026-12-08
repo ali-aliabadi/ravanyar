@@ -312,14 +312,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const tab = location.hash.split("/")[0];
     if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab)
         || location.hash.startsWith("#notes/assessment/") || location.hash === "#guide/trusted-contact"
-        || location.hash.startsWith("#marketplace/learning-packs/purchases"))) route();
+        || location.hash.startsWith("#marketplace/learning-packs/purchases")
+        || location.hash.startsWith("#workshops/payments"))) route();
   });
   const query = new URLSearchParams(location.search);
   const checkout = query.get("checkout");
   const learning = query.get("learning_checkout");
+  const workshop = query.get("workshop_checkout");
   const identity = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   if (identity.test(learning ?? "")) {
     history.replaceState(null, "", `${location.pathname}#marketplace/learning-packs/purchases/${learning}/return`);
+  } else if (identity.test(workshop ?? "")) {
+    history.replaceState(null, "", `${location.pathname}#workshops/payments/${workshop}/return`);
   } else if (identity.test(checkout ?? "")) {
     history.replaceState(null, "", `${location.pathname}#bookings/checkout/${checkout}`);
   }

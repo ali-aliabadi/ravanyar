@@ -1,6 +1,7 @@
 import { api, busy, chip, confirmAction, download, fa, faDateTime, faDay, faTime, h } from "./lib.js";
 import { workshopBreakoutExercise, workshopFollowUp, workshopHandout, workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
+import { WORKSHOP_CHECKOUTS, workshopCheckoutButton } from "./workshop-checkout.js";
 
 const PAGE_SIZE = 20;
 export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
@@ -8,14 +9,16 @@ const STATUS = {
   reserved: ["صندلی رزرو شد", "ok"], cancelled: ["رزرو را لغو کردید", "off"], withdrawn: ["کارگاه لغو شد", "off"],
 };
 
-export function registrationControls(item, refresh) {
+export function registrationControls(item, refresh, sandbox = false) {
   const id = item.workshop_id ?? item.id;
   const registered = item.status === "reserved" || item.registered;
   const path = `/workshops/${encodeURIComponent(id)}/registration`;
   const action = h("button", { type: "button", class: "btn ghost small" }, registered ? "لغو رزرو" : "رزرو رایگان");
   action.addEventListener("click", () => busy(action, async () => {
     if (registered) {
-      if (!await confirmAction("لغو رزرو کارگاه", "با لغو رزرو، صندلی شما آزاد می‌شود.", "لغو رزرو") || !action.isConnected) return;
+      const text = item.price_rial ? "با لغو رزرو، صندلی شما آزاد می‌شود. این کار بازپرداخت ثبت نمی‌کند."
+        : "با لغو رزرو، صندلی شما آزاد می‌شود.";
+      if (!await confirmAction("لغو رزرو کارگاه", text, "لغو رزرو") || !action.isConnected) return;
       await api("DELETE", path);
     } else {
       const { version, text } = await api("GET", "/workshops/participation-rules");
@@ -30,15 +33,17 @@ export function registrationControls(item, refresh) {
   const calendar = registered && h("button", { type: "button", class: "btn ghost small",
     onclick: (event) => busy(event.currentTarget, () => download(`/workshops/${encodeURIComponent(id)}/calendar`, "workshop.ics")) }, "افزودن به تقویم");
   return h("div", { class: "row" }, registered && chip("رزرو شده", "ok"),
-    !registered && vacancy === 0 && chip("ظرفیت تکمیل", "off"),
+    !registered && vacancy === 0 && !item.checkout_on_hold && chip("ظرفیت تکمیل", "off"),
     !registered && vacancy > 0 && h("small", {}, `${fa(vacancy)} صندلی آزاد`),
-    !registered && priced && vacancy > 0 && chip("ثبت‌نام پولی فعلاً در دسترس نیست", "off"),
+    !registered && priced && (vacancy > 0 || item.checkout_on_hold) && (sandbox
+      ? workshopCheckoutButton(item) : chip("ثبت‌نام پولی فعلاً در دسترس نیست", "off")),
     (registered || (!priced && vacancy > 0)) && action, calendar);
 }
 
 export async function renderWorkshopRegistrations(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رزروهای کارگاه"),
+    h("a", { class: "btn ghost small", href: WORKSHOP_CHECKOUTS }, "پرداخت‌های آزمایشی"),
     h("a", { class: "btn ghost small", href: "#workshops" }, "دیدن کارگاه‌ها")), panel);
   let latest = 0;
   async function load(page) {
