@@ -197,7 +197,11 @@ def move(client: Account, booking_id: UUID, slot_id: UUID) -> Booking:
             old.cancelled_at = timezone.now()
             old.save(update_fields=["status", "cancelled_by", "cancelled_at"])
             transaction.on_commit(lambda: rooms.end_room(old.pk))
-            return Booking.objects.create(slot=slot, client=client)
+            replacement = Booking.objects.create(slot=slot, client=client)
+            Checkout.objects.filter(
+                client=client, booking=old, status=CheckoutStatus.BOOKED
+            ).update(booking=replacement)
+            return replacement
     except IntegrityError:  # another client took the new slot first
         raise WrongStateError from None
 

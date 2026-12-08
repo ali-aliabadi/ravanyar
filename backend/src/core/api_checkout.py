@@ -8,7 +8,7 @@ from ninja.pagination import PageNumberPagination, paginate
 
 from core import checkout, zarinpal
 from core.auth import current
-from core.models import Checkout, CheckoutStatus
+from core.models import BookingStatus, Checkout, CheckoutStatus
 
 router = Router()
 
@@ -49,6 +49,7 @@ class ReceiptSummary(Schema):
 
 class ReceiptDetail(ReceiptSummary):
     reference: str
+    booking_start_at: datetime | None
 
 
 class PaymentReview(Schema):
@@ -99,7 +100,9 @@ def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> 
     response["Cache-Control"] = "no-store"
     record, reference = checkout.receipt(current(request).account, checkout_id)
     summary = ReceiptSummary.model_validate(record, from_attributes=True)
-    return ReceiptDetail(**summary.model_dump(), reference=reference)
+    booking = record.booking
+    start_at = booking.slot.start_at if booking and booking.status == BookingStatus.BOOKED else None
+    return ReceiptDetail(**summary.model_dump(), reference=reference, booking_start_at=start_at)
 
 
 @router.get("/admin/payment-reviews", response=list[PaymentReview])
