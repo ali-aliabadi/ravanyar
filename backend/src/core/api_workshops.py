@@ -8,9 +8,9 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from core import workshops
+from core import workshop_registration, workshops
 from core.auth import current
-from core.models import Delivery, Workshop
+from core.models import Delivery, Workshop, WorkshopRegistration
 
 router = Router()
 
@@ -32,6 +32,8 @@ class WorkshopId(Schema):
 
 class WorkshopOut(WorkshopIn, WorkshopId):
     organizer_name: str
+    registered: bool
+    seats_remaining: int
 
     @staticmethod
     def resolve_organizer_name(row: Workshop) -> str:
@@ -42,10 +44,51 @@ class OwnWorkshop(WorkshopIn, WorkshopId):
     published_at: datetime | None
 
 
+class RegistrationOut(Schema):
+    workshop_id: UUID
+    title: str
+    start_at: datetime
+    status: workshop_registration.State
+
+    @staticmethod
+    def resolve_title(row: WorkshopRegistration) -> str:
+        return row.workshop.title
+
+    @staticmethod
+    def resolve_start_at(row: WorkshopRegistration) -> datetime:
+        return row.workshop.start_at
+
+    @staticmethod
+    def resolve_status(row: WorkshopRegistration) -> workshop_registration.State:
+        return workshop_registration.state(row)
+
+
 @router.get("/workshops", response=list[WorkshopOut])
 @paginate(PageNumberPagination, page_size=20)
-def browse(request: HttpRequest) -> QuerySet[Workshop]:
+def browse(request: HttpRequest, response: HttpResponse) -> QuerySet[Workshop]:
+    response["Cache-Control"] = "no-store"
     return workshops.public_rows(current(request).account)
+
+
+@router.get("/me/workshop-registrations", response=list[RegistrationOut])
+@paginate(PageNumberPagination, page_size=20)
+def registration_history(
+    request: HttpRequest, response: HttpResponse
+) -> QuerySet[WorkshopRegistration]:
+    response["Cache-Control"] = "no-store"
+    return workshop_registration.history(current(request).account)
+
+
+@router.post("/workshops/{identity}/registration", response={204: None})
+def reserve(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_registration.reserve(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.delete("/workshops/{identity}/registration", response={204: None})
+def cancel(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_registration.cancel(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.get("/therapist/workshops", response=list[OwnWorkshop])

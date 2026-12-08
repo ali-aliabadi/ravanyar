@@ -32,3 +32,20 @@ class Workshop(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class WorkshopRegistration(models.Model):
+    workshop = models.ForeignKey(Workshop, on_delete=models.PROTECT, related_name="registrations")
+    client = models.ForeignKey(Account, on_delete=models.PROTECT)
+    registered_at = models.DateTimeField(auto_now_add=True)
+    cancelled_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=["workshop", "client"], name="one_workshop_seat_per_client"
+            ),
+        )
+
+    def __str__(self) -> str:
+        return str(self.pk)

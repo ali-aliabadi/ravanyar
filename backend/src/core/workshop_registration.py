@@ -1,0 +1,81 @@
+"""Free workshop seat reservations without sharing attendee information."""
+
+from enum import StrEnum
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from core import workshops
+from core.errors import NotFoundError, WorkshopFullError, WrongStateError
+from core.models import Account, Review, Role, Workshop, WorkshopRegistration
+from core.verification import require_role
+
+
+class State(StrEnum):
+    RESERVED = "reserved"
+    CANCELLED = "cancelled"
+    WITHDRAWN = "withdrawn"
+
+
+def state(seat: WorkshopRegistration) -> State:
+    if seat.cancelled_at is not None:
+        return State.CANCELLED
+    organizer = seat.workshop.organizer
+    profile = getattr(organizer, "therapist_profile", None)
+    if (
+        seat.workshop.published_at is None
+        or not organizer.is_active
+        or profile is None
+        or profile.status != Review.APPROVED
+    ):
+        return State.WITHDRAWN
+    return State.RESERVED
+
+
+def history(owner: Account) -> QuerySet[WorkshopRegistration]:
+    require_role(owner, Role.CLIENT)
+    return (
+        WorkshopRegistration.objects.filter(client=owner, client__is_active=True)
+        .select_related("workshop__organizer__therapist_profile")
+        .order_by("-registered_at", "-id")
+    )
+
+
+@transaction.atomic
+def reserve(client: Account, identity: UUID) -> None:
+    require_role(client, Role.CLIENT)
+    if not Account.objects.select_for_update().filter(pk=client.pk, is_active=True).first():
+        raise NotFoundError
+    workshop = workshops.available().select_for_update(of=("self",)).filter(pk=identity).first()
+    if workshop is None or workshop.start_at <= timezone.now():
+        raise NotFoundError
+    seat = workshop.registrations.filter(client=client).first()
+    if seat is not None and seat.cancelled_at is None:
+        return
+    if workshop.registrations.filter(cancelled_at=None).count() >= workshop.capacity:
+        raise WorkshopFullError
+    if seat is None:
+        WorkshopRegistration.objects.create(workshop=workshop, client=client)
+    else:
+        seat.cancelled_at = None
+        seat.registered_at = timezone.now()
+        seat.save(update_fields=["cancelled_at", "registered_at"])
+
+
+@transaction.atomic
+def cancel(client: Account, identity: UUID) -> None:
+    require_role(client, Role.CLIENT)
+    workshop = Workshop.objects.select_for_update().filter(pk=identity).first()
+    if workshop is None:
+        raise NotFoundError
+    seat = workshop.registrations.filter(client=client, client__is_active=True).first()
+    if seat is None:
+        raise NotFoundError
+    if seat.cancelled_at is not None:
+        return
+    now = timezone.now()
+    if workshop.start_at <= now or workshop.published_at is None:
+        raise WrongStateError
+    WorkshopRegistration.objects.filter(pk=seat.pk).update(cancelled_at=now)

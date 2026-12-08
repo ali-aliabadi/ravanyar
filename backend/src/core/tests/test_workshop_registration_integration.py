@@ -1,0 +1,79 @@
+from collections.abc import Callable
+from datetime import timedelta
+
+import pytest
+from django.test import Client
+from django.utils import timezone
+
+from core.models import Workshop, WorkshopRegistration
+from core.tests.conftest import bearer, make_phone
+from core.tests.test_booking_extras_integration import therapist
+from core.tests.test_call_integration import get, post
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+OWN = "/api/therapist/workshops"
+LIST = "/api/workshops"
+MY = "/api/me/workshop-registrations"
+
+
+def published(sign_in: Callable[..., str], number: int) -> tuple[str, str]:
+    organizer = therapist(sign_in, number)
+    start = timezone.now() + timedelta(days=5)
+    created = post(
+        OWN,
+        organizer,
+        {
+            "title": "کارگاه نمونه",
+            "description": "متن عمومی نمونه",
+            "delivery": "online",
+            "start_at": start.isoformat(),
+            "end_at": (start + timedelta(hours=1)).isoformat(),
+            "capacity": 1,
+        },
+    )
+    assert created.status_code == 201
+    identity = created.json()["id"]
+    assert post(f"{OWN}/{identity}/publish", organizer).status_code == 204
+    return organizer, identity
+
+
+def test_workshop_seats_are_scoped_idempotent_and_available_after_cancellation(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer, identity = published(sign_in, 605)
+    first, second = (sign_in(make_phone(number)) for number in (606, 607))
+    path = f"{LIST}/{identity}/registration"
+    assert post(path, organizer).status_code == 403
+    assert post(path, first).status_code == 204
+    assert post(path, first).status_code == 204
+    assert WorkshopRegistration.objects.count() == 1
+    assert post(path, second).json() == {"detail": "workshop_full"}
+    assert get(MY, second).json()["count"] == 0
+    assert get(MY, organizer).status_code == 403
+    assert get(LIST, second).json()["items"][0]["registered"] is False
+    assert get(LIST, first).json()["items"][0]["seats_remaining"] == 0
+    app = Client()
+    assert app.delete(path, **bearer(second)).status_code == 404
+    assert app.delete(path, **bearer(first)).status_code == 204
+    assert post(path, second).status_code == 204
+    assert get(MY, first).json()["items"][0]["status"] == "cancelled"
+    assert get(MY, second).json()["items"][0]["status"] == "reserved"
+
+
+def test_workshop_withdrawal_preserves_client_cancellation_record(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer, identity = published(sign_in, 608)
+    client = sign_in(make_phone(609))
+    path = f"{LIST}/{identity}/registration"
+    assert post(path, client).status_code == 204
+    app = Client()
+    publication = f"{OWN}/{identity}/publish"
+    assert app.delete(publication, **bearer(organizer)).status_code == 204
+    assert get(LIST, client).json()["count"] == 0
+    assert get(MY, client).json()["items"][0]["status"] == "withdrawn"
+    assert post(publication, organizer).status_code == 409
+    assert app.delete("/api/me", **bearer(organizer)).status_code == 204
+    assert get(MY, client).json()["items"][0]["title"] == "کارگاه نمونه"
+    assert app.delete("/api/me", **bearer(client)).status_code == 204
+    assert not Workshop.objects.exists() and not WorkshopRegistration.objects.exists()

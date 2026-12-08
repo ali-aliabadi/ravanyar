@@ -1,4 +1,5 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
+import { registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -10,6 +11,7 @@ const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
 
 async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
+  if (!own && location.hash === "#workshops/registrations") return renderWorkshopRegistrations(view);
   const listing = h("section", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
   const description = h("textarea", { rows: 4, maxlength: 2000, required: true, dir: "auto" });
@@ -25,7 +27,8 @@ async function renderWorkshops(view, ctx) {
     h("div", { class: "row" }, save, newDraft));
   const label = h("summary", {}, "کارگاه تازه");
   const editor = h("details", { class: "card", hidden: true }, label, form);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "کارگاه‌های آموزشی")), own && editor, listing);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "کارگاه‌های آموزشی"),
+    !own && h("a", { class: "btn ghost small", href: "#workshops/registrations" }, "رزروهای کارگاه")), own && editor, listing);
   let editing = "";
   let request = 0;
   let approved = false;
@@ -88,7 +91,8 @@ async function renderWorkshops(view, ctx) {
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
       h("p", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)} تا ${faDay(item.end_at)}، ساعت ${faTime(item.end_at)}`),
       h("div", { class: "row" }, chip(DELIVERY[item.delivery]), h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
-        item.organizer_name && h("small", {}, item.organizer_name)), own && controls(item, page)));
+        item.organizer_name && h("small", {}, item.organizer_name)),
+      own ? controls(item, page) : registrationControls(item, () => load(page))));
     const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, text);
     listing.replaceChildren(cards.length ? h("div", { class: "directory-grid" }, cards)

@@ -5,11 +5,11 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
-from core.models import Account, Delivery, Review, Role, Workshop
+from core.models import Account, Delivery, Review, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
 
 
@@ -23,14 +23,26 @@ class Details:
     capacity: int
 
 
+def available() -> QuerySet[Workshop]:
+    return Workshop.objects.filter(
+        published_at__isnull=False,
+        start_at__gt=timezone.now(),
+        organizer__is_active=True,
+        organizer__therapist_profile__status=Review.APPROVED,
+    )
+
+
 def public_rows(client: Account) -> QuerySet[Workshop]:
     require_role(client, Role.CLIENT)
+    current = WorkshopRegistration.objects.filter(
+        workshop_id=OuterRef("pk"), client=client, cancelled_at=None
+    )
     return (
-        Workshop.objects.filter(
-            published_at__isnull=False,
-            start_at__gt=timezone.now(),
-            organizer__is_active=True,
-            organizer__therapist_profile__status=Review.APPROVED,
+        available()
+        .annotate(
+            registered=Exists(current),
+            seats_remaining=F("capacity")
+            - Count("registrations", filter=Q(registrations__cancelled_at=None)),
         )
         .select_related("organizer__therapist_profile")
         .order_by("start_at", "id")
@@ -76,7 +88,7 @@ def save(owner: Account, details: Details, identity: UUID | None = None) -> UUID
     if identity is None:
         return Workshop.objects.create(organizer=owner, **values).pk
     workshop = _one(owner, identity)
-    if workshop.published_at is not None:
+    if workshop.published_at is not None or workshop.registrations.exists():
         raise WrongStateError
     Workshop.objects.filter(pk=identity).update(**values)
     return identity
@@ -88,6 +100,8 @@ def publish(owner: Account, identity: UUID) -> None:
     workshop = _one(owner, identity)
     _valid_time(workshop.start_at, workshop.end_at)
     if workshop.published_at is None:
+        if workshop.registrations.exists():
+            raise WrongStateError
         workshop.published_at = timezone.now()
         workshop.save(update_fields=["published_at"])
 
@@ -101,4 +115,10 @@ def withdraw(owner: Account, identity: UUID) -> None:
 
 
 def forget(owner: Account) -> None:
-    Workshop.objects.filter(organizer=owner).delete()
+    seats = WorkshopRegistration.objects.filter(client=owner)
+    prior = list(seats.values_list("workshop_id", flat=True))
+    seats.delete()
+    Workshop.objects.filter(organizer=owner).update(published_at=None)
+    Workshop.objects.filter(registrations__isnull=True).filter(
+        Q(organizer=owner) | Q(pk__in=prior, organizer__is_active=False)
+    ).delete()
