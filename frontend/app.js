@@ -248,6 +248,7 @@ async function withdraw(doc, btn) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  $("urgent-help").addEventListener("click", () => $("urgent-help-dialog").showModal());
   $("phone-form").addEventListener("submit", (e) => {
     e.preventDefault();
     phone = $("phone").value.trim();

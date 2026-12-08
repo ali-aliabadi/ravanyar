@@ -21,7 +21,10 @@
         <span>روان‌یار</span>
       </a>
       <nav class="tabs" id="tabs" aria-label="بخش‌ها" hidden></nav>
-      <button class="btn ghost small" id="logout" type="button" hidden>خروج</button>
+      <div class="bar-actions row">
+        <button class="btn danger small" id="urgent-help" type="button" aria-haspopup="dialog">کمک فوری</button>
+        <button class="btn ghost small" id="logout" type="button" hidden>خروج</button>
+      </div>
     </div>
   </header>
 
@@ -142,6 +145,16 @@
     <form method="dialog" class="actions">
       <button class="btn ghost" value="no">انصراف</button>
       <button class="btn danger" value="yes" id="confirm-yes"></button>
+    </form>
+  </dialog>
+
+  <dialog id="urgent-help-dialog" aria-labelledby="urgent-help-title" aria-describedby="urgent-help-text">
+    <h2 id="urgent-help-title">کمک فوری</h2>
+    <p id="urgent-help-text">اگر شما یا فرد دیگری در خطر فوری هستید، با خدمات اورژانس محل خود تماس بگیرید.</p>
+    <p class="muted">در صورت امکان، از فردی مورد اعتماد بخواهید که کنار شما بماند.</p>
+    <form method="dialog" class="actions">
+      <button class="btn ghost" type="submit" autofocus>بستن</button>
+      <a class="btn danger" href="tel:115">تماس با اورژانس پزشکی ایران (۱۱۵)</a>
     </form>
   </dialog>
 </body>
