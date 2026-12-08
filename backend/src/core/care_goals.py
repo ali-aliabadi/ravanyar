@@ -15,7 +15,7 @@ from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad
 from core.errors import NotFoundError
 from core.exercises import booked_session, finished_session
-from core.models import Account, CareGoal, Purpose, Role
+from core.models import Account, CareGoal, CareGoalStateEvent, Purpose, Role
 from core.planner_dates import validate_deadline
 from core.verification import require_role
 
@@ -42,6 +42,12 @@ class Entry:
     review_on: date | None = None
 
 
+@dataclass(frozen=True)
+class StatusEvent:
+    state: State
+    occurred_at: datetime
+
+
 def _location(goal: CareGoal) -> bytes:
     return aad("core_caregoal", "payload", goal.pk)
 
@@ -53,6 +59,14 @@ def _read(grant: Grant, owner: Account, goal: CareGoal) -> Payload:
 
 def _write(owner: Account, goal: CareGoal, payload: Payload) -> None:
     goal.payload_ct = seal(owner, _location(goal), json.dumps(payload, ensure_ascii=False).encode())
+
+
+def _record_state(owner: Account, goal: CareGoal, state: State) -> None:
+    event = CareGoalStateEvent(goal=goal)
+    event.state_ct = seal(
+        owner, aad("core_caregoalstateevent", "state", event.pk), state.value.encode()
+    )
+    event.save(force_insert=True)
 
 
 @transaction.atomic
@@ -74,6 +88,7 @@ def create(therapist: Account, booking_id: UUID, text: str, review_on: date | No
         payload["review_on"] = review_on.isoformat()
     _write(booking.client, goal, payload)
     goal.save(force_insert=True)
+    _record_state(booking.client, goal, State.ACTIVE)
     return goal.pk
 
 
@@ -136,6 +151,36 @@ def for_session(therapist: Account, booking_id: UUID, number: int) -> tuple[list
     return _page(therapist, booking.client, goals, number, booking.pk)
 
 
+def history(actor: Account, goal_id: UUID, number: int) -> tuple[list[StatusEvent], int]:
+    goals = CareGoal.objects.select_related("booking__client").filter(
+        pk=goal_id, booking__client__is_active=True
+    )
+    if actor.role == Role.CLIENT:
+        goals = goals.filter(booking__client=actor)
+    else:
+        require_role(actor, Role.THERAPIST)
+        goals = goals.filter(booking__slot__therapist=actor)
+    goal = goals.first()
+    if goal is None:
+        raise NotFoundError
+    booking = (
+        goal.booking if actor.role == Role.CLIENT else finished_session(actor, goal.booking_id)
+    )
+    rows = CareGoalStateEvent.objects.filter(goal=goal).order_by("-occurred_at", "-id")
+    pages = Paginator(rows, 20)
+    selected = list(pages.get_page(number))
+    if not selected:
+        return [], pages.count
+    owner = booking.client
+    grant = authorize(actor, owner, Purpose.CARE_GOAL, resource=booking.pk)
+    items = []
+    for event in selected:
+        location = aad("core_caregoalstateevent", "state", event.pk)
+        state = State(unseal(grant, owner, location, bytes(event.state_ct)).decode())
+        items.append(StatusEvent(state, event.occurred_at))
+    return items, pages.count
+
+
 @transaction.atomic
 def change(
     therapist: Account,
@@ -169,6 +214,8 @@ def change(
     if previous != payload:
         _write(booking.client, goal, payload)
         goal.save(update_fields=["payload_ct", "updated_at"])
+        if state != previous["state"]:
+            _record_state(booking.client, goal, state)
 
 
 def forget(account: Account) -> None:

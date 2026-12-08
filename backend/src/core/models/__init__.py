@@ -23,7 +23,7 @@ from core.models.booking import (
     SessionNote,
     Slot,
 )
-from core.models.care_goal import CareGoal
+from core.models.care_goal import CareGoal, CareGoalStateEvent
 from core.models.catalog_product import CatalogProduct, ProductKind, ProviderListingReport
 from core.models.checkout import Checkout, CheckoutStatus
 from core.models.exercise import Exercise
@@ -61,6 +61,7 @@ __all__ = [
     "Booking",
     "BookingStatus",
     "CareGoal",
+    "CareGoalStateEvent",
     "CatalogProduct",
     "Checkout",
     "CheckoutStatus",

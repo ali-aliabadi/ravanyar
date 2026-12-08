@@ -66,6 +66,16 @@ class GoalPage(Schema):
     count: int
 
 
+class GoalEvent(Schema):
+    state: care_goals.State
+    occurred_at: datetime
+
+
+class GoalHistory(Schema):
+    items: list[GoalEvent]
+    count: int
+
+
 class Assessment(Schema):
     instrument: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
@@ -145,6 +155,15 @@ def _goal_page(items: list[care_goals.Entry], count: int) -> GoalPage:
 def client_goals(request: HttpRequest, response: HttpResponse, page: Page = 1) -> GoalPage:
     response["Cache-Control"] = "no-store"
     return _goal_page(*care_goals.for_client(current(request).account, page))
+
+
+@router.get("/care-goals/{goal_id}/history", response=GoalHistory)
+def goal_history(
+    request: HttpRequest, response: HttpResponse, goal_id: UUID, page: Page = 1
+) -> GoalHistory:
+    response["Cache-Control"] = "no-store"
+    events, count = care_goals.history(current(request).account, goal_id, page)
+    return GoalHistory(items=[GoalEvent.model_validate(event) for event in events], count=count)
 
 
 @router.get("/therapist/care-goals/{booking_id}", response=GoalPage, exclude_defaults=True)
