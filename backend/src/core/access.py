@@ -36,6 +36,7 @@ VISIBLE_CLINICAL_READS = (
     Purpose.EXERCISE,
     Purpose.JOURNAL_SHARE,
     Purpose.REFERRAL,
+    Purpose.CARE_GOAL,
 )
 
 
@@ -98,6 +99,20 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
             actor.role == Role.THERAPIST
             and Booking.objects.filter(
                 client=subject, slot__therapist=actor, status=BookingStatus.BOOKED
+            ).exists()
+        )
+    if purpose == Purpose.CARE_GOAL:
+        return (
+            resource is not None
+            and actor.role == Role.THERAPIST
+            and Booking.objects.filter(
+                pk=resource,
+                client=subject,
+                client__is_active=True,
+                slot__therapist=actor,
+                slot__therapist__is_active=True,
+                slot__therapist__therapist_profile__status=Review.APPROVED,
+                status=BookingStatus.BOOKED,
             ).exists()
         )
     if purpose == Purpose.SESSION_NOTE:  # SPEC-0005: notes of sessions on their own slots

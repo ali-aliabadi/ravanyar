@@ -1,13 +1,14 @@
 from datetime import datetime
 from typing import Annotated
+from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
-from core import record_profile
+from core import care_goals, record_profile
 from core.access import own_clinical_history
 from core.auth import current
 from core.models import AccessLog, Purpose, Review, TherapistProfile
@@ -15,12 +16,65 @@ from core.models import AccessLog, Purpose, Review, TherapistProfile
 router = Router()
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
 Background = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+Page = Annotated[int, Field(ge=1)]
 
 
 class RecordProfile(Schema):
     goals: ShortText
     background: Background
     medications: ShortText
+
+
+class GoalIn(Schema):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=280)]
+
+
+class GoalId(Schema):
+    id: UUID
+
+
+class GoalUpdate(Schema):
+    state: care_goals.State
+
+
+class GoalOut(GoalIn, GoalId, GoalUpdate):
+    created_at: datetime
+    updated_at: datetime
+
+
+class GoalPage(Schema):
+    items: list[GoalOut]
+    count: int
+
+
+def _goal_page(items: list[care_goals.Entry], count: int) -> GoalPage:
+    return GoalPage(items=[GoalOut.model_validate(item) for item in items], count=count)
+
+
+@router.get("/me/record/goals", response=GoalPage)
+def client_goals(request: HttpRequest, response: HttpResponse, page: Page = 1) -> GoalPage:
+    response["Cache-Control"] = "no-store"
+    return _goal_page(*care_goals.for_client(current(request).account, page))
+
+
+@router.get("/therapist/care-goals/{booking_id}", response=GoalPage)
+def session_goals(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, page: Page = 1
+) -> GoalPage:
+    response["Cache-Control"] = "no-store"
+    return _goal_page(*care_goals.for_session(current(request).account, booking_id, page))
+
+
+@router.post("/therapist/care-goals/{booking_id}", response={201: GoalId})
+def add_goal(request: HttpRequest, booking_id: UUID, payload: GoalIn) -> Status[GoalId]:
+    goal = care_goals.create(current(request).account, booking_id, payload.text)
+    return Status(201, GoalId(id=goal))
+
+
+@router.put("/therapist/care-goals/{goal_id}/status", response={204: None})
+def change_goal(request: HttpRequest, goal_id: UUID, payload: GoalUpdate) -> Status[None]:
+    care_goals.change(current(request).account, goal_id, payload.state)
+    return Status(204, None)
 
 
 class ClinicalRead(Schema):

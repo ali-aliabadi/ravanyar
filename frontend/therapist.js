@@ -6,6 +6,7 @@ import {
   faTime, field, h, tehranDay, tehranIso, toast,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
+import { careGoalsPanel } from "./care-goals.js";
 
 export const STATUS = {
   draft: ["پیش‌نویس", ""],
@@ -249,7 +250,7 @@ async function openNote(item, n, ctx) {
 
 async function renderNotes(view, ctx) {
   const panel = h("section", { class: "card" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel, careGoalsPanel(true));
   const [notes, manual] = await Promise.all([api("GET", "/therapist/notes"), api("GET", "/therapist/notes/manual")]);
   if (!panel.isConnected) return;
   const list = [...notes, ...manual].sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
