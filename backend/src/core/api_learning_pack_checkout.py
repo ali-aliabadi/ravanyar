@@ -40,12 +40,18 @@ class Receipt(Schema):
     edition: int
     reference: str | None
     access_until: datetime | None
+    reviewed_at: datetime | None
 
 
 class Lesson(Schema):
     title: str
     text: str
     edition: int
+
+
+class PaymentReview(Schema):
+    id: UUID
+    verified_at: datetime
 
 
 @router.post("/me/learning-pack-purchases", response={201: StartOut})
@@ -90,3 +96,17 @@ def lesson(
 ) -> learning_pack_checkout.Lesson:
     response["Cache-Control"] = "no-store"
     return learning_pack_checkout.lesson(current(request).account, identity)
+
+
+@router.get("/admin/learning-pack-payment-reviews", response=list[PaymentReview])
+@paginate(PageNumberPagination, page_size=20)
+def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_checkout.review_queue(current(request).account)
+
+
+@router.post("/admin/learning-pack-payment-reviews/{identity}", response={204: None})
+def acknowledge(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    learning_pack_checkout.acknowledge(current(request).account, identity)
+    return Status(204, None)

@@ -9,6 +9,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core import zarinpal
@@ -45,6 +46,7 @@ class Receipt:
     edition: int
     reference: str | None
     access_until: datetime | None
+    reviewed_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,7 @@ def _receipt(row: LearningPackPurchase, offer: Offer) -> Receipt:
         offer.edition,
         reference,
         row.access_until,
+        row.reviewed_at,
     )
 
 
@@ -228,3 +231,29 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     if edition is None or not edition.lesson_snapshot:
         raise NotFoundError
     return Lesson(edition.lesson_title, edition.lesson_snapshot, offer.edition)
+
+
+def _unmatched() -> QuerySet[LearningPackPurchase]:
+    return LearningPackPurchase.objects.filter(
+        status=PackPurchaseStatus.REVIEW, verified_at__isnull=False
+    )
+
+
+def review_queue(admin: Account) -> QuerySet[LearningPackPurchase]:
+    require_role(admin, Role.ADMIN)
+    return (
+        _unmatched()
+        .filter(reviewed_at=None)
+        .only("id", "verified_at")
+        .order_by("verified_at", "id")
+    )
+
+
+def acknowledge(admin: Account, identity: UUID) -> None:
+    require_role(admin, Role.ADMIN)
+    if (
+        not _unmatched()
+        .filter(pk=identity)
+        .update(reviewed_at=Coalesce("reviewed_at", timezone.now()))
+    ):
+        raise NotFoundError

@@ -67,9 +67,12 @@ export async function renderPackPurchase(view, identity, { sandbox, fromGateway,
   async function load(verify = false) {
     const result = await (verify ? api("POST", `${path}/verify`) : api("GET", path));
     if (!panel.isConnected) return;
-    panel.replaceChildren(h("p", { role: "status" }, STATUS[result.status]),
+    const label = result.status === "review" && result.reviewed_at
+      ? "بررسی پرداخت ثبت شده است" : STATUS[result.status];
+    panel.replaceChildren(h("p", { role: "status" }, label),
       h("p", {}, `نسخهٔ ${fa(result.edition)} · ${result.amount.toLocaleString("fa-IR")} ریال`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
+      result.status === "review" && h("p", {}, "شناسهٔ خرید ", h("code", { dir: "ltr" }, result.id)),
       result.access_until && h("p", {}, `مهلت دسترسی ${faDateTime(result.access_until)}`),
       available(result) && h("a", { class: "btn primary small", href: `${receipt}/lesson` }, "باز کردن درس"),
       result.status === "pending" && sandbox && h("button", { class: "btn ghost small", type: "button",
