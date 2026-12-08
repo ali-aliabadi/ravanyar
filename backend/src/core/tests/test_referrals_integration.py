@@ -107,3 +107,34 @@ def test_approval_revocation_expiry_and_account_deletion(sign_in: Callable[..., 
     assert post(PATH, sender, payload).status_code == 201
     assert app.delete("/api/me", **bearer(recipient)).status_code == 204
     assert not Referral.objects.exists()
+
+
+def test_recipient_decisions_keep_consent_boundaries(sign_in: Callable[..., str]) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 588)
+    identity = post(PATH, sender, payload).json()["id"]
+    endpoint = f"{PATH}/{identity}"
+    action = f"{endpoint}/response"
+    app = Client()
+    assert app.put(action, {"decision": "accept"}, JSON, **bearer(recipient)).status_code == 404
+    approved = app.put(f"{endpoint}/consent", {"version": REFERRAL_VERSION}, JSON, **bearer(owner))
+    assert approved.status_code == 204
+    assert app.put(action, {"decision": "accept"}, JSON, **bearer(owner)).status_code == 403
+    assert app.put(action, {"decision": "accept"}, JSON, **bearer(sender)).status_code == 404
+    before = Referral.objects.get(pk=identity)
+    for _ in range(2):
+        result = app.put(action, {"decision": "accept"}, JSON, **bearer(recipient))
+        assert result.status_code == 204 and result["Cache-Control"] == "no-store"
+    after = Referral.objects.get(pk=identity)
+    assert after.accepted_at is not None and after.expires_at == before.expires_at
+    assert get(endpoint, sender).json()["accepted_at"] is not None
+    assert get(endpoint, owner).json()["status"] == "shared"
+    assert get(endpoint, recipient).json()["summary"] == SUMMARY
+    assert app.put(action, {"decision": "decline"}, JSON, **bearer(recipient)).status_code == 204
+    assert get(endpoint, recipient).status_code == 404
+    assert get(PATH, recipient).json()["items"] == []
+    assert get(endpoint, owner).json()["status"] == "declined"
+    assert get(endpoint, sender).json()["summary"] is None
+    stored = Referral.objects.get(pk=identity)
+    assert stored.snapshot_ct is None and stored.closed_at is not None
+    assert stored.version == REFERRAL_VERSION
+    assert post(PATH, sender, payload).status_code == 201

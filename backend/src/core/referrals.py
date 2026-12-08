@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from uuid import UUID
 
 from django.core.paginator import Paginator
@@ -28,6 +29,12 @@ from core.models import (
 from core.verification import require_role
 
 DURATION = timedelta(days=14)
+OPEN = (ReferralStatus.PROPOSED, ReferralStatus.SHARED)
+
+
+class Decision(StrEnum):
+    ACCEPT = "accept"
+    DECLINE = "decline"
 
 
 @dataclass(frozen=True)
@@ -39,6 +46,7 @@ class Entry:
     expires_at: datetime
     status: ReferralStatus
     received: bool
+    accepted_at: datetime | None
 
 
 def _location(item: Referral) -> bytes:
@@ -61,9 +69,9 @@ def _public_name(account: Account) -> str:
 
 
 def _metadata(item: Referral, actor: Account) -> Entry:
-    status = (
-        ReferralStatus(item.status) if item.expires_at > timezone.now() else ReferralStatus.CLOSED
-    )
+    status = ReferralStatus(item.status)
+    if status in OPEN and item.expires_at <= timezone.now():
+        status = ReferralStatus.CLOSED
     return Entry(
         item.pk,
         _public_name(item.booking.slot.therapist),
@@ -72,6 +80,7 @@ def _metadata(item: Referral, actor: Account) -> Entry:
         item.expires_at,
         status,
         item.recipient_id == actor.pk,
+        item.accepted_at,
     )
 
 
@@ -99,7 +108,7 @@ def page(actor: Account, number: int) -> tuple[list[Entry], int]:
 
 
 def _close(rows: QuerySet[Referral], at: datetime) -> int:
-    return rows.exclude(status=ReferralStatus.CLOSED).update(
+    return rows.filter(status__in=OPEN).update(
         status=ReferralStatus.CLOSED, snapshot_ct=None, closed_at=at
     )
 
@@ -127,7 +136,7 @@ def propose(therapist: Account, booking_id: UUID, recipient_id: UUID) -> UUID:
     now = timezone.now()
     existing = Referral.objects.filter(booking=booking, recipient_id=recipient_id)
     _close(existing.filter(expires_at__lte=now), now)
-    if existing.exclude(status=ReferralStatus.CLOSED).exists():
+    if existing.filter(status__in=OPEN).exists():
         raise WrongStateError
     summary = notes.confirmed_for_referral(therapist, booking_id)
     item = Referral(booking=booking, recipient_id=recipient_id, expires_at=now + DURATION)
@@ -171,6 +180,23 @@ def approve(client: Account, identity: UUID, version: str) -> None:
 def withdraw(client: Account, identity: UUID) -> None:
     item = _lock_client_referral(client, identity)
     _close(Referral.objects.filter(pk=item.pk), timezone.now())
+
+
+@transaction.atomic
+def respond(recipient: Account, identity: UUID, decision: Decision) -> None:
+    require_role(recipient, Role.THERAPIST)
+    item = active_referrals(recipient).select_for_update(of=("self",)).filter(pk=identity).first()
+    now = timezone.now()
+    if item is None or item.expires_at <= now:
+        raise NotFoundError
+    if decision == Decision.DECLINE:
+        item.status = ReferralStatus.DECLINED
+        item.closed_at = now
+        item.snapshot_ct = None
+        item.save(update_fields=["status", "closed_at", "snapshot_ct"])
+    elif item.accepted_at is None:
+        item.accepted_at = now
+        item.save(update_fields=["accepted_at"])
 
 
 @transaction.atomic

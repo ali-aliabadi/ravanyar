@@ -31,6 +31,7 @@ class ReferralEntry(ReferralId):
     recipient: str
     status: ReferralStatus
     received: bool
+    accepted_at: datetime | None
 
 
 class ReferralDetail(ReferralEntry):
@@ -45,6 +46,10 @@ class ReferralPage(Schema):
 
 class Approval(Schema):
     version: Annotated[str, StringConstraints(max_length=32)]
+
+
+class ResponseIn(Schema):
+    decision: referrals.Decision
 
 
 @router.get("/me/referrals", response=ReferralPage)
@@ -86,4 +91,13 @@ def approve(
 def withdraw(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
     response["Cache-Control"] = "no-store"
     referrals.withdraw(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.put("/me/referrals/{identity}/response", response={204: None})
+def respond(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: ResponseIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    referrals.respond(current(request).account, identity, payload.decision)
     return Status(204, None)

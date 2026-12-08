@@ -11,6 +11,7 @@ class ReferralStatus(models.TextChoices):
     PROPOSED = "proposed"
     SHARED = "shared"
     CLOSED = "closed"
+    DECLINED = "declined"
 
 
 class Referral(models.Model):
@@ -20,6 +21,7 @@ class Referral(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     shared_at = models.DateTimeField(null=True)
+    accepted_at = models.DateTimeField(null=True)
     closed_at = models.DateTimeField(null=True)
     version = models.CharField(max_length=32, blank=True)
     status = models.CharField(
