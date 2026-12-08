@@ -5,28 +5,76 @@ const CLIENT = "/me/record/assessments";
 const CLINICIAN = "/therapist/assessments";
 const PAGE_SIZE = 20;
 
+function resultCard(item, action) {
+  return h("article", { class: "card stack" },
+    h("h2", { dir: "auto" }, item.instrument),
+    item.instrument_version && h("small", { dir: "auto" }, `نسخهٔ ابزار ${item.instrument_version}`),
+    h("time", { datetime: item.assessed_on },
+      new Date(item.assessed_on).toLocaleDateString("fa-IR", { timeZone: "UTC" })),
+    h("p", { class: "transcript", dir: "auto" }, item.result), action);
+}
+
 export async function renderClientAssessments(view) {
   const panel = h("div", { class: "stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجه‌های ارزیابی"),
     h("a", { class: "btn ghost small", href: "#record" }, "بازگشت به پرونده")), panel);
   let latest = 0;
-  async function load(page = 1) {
-    const request = ++latest;
-    const { items, count } = await api("GET", `${CLIENT}?page=${page}`);
-    if (!panel.isConnected || request !== latest) return;
-    const cards = items.map((item) => h("article", { class: "card stack" },
-      h("h2", { dir: "auto" }, item.instrument),
-      item.instrument_version && h("small", { dir: "auto" }, `نسخهٔ ابزار ${item.instrument_version}`),
-      h("time", { datetime: item.assessed_on },
-        new Date(item.assessed_on).toLocaleDateString("fa-IR", { timeZone: "UTC" })),
-      h("p", { class: "transcript", dir: "auto" }, item.result)));
-    const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
+  let page = 1;
+  let count = 0;
+  let items = [];
+  let selected = [];
+
+  const sameEdition = (first, second) => first.instrument === second.instrument
+    && first.instrument_version === second.instrument_version;
+  const sameEntry = (first, second) => sameEdition(first, second)
+    && first.assessed_on === second.assessed_on && first.result === second.result;
+
+  function showComparison() {
+    latest++;
+    const pair = [...selected].sort((first, second) => first.assessed_on.localeCompare(second.assessed_on));
+    const back = h("button", { class: "btn ghost small", type: "button", onclick: () => showList().focus() },
+      "بازگشت به نتیجه‌ها");
+    panel.replaceChildren(h("div", { class: "row" }, h("h2", {}, "مرور دو نتیجه"), back),
+      h("div", { class: "directory-grid" }, pair.map((item) => resultCard(item))));
+    back.focus();
+  }
+
+  function showList(focusIndex) {
+    const cards = items.map((item, index) => {
+      const chosen = selected.some((previous) => sameEntry(previous, item));
+      const selectable = selected.length === 0 || (selected.length === 1 && sameEdition(selected[0], item));
+      const action = item.instrument_version && h("button", { class: "btn ghost small", type: "button",
+        "aria-pressed": String(chosen), disabled: !chosen && !selectable, onclick: () => {
+          selected = chosen ? selected.filter((previous) => !sameEntry(previous, item)) : [...selected, item];
+          showList(index);
+        } }, chosen ? "برداشتن انتخاب" : "انتخاب برای مرور");
+      return resultCard(item, action);
+    });
+    const compare = h("button", { class: "btn primary small", type: "button",
+      disabled: selected.length !== 2, onclick: showComparison }, "مرور کنار هم");
+    const showControls = selected.length > 0 || items.some((item) => item.instrument_version);
+    const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    panel.replaceChildren(cards.length ? h("div", { class: "stack" }, cards)
-      : h("p", { class: "muted" }, "هنوز نتیجه‌ای ثبت نشده است."),
+    panel.replaceChildren(showControls && h("div", { class: "row" },
+      h("small", { class: "muted" }, "دو نتیجه از یک ابزار و نسخه انتخاب کنید."), compare),
+      cards.length ? h("div", { class: "stack" }, cards)
+        : h("p", { class: "muted" }, "هنوز نتیجه‌ای ثبت نشده است."),
       h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
         page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
+    if (focusIndex !== undefined) cards[focusIndex]?.querySelector("button")?.focus();
+    return compare;
   }
+
+  async function load(target = 1) {
+    const request = ++latest;
+    const result = await api("GET", `${CLIENT}?page=${target}`);
+    if (!panel.isConnected || request !== latest) return;
+    page = target;
+    count = result.count;
+    items = result.items;
+    showList();
+  }
+
   await load();
 }
 
