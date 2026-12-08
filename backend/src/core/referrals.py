@@ -132,9 +132,18 @@ def page(actor: Account, number: int) -> tuple[list[Entry], int]:
     return [_metadata(item, actor) for item in pagination.get_page(number)], pagination.count
 
 
-def _close(rows: QuerySet[Referral], at: datetime) -> int:
+def _close(
+    rows: QuerySet[Referral], at: datetime, status: ReferralStatus = ReferralStatus.CLOSED
+) -> int:
     return rows.filter(status__in=OPEN).update(
-        status=ReferralStatus.CLOSED, snapshot_ct=None, question_ct=None, closed_at=at
+        status=status,
+        snapshot_ct=None,
+        question_ct=None,
+        closed_at=at,
+        opinion_ct=None,
+        opinion_published_at=None,
+        opinion_consent_at=None,
+        opinion_consent_version="",
     )
 
 
@@ -178,7 +187,7 @@ def propose(
     return item.pk
 
 
-def _lock_client_referral(client: Account, identity: UUID) -> Referral:
+def lock_for_client(client: Account, identity: UUID) -> Referral:
     require_role(client, Role.CLIENT)
     item = (
         Referral.objects.select_for_update(of=("self",))
@@ -192,7 +201,7 @@ def _lock_client_referral(client: Account, identity: UUID) -> Referral:
 
 @transaction.atomic
 def approve(client: Account, identity: UUID, version: str) -> None:
-    item = _lock_client_referral(client, identity)
+    item = lock_for_client(client, identity)
     if version != _consent_version(item):
         raise OutdatedVersionError
     now = timezone.now()
@@ -211,7 +220,7 @@ def approve(client: Account, identity: UUID, version: str) -> None:
 
 @transaction.atomic
 def withdraw(client: Account, identity: UUID) -> None:
-    item = _lock_client_referral(client, identity)
+    item = lock_for_client(client, identity)
     _close(Referral.objects.filter(pk=item.pk), timezone.now())
 
 
@@ -223,11 +232,7 @@ def respond(recipient: Account, identity: UUID, decision: Decision) -> None:
     if item is None or item.expires_at <= now:
         raise NotFoundError
     if decision == Decision.DECLINE:
-        item.status = ReferralStatus.DECLINED
-        item.closed_at = now
-        item.snapshot_ct = None
-        item.question_ct = None
-        item.save(update_fields=["status", "closed_at", "snapshot_ct", "question_ct"])
+        _close(Referral.objects.filter(pk=item.pk), now, ReferralStatus.DECLINED)
     elif item.accepted_at is None:
         item.accepted_at = now
         item.save(update_fields=["accepted_at"])

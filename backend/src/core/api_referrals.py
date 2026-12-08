@@ -6,7 +6,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StringConstraints
 
-from core import referrals
+from core import opinions, referrals
 from core.auth import current
 from core.models import ReferralStatus
 
@@ -54,6 +54,18 @@ class Approval(Schema):
 
 class ResponseIn(Schema):
     decision: referrals.Decision
+
+
+class OpinionOut(Schema):
+    consent_version: str
+    permitted: bool
+    can_publish: bool
+    published_at: datetime | None
+    text: str | None
+
+
+class OpinionIn(Schema):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
 @router.get("/me/referrals", response=ReferralPage)
@@ -109,4 +121,28 @@ def respond(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     referrals.respond(current(request).account, identity, payload.decision)
+    return Status(204, None)
+
+
+@router.get("/me/referrals/{identity}/written-opinion", response=OpinionOut)
+def opinion(request: HttpRequest, response: HttpResponse, identity: UUID) -> opinions.State:
+    response["Cache-Control"] = "no-store"
+    return opinions.state(current(request).account, identity)
+
+
+@router.put("/me/referrals/{identity}/written-opinion/consent", response={204: None})
+def allow_opinion(request: HttpRequest, identity: UUID, payload: Approval) -> Status[None]:
+    opinions.allow(current(request).account, identity, payload.version)
+    return Status(204, None)
+
+
+@router.delete("/me/referrals/{identity}/written-opinion/consent", response={204: None})
+def revoke_opinion(request: HttpRequest, identity: UUID) -> Status[None]:
+    opinions.revoke(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.post("/me/referrals/{identity}/written-opinion", response={204: None})
+def publish_opinion(request: HttpRequest, identity: UUID, payload: OpinionIn) -> Status[None]:
+    opinions.publish(current(request).account, identity, payload.text)
     return Status(204, None)

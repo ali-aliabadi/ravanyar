@@ -1,4 +1,5 @@
 import { SPECIALTIES, api, busy, chip, confirmAction, faDateTime, field, h, specialtyNames } from "./lib.js";
+import { writtenOpinion } from "./written-opinion.js";
 
 const PATH = "/me/referrals";
 const PAGE_SIZE = 20;
@@ -115,6 +116,8 @@ async function showDetail(panel, identity, ctx) {
       h("p", { dir: "auto" }, item.summary)),
     item.consultation_question && h("article", { class: "note stack" },
       h("h2", {}, "پرسش برای نظر دوم"), h("p", { dir: "auto" }, item.consultation_question)),
+    item.consultation_question && item.status === "shared" && item.accepted_at && (client || canRespond)
+      && writtenOpinion(path, client),
     h("div", { class: "row" }, client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),

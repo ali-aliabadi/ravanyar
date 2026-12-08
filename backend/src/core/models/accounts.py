@@ -103,6 +103,7 @@ class Purpose(models.TextChoices):
     WORKSHOP_FEEDBACK = "workshop_feedback"
     SESSION_FEEDBACK = "session_feedback"
     REFERRAL = "referral"
+    WRITTEN_OPINION = "written_opinion"
 
 
 class Decision(models.TextChoices):
