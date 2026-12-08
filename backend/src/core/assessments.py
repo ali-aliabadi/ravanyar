@@ -23,6 +23,7 @@ class Result:
     instrument: str
     assessed_on: date
     result: str
+    instrument_version: str = ""
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,10 @@ def _location(row: AssessmentResult) -> bytes:
 def _read(grant: Grant, owner: Account, row: AssessmentResult) -> Result:
     payload = json.loads(unseal(grant, owner, _location(row), bytes(row.payload_ct)))
     return Result(
-        payload["instrument"], date.fromisoformat(payload["assessed_on"]), payload["result"]
+        payload["instrument"],
+        date.fromisoformat(payload["assessed_on"]),
+        payload["result"],
+        payload.get("instrument_version", ""),
     )
 
 
@@ -67,6 +71,7 @@ def save(therapist: Account, booking_id: UUID, result: Result) -> None:
         "instrument": result.instrument,
         "assessed_on": result.assessed_on.isoformat(),
         "result": result.result,
+        "instrument_version": result.instrument_version,
     }
     row.payload_ct = seal(
         booking.client, _location(row), json.dumps(payload, ensure_ascii=False).encode()

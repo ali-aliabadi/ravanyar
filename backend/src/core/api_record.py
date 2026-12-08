@@ -70,6 +70,7 @@ class Assessment(Schema):
     ]
     assessed_on: date
     result: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    instrument_version: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
 
 
 class AssessmentPage(Schema):
@@ -100,7 +101,7 @@ def remove_trusted_contact(request: HttpRequest) -> Status[None]:
     return Status(204, None)
 
 
-@router.get("/me/record/assessments", response=AssessmentPage)
+@router.get("/me/record/assessments", response=AssessmentPage, exclude_defaults=True)
 def client_assessments(
     request: HttpRequest, response: HttpResponse, page: Page = 1
 ) -> AssessmentPage:
@@ -109,7 +110,9 @@ def client_assessments(
     return AssessmentPage(items=[Assessment.model_validate(item) for item in items], count=count)
 
 
-@router.get("/therapist/assessments/{booking_id}", response=SessionAssessment)
+@router.get(
+    "/therapist/assessments/{booking_id}", response=SessionAssessment, exclude_defaults=True
+)
 def session_assessment(
     request: HttpRequest, response: HttpResponse, booking_id: UUID
 ) -> assessments.AppointmentResult:
@@ -119,7 +122,9 @@ def session_assessment(
 
 @router.put("/therapist/assessments/{booking_id}", response={204: None})
 def record_assessment(request: HttpRequest, booking_id: UUID, payload: Assessment) -> Status[None]:
-    result = assessments.Result(payload.instrument, payload.assessed_on, payload.result)
+    result = assessments.Result(
+        payload.instrument, payload.assessed_on, payload.result, payload.instrument_version
+    )
     assessments.save(current(request).account, booking_id, result)
     return Status(204, None)
 

@@ -14,7 +14,9 @@ export async function renderClientAssessments(view) {
     const { items, count } = await api("GET", `${CLIENT}?page=${page}`);
     if (!panel.isConnected || request !== latest) return;
     const cards = items.map((item) => h("article", { class: "card stack" },
-      h("h2", { dir: "auto" }, item.instrument), h("time", { datetime: item.assessed_on },
+      h("h2", { dir: "auto" }, item.instrument),
+      item.instrument_version && h("small", { dir: "auto" }, `نسخهٔ ابزار ${item.instrument_version}`),
+      h("time", { datetime: item.assessed_on },
         new Date(item.assessed_on).toLocaleDateString("fa-IR", { timeZone: "UTC" })),
       h("p", { class: "transcript", dir: "auto" }, item.result)));
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
@@ -35,23 +37,26 @@ export async function renderAssessmentEditor(view, booking) {
   const { start_at, assessment } = await api("GET", path);
   if (!panel.isConnected) return;
   const instrument = h("input", { maxlength: 120, required: true, dir: "auto" });
+  const version = h("input", { maxlength: 80, dir: "auto" });
   const date = h("input", { type: "date", max: tehranDay(Date.now()), required: true });
   const result = h("textarea", { rows: 5, maxlength: 2000, required: true, dir: "auto" });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ثبت در پروندهٔ مراجع");
   const remove = h("button", { type: "button", class: "btn danger small" }, "حذف نتیجه");
   instrument.value = assessment?.instrument ?? "";
+  version.value = assessment?.instrument_version ?? "";
   date.value = assessment?.assessed_on ?? tehranDay(start_at);
   result.value = assessment?.result ?? "";
   remove.hidden = !assessment;
   const form = h("form", { class: "stack" }, field("نام ابزار ارزیابی", instrument),
-    field("تاریخ انجام ارزیابی", date), field("نتیجه به قلم درمانگر", result),
+    field("نسخهٔ ابزار (اختیاری)", version), field("تاریخ انجام ارزیابی", date), field("نتیجه به قلم درمانگر", result),
     h("div", { class: "row" }, save, remove));
   panel.replaceChildren(h("p", {}, `جلسهٔ ${faDay(start_at)}، ساعت ${faTime(start_at)}`),
     h("p", { class: "muted" }, "با ثبت نتیجه، مراجع همین جلسه آن را در پروندهٔ خود می‌بیند."), form);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const payload = { instrument: instrument.value.trim(), assessed_on: date.value, result: result.value.trim() };
+    const payload = { instrument: instrument.value.trim(), instrument_version: version.value.trim(),
+      assessed_on: date.value, result: result.value.trim() };
     busy(save, async () => {
       remove.disabled = true;
       try {
@@ -73,6 +78,7 @@ export async function renderAssessmentEditor(view, booking) {
         await api("DELETE", path);
         if (!form.isConnected) return;
         instrument.value = "";
+        version.value = "";
         date.value = tehranDay(start_at);
         result.value = "";
         remove.hidden = true;
