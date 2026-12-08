@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
@@ -13,6 +14,43 @@ router = Router()
 
 class Brief(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class RoundOut(Schema):
+    ends_at: datetime | None
+    can_start: bool
+
+
+class RoundIn(Schema):
+    minutes: Literal[5, 10, 15, 20]
+
+
+@router.get("/workshops/{identity}/breakout-round", response=RoundOut)
+def attendee_round(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> workshop_breakouts.Round:
+    response["Cache-Control"] = "no-store"
+    return workshop_breakouts.attendee_round(current(request).account, identity)
+
+
+@router.get("/therapist/workshops/{identity}/breakout-round", response=RoundOut)
+def organizer_round(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> workshop_breakouts.Round:
+    response["Cache-Control"] = "no-store"
+    return workshop_breakouts.organizer_round(current(request).account, identity)
+
+
+@router.post("/therapist/workshops/{identity}/breakout-round", response={204: None})
+def start_round(request: HttpRequest, identity: UUID, payload: RoundIn) -> Status[None]:
+    workshop_breakouts.start_round(current(request).account, identity, payload.minutes)
+    return Status(204, None)
+
+
+@router.delete("/therapist/workshops/{identity}/breakout-round", response={204: None})
+def stop_round(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_breakouts.stop_round(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.get("/workshops/{identity}/breakout-exercise", response=Brief)
