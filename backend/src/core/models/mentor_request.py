@@ -22,6 +22,7 @@ class MentorRequest(models.Model):
         max_length=12, choices=MentorRequestStatus.choices, default=MentorRequestStatus.PENDING
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    proposed_start = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (

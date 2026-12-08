@@ -1,7 +1,9 @@
 from collections.abc import Callable
+from datetime import datetime, timedelta
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core.models import MentorRequest
 from core.tests.conftest import bearer, make_phone
@@ -42,7 +44,8 @@ def test_academic_session_requests_stay_between_the_participants(
     inbox = get(MENTOR, mentor)
     assert inbox["Cache-Control"] == "no-store"
     (request,) = inbox.json()["items"]
-    assert set(request) == {"id", "topic", "status", "created_at"}
+    assert set(request) == {"id", "topic", "status", "created_at", "proposed_start"}
+    assert request["proposed_start"] is None
     assert request["status"] == "pending"
     reply = f"{MENTOR}/{identity}/reply"
     assert post(reply, other, {"accepted": True}).status_code == 404
@@ -59,3 +62,48 @@ def test_academic_session_requests_stay_between_the_participants(
     assert get(LEARNER, learner).json()["items"][0]["status"] == "withdrawn"
     assert app.delete("/api/me", **bearer(mentor)).status_code == 204
     assert not MentorRequest.objects.exists()
+
+
+def test_academic_time_proposal_is_private_and_follows_request_state(
+    sign_in: Callable[..., str],
+) -> None:
+    mentor = therapist(sign_in, 754)
+    other = therapist(sign_in, 755)
+    learner = sign_in(make_phone(756))
+    app = Client()
+    listing = "/api/therapist/mentoring"
+    topics = {"topics": ["case_study"]}
+    assert app.put(listing, topics, "application/json", **bearer(mentor)).status_code == 204
+    (listed,) = get("/api/academic-mentors", learner).json()["items"]
+    request = post(LEARNER, learner, {"mentor_id": listed["id"], "topic": "case_study"})
+    identity = request.json()["id"]
+    path = f"{MENTOR}/{identity}"
+    start = (timezone.now() + timedelta(days=2)).replace(microsecond=0)
+
+    def propose(token: str, value: str | None) -> int:
+        return app.put(
+            f"{path}/proposal", {"start_at": value}, "application/json", **bearer(token)
+        ).status_code
+
+    assert propose(learner, start.isoformat()) == 403
+    assert propose(other, start.isoformat()) == 404
+    assert propose(mentor, start.isoformat()) == 409
+    assert post(f"{path}/reply", mentor, {"accepted": True}).status_code == 204
+    assert propose(mentor, start.replace(tzinfo=None).isoformat()) == 422
+    assert propose(mentor, (start - timedelta(days=3)).isoformat()) == 422
+    assert propose(mentor, (start + timedelta(days=61)).isoformat()) == 422
+    for value in (start, start + timedelta(days=1)):
+        assert propose(mentor, value.isoformat()) == 204
+        row = get(LEARNER, learner).json()["items"][0]
+        assert row["status"] == "accepted"
+        assert datetime.fromisoformat(row["proposed_start"]) == value
+    assert get(MENTOR, other).json()["items"] == []
+    assert app.put(listing, {"topics": []}, "application/json", **bearer(mentor)).status_code == 204
+    assert propose(mentor, start.isoformat()) == 404
+    assert propose(mentor, None) == 204
+    assert get(LEARNER, learner).json()["items"][0]["proposed_start"] is None
+    assert app.put(listing, topics, "application/json", **bearer(mentor)).status_code == 204
+    assert propose(mentor, start.isoformat()) == 204
+    assert app.delete(f"{LEARNER}/{identity}", **bearer(learner)).status_code == 204
+    assert get(MENTOR, mentor).json()["items"][0]["proposed_start"] is None
+    assert propose(mentor, start.isoformat()) == 409
