@@ -88,6 +88,7 @@ class Purpose(models.TextChoices):
     EXPLORE = "explore"
     PLANNER = "planner"
     RECORD_PROFILE = "record_profile"
+    REFERRAL = "referral"
 
 
 class Decision(models.TextChoices):

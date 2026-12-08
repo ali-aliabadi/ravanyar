@@ -13,6 +13,7 @@ import { journalTab, leaveJournal } from "./journal.js";
 import { journalSharesTab } from "./journal-sharing.js";
 import { plannerTab } from "./planner.js";
 import { leaveRecordProfile } from "./record-profile.js";
+import { referralsTab } from "./referrals.js";
 import { tabs as therapistTabs } from "./therapist.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
@@ -51,8 +52,8 @@ const DOCS = {
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
 const TABS = {
-  client: [...clientTabs, exercisesTab, plannerTab, journalTab, exploreTab, guide],
-  therapist: [...therapistTabs, exercisesTab, journalSharesTab, guide],
+  client: [...clientTabs, referralsTab, exercisesTab, plannerTab, journalTab, exploreTab, guide],
+  therapist: [...therapistTabs, referralsTab, exercisesTab, journalSharesTab, guide],
   admin: adminTabs,
 };
 const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
@@ -258,8 +259,12 @@ async function withdraw(doc, btn) {
 document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveJournal);
   window.addEventListener("pagehide", leaveRecordProfile);
+  window.addEventListener("pagehide", () => {
+    if (location.hash.startsWith("#referrals/")) $("screen-view").replaceChildren();
+  });
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && ["#journal", "#record"].includes(location.hash)) route();
+    const tab = location.hash.split("/")[0];
+    if (event.persisted && ["#journal", "#record", "#referrals"].includes(tab)) route();
   });
   const checkout = new URLSearchParams(location.search).get("checkout");
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {

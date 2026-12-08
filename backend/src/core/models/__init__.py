@@ -32,6 +32,7 @@ from core.models.practice import (
     Specialty,
     TherapistProfile,
 )
+from core.models.referral import Referral, ReferralStatus
 
 __all__ = [
     "AccessLog",
@@ -54,6 +55,8 @@ __all__ = [
     "Party",
     "PersonalTask",
     "Purpose",
+    "Referral",
+    "ReferralStatus",
     "RejectReason",
     "Review",
     "Role",

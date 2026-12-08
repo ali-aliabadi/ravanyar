@@ -234,6 +234,9 @@ async function openNote(item, n, ctx) {
         if (item.isConnected) await ctx.rerender();
       });
     } }, "حذف پیش‌نویس");
+  const referral = note.status === "confirmed" && h("a", {
+    class: "btn ghost", href: `#referrals/create/${encodeURIComponent(n.booking_id)}`,
+  }, "پیشنهاد ارجاع");
   item.append(h("div", { class: "note stack" },
     manual && h("p", { class: "muted" }, "با ثبت خلاصه، متن در پروندهٔ همین مراجع نمایش داده می‌شود."),
     note.status === "drafted" && h("p", { class: "muted" },
@@ -241,7 +244,7 @@ async function openNote(item, n, ctx) {
     text,
     note.transcript && h("details", {}, h("summary", {}, "متن کامل گفت‌وگو"),
       h("p", { class: "transcript" }, note.transcript)),
-    h("div", { class: "row" }, save, discard)));
+    h("div", { class: "row" }, save, discard, referral)));
 }
 
 async function renderNotes(view, ctx) {

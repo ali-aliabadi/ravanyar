@@ -1,0 +1,207 @@
+"""SPEC-0028: consent for a fixed session summary and a named recipient."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Q, QuerySet
+from django.utils import timezone
+
+from core import notes
+from core.access import REFERRAL_VERSION, active_referrals, authorize, seal, unseal
+from core.booking import SESSION
+from core.crypto import aad
+from core.errors import AccessDeniedError, NotFoundError, OutdatedVersionError, WrongStateError
+from core.models import (
+    Account,
+    Booking,
+    BookingStatus,
+    Purpose,
+    Referral,
+    ReferralStatus,
+    Review,
+    Role,
+    TherapistProfile,
+)
+from core.verification import require_role
+
+DURATION = timedelta(days=14)
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: UUID
+    sender: str
+    recipient: str
+    appointment_at: datetime
+    expires_at: datetime
+    status: ReferralStatus
+    received: bool
+
+
+def _location(item: Referral) -> bytes:
+    return aad("core_referral", "snapshot", item.pk)
+
+
+def _approved() -> QuerySet[Account]:
+    return Account.objects.filter(
+        is_active=True, role=Role.THERAPIST, therapist_profile__status=Review.APPROVED
+    )
+
+
+def _public_name(account: Account) -> str:
+    profile: TherapistProfile | None = getattr(account, "therapist_profile", None)
+    return (
+        profile.display_name
+        if profile is not None and account.is_active and profile.status == Review.APPROVED
+        else ""
+    )
+
+
+def _metadata(item: Referral, actor: Account) -> Entry:
+    status = (
+        ReferralStatus(item.status) if item.expires_at > timezone.now() else ReferralStatus.CLOSED
+    )
+    return Entry(
+        item.pk,
+        _public_name(item.booking.slot.therapist),
+        _public_name(item.recipient),
+        item.booking.slot.start_at,
+        item.expires_at,
+        status,
+        item.recipient_id == actor.pk,
+    )
+
+
+def _related() -> QuerySet[Referral]:
+    return Referral.objects.select_related(
+        "booking__slot__therapist__therapist_profile", "recipient__therapist_profile"
+    )
+
+
+def _visible(actor: Account) -> QuerySet[Referral]:
+    rows = _related().filter(booking__client__is_active=True)
+    if actor.role == Role.CLIENT:
+        return rows.filter(booking__client=actor)
+    if actor.role == Role.THERAPIST:
+        return rows.filter(
+            Q(booking__slot__therapist=actor) | Q(pk__in=active_referrals(actor).values("pk"))
+        )
+    raise AccessDeniedError
+
+
+def page(actor: Account, number: int) -> tuple[list[Entry], int]:
+    rows = _visible(actor).defer("snapshot_ct").order_by("-created_at", "-id")
+    pagination = Paginator(rows, 20)
+    return [_metadata(item, actor) for item in pagination.get_page(number)], pagination.count
+
+
+def _close(rows: QuerySet[Referral], at: datetime) -> int:
+    return rows.exclude(status=ReferralStatus.CLOSED).update(
+        status=ReferralStatus.CLOSED, snapshot_ct=None, closed_at=at
+    )
+
+
+@transaction.atomic
+def propose(therapist: Account, booking_id: UUID, recipient_id: UUID) -> UUID:
+    require_role(therapist, Role.THERAPIST)
+    booking = (
+        Booking.objects.select_related("slot")
+        .filter(pk=booking_id, slot__therapist=therapist, client__is_active=True)
+        .first()
+    )
+    if booking is None or recipient_id == therapist.pk:
+        raise NotFoundError
+    if booking.status != BookingStatus.BOOKED or booking.slot.start_at > timezone.now() - SESSION:
+        raise WrongStateError
+    locked = {
+        account.pk: account
+        for account in Account.objects.select_for_update()
+        .filter(pk__in=[booking.client_id, therapist.pk, recipient_id], is_active=True)
+        .order_by("pk")
+    }
+    if len(locked) != 3 or _approved().filter(pk__in=[therapist.pk, recipient_id]).count() != 2:
+        raise NotFoundError
+    now = timezone.now()
+    existing = Referral.objects.filter(booking=booking, recipient_id=recipient_id)
+    _close(existing.filter(expires_at__lte=now), now)
+    if existing.exclude(status=ReferralStatus.CLOSED).exists():
+        raise WrongStateError
+    summary = notes.confirmed_for_referral(therapist, booking_id)
+    item = Referral(booking=booking, recipient_id=recipient_id, expires_at=now + DURATION)
+    item.snapshot_ct = seal(locked[booking.client_id], _location(item), summary.encode())
+    item.save(force_insert=True)
+    return item.pk
+
+
+def _lock_client_referral(client: Account, identity: UUID) -> Referral:
+    require_role(client, Role.CLIENT)
+    item = (
+        Referral.objects.select_for_update(of=("self",))
+        .filter(pk=identity, booking__client=client, booking__client__is_active=True)
+        .first()
+    )
+    if item is None:
+        raise NotFoundError
+    return item
+
+
+@transaction.atomic
+def approve(client: Account, identity: UUID, version: str) -> None:
+    item = _lock_client_referral(client, identity)
+    if version != REFERRAL_VERSION:
+        raise OutdatedVersionError
+    now = timezone.now()
+    if item.expires_at <= now or not _approved().filter(pk=item.recipient_id).exists():
+        raise WrongStateError
+    if item.status == ReferralStatus.SHARED and item.version == version:
+        return
+    if item.status != ReferralStatus.PROPOSED or item.snapshot_ct is None:
+        raise WrongStateError
+    item.status = ReferralStatus.SHARED
+    item.version = version
+    item.shared_at = now
+    item.expires_at = now + DURATION
+    item.save(update_fields=["status", "version", "shared_at", "expires_at"])
+
+
+@transaction.atomic
+def withdraw(client: Account, identity: UUID) -> None:
+    item = _lock_client_referral(client, identity)
+    _close(Referral.objects.filter(pk=item.pk), timezone.now())
+
+
+@transaction.atomic
+def detail(actor: Account, identity: UUID) -> tuple[Entry, str | None]:
+    item = (
+        _visible(actor)
+        .select_for_update(of=("self",))
+        .select_related("booking__client")
+        .filter(pk=identity)
+        .first()
+    )
+    if item is None:
+        raise NotFoundError
+    entry = _metadata(item, actor)
+    if entry.received and entry.status != ReferralStatus.SHARED:
+        raise NotFoundError
+    if item.snapshot_ct is None or entry.status == ReferralStatus.CLOSED:
+        return entry, None
+    owner = item.booking.client
+    if not entry.received and actor.pk != owner.pk:
+        return entry, None
+    grant = authorize(actor, owner, Purpose.REFERRAL, resource=item.pk)
+    return entry, unseal(grant, owner, _location(item), bytes(item.snapshot_ct)).decode()
+
+
+def expire() -> int:
+    now = timezone.now()
+    return _close(Referral.objects.filter(expires_at__lte=now), now)
+
+
+def forget(account: Account) -> None:
+    Referral.objects.filter(
+        Q(booking__client=account) | Q(booking__slot__therapist=account) | Q(recipient=account)
+    ).delete()

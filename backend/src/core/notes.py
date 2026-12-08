@@ -237,6 +237,18 @@ def for_client(client: Account, booking_id: UUID) -> str:
     return _summary(note, client)
 
 
+def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:
+    note = (
+        _therapists(therapist)
+        .defer("transcript_ct")
+        .filter(pk=booking_id, status=NoteStatus.CONFIRMED)
+        .first()
+    )
+    if note is None:
+        raise NotFoundError
+    return _summary(note, therapist)
+
+
 def _unconfirmed() -> QuerySet[SessionNote]:
     return SessionNote.objects.exclude(status=NoteStatus.CONFIRMED)
 
