@@ -1,13 +1,14 @@
 """Client-only encrypted text and voice journal entries."""
 
-from datetime import date, time
+from dataclasses import dataclass
+from datetime import date, time, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from core.access import Grant, authorize, seal, unseal
@@ -23,7 +24,7 @@ from core.models import (
     Purpose,
     Role,
 )
-from core.planner_dates import at_tehran_time, validate_deadline
+from core.planner_dates import at_tehran_time, tehran_today, validate_deadline
 from core.verification import require_role
 
 AUDIO_LIMIT = 2 * 1024 * 1024
@@ -126,6 +127,53 @@ def list_dates(owner: Account, category: Category | None = None) -> QuerySet[Jou
     if category is not None:
         entries = entries.filter(category_index=_category_index(owner, category))
     return entries.defer("body_ct", "audio_ct", "category_ct").order_by("-created_at", "-id")
+
+
+@dataclass(frozen=True)
+class ActivityWindow:
+    start_on: date
+    end_on: date
+    categories: dict[Category, int]
+    uncategorized: int
+
+
+def category_activity(owner: Account) -> list[ActivityWindow]:
+    require_role(owner, Role.CLIENT)
+    authorize(owner, owner, Purpose.JOURNAL)
+    end = tehran_today() + timedelta(days=1)
+    week = timedelta(days=7)
+    starts = [end - weeks * week for weeks in range(4, 0, -1)]
+    bounds = [at_tehran_time(day, time.min) for day in [*starts, end]]
+    count_fields = {
+        f"period_{index}": Count(
+            "id", filter=Q(created_at__gte=bounds[index], created_at__lt=bounds[index + 1])
+        )
+        for index in range(len(starts))
+    }
+    rows = (
+        JournalEntry.objects.filter(
+            owner=owner, owner__is_active=True, created_at__gte=bounds[0], created_at__lt=bounds[-1]
+        )
+        .values("category_index")
+        .annotate(**count_fields)
+    )
+    counts: dict[str | None, dict[str, int]] = {
+        row["category_index"]: {field: cast(int, row.get(field, 0)) for field in count_fields}
+        for row in rows
+    }
+    categories = {
+        category: counts.get(_category_index(owner, category), {}) for category in Category
+    }
+    uncategorized = counts.get(None, {})
+    return [
+        ActivityWindow(
+            start,
+            start + timedelta(days=6),
+            {category: row.get(field, 0) for category, row in categories.items()},
+            uncategorized.get(field, 0),
+        )
+        for start, field in zip(starts, count_fields, strict=True)
+    ]
 
 
 def _own_entry(owner: Account, entry_id: UUID, *skip: str) -> JournalEntry:

@@ -36,6 +36,13 @@ class CategoryChoice(Schema):
     category: journal.Category | None
 
 
+class ActivityWindow(Schema):
+    start_on: date
+    end_on: date
+    categories: dict[journal.Category, int]
+    uncategorized: int
+
+
 class AudioText(Schema):
     body: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
 
@@ -100,6 +107,12 @@ def browse(
 ) -> QuerySet[JournalEntry]:
     response["Cache-Control"] = "no-store"
     return journal.list_dates(current(request).account, payload.category)
+
+
+@router.get("/me/journal/activity", response=list[ActivityWindow])
+def category_activity(request: HttpRequest, response: HttpResponse) -> list[journal.ActivityWindow]:
+    response["Cache-Control"] = "no-store"
+    return journal.category_activity(current(request).account)
 
 
 @router.post("/me/journal", response={201: EntryDate})
