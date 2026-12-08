@@ -63,6 +63,14 @@ class Booking(models.Model):
         return str(self.pk)
 
 
+class SessionAttendance(models.Model):
+    booking = models.OneToOneField(Booking, on_delete=models.CASCADE, primary_key=True)
+    result_ct = models.BinaryField()
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class SessionAiConsent(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
     account = models.ForeignKey(Account, on_delete=models.PROTECT)

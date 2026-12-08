@@ -6,6 +6,7 @@ import {
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
+import { renderSessionAttendance } from "./session-attendance.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
 import { careGoalsPanel } from "./care-goals.js";
@@ -197,6 +198,7 @@ async function renderBookings(view, ctx) {
   if (sub === "receipts") return renderPaymentReceipts(view, bookingId);
   if (sub === "pending-payments") return renderPendingPayments(view, ctx.paymentSandbox);
   if (sub === "feedback" && bookingId) return renderSessionFeedback(view, bookingId);
+  if (sub === "attendance" && bookingId) return renderSessionAttendance(view, bookingId, false);
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();
   // A session stays here while its call is open (SPEC-0005), not only until it starts.
@@ -242,6 +244,8 @@ async function renderBookings(view, ctx) {
             STATUS[b.status][1]),
         b.feedback_available && h("a", { class: "btn ghost small",
           href: `#bookings/feedback/${encodeURIComponent(b.id)}` }, "ارزیابی جلسه"),
+        b.status === "booked" && h("a", { class: "btn ghost small",
+          href: `#bookings/attendance/${encodeURIComponent(b.id)}` }, "وضعیت برگزاری"),
         b.status === "booked" && b.therapist_name && h("a", {
           class: "btn ghost small", href: `#find/${encodeURIComponent(b.therapist_id)}`,
         }, "رزرو دوباره")))))] : []),

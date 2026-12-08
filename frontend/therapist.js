@@ -9,6 +9,7 @@ import { callOpen, renderCall } from "./call.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
+import { renderSessionAttendance } from "./session-attendance.js";
 
 export const STATUS = {
   draft: ["پیش‌نویس", ""],
@@ -261,6 +262,7 @@ async function openNote(item, n, ctx) {
 async function renderNotes(view, ctx) {
   const [, sub, booking] = location.hash.split("/");
   if (sub === "assessment" && booking) return renderAssessmentEditor(view, booking);
+  if (sub === "attendance" && booking) return renderSessionAttendance(view, booking, true);
   const panel = h("section", { class: "card" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel,
     careGoalsPanel({ therapist: true }));
@@ -272,12 +274,16 @@ async function renderNotes(view, ctx) {
     const open = h("button", { class: "btn ghost small", type: "button",
       onclick: () => busy(open, async () => { await openNote(item, n, ctx); open.remove(); }) },
     n.status === "manual" ? "نوشتن خلاصه" : "باز کردن");
-    const assessment = Date.parse(n.start_at) <= Date.now() && !callOpen(n.start_at) && h("a", {
+    const closed = Date.parse(n.start_at) <= Date.now() && !callOpen(n.start_at);
+    const assessment = closed && h("a", {
       class: "btn ghost small", href: `#notes/assessment/${encodeURIComponent(n.booking_id)}`,
     }, "نتیجهٔ ارزیابی");
+    const attendance = closed && h("a", {
+      class: "btn ghost small", href: `#notes/attendance/${encodeURIComponent(n.booking_id)}`,
+    }, "وضعیت برگزاری");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
       n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
-      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment);
+      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment, attendance);
     return item;
   });
   panel.replaceChildren(items.length ? h("ul", { class: "docs" }, items)

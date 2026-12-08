@@ -37,6 +37,7 @@ WRITTEN_OPINION_VERSION = "written-opinion-draft-1"
 OPINION_SHARE_VERSION = "share-written-opinion-draft-1"
 VISIBLE_CLINICAL_READS = (
     Purpose.SESSION_NOTE,
+    Purpose.SESSION_ATTENDANCE,
     Purpose.EXERCISE,
     Purpose.JOURNAL_SHARE,
     Purpose.REFERRAL,
@@ -156,7 +157,7 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
                 client=subject, slot__therapist=actor, status=BookingStatus.BOOKED
             ).exists()
         )
-    if purpose in (Purpose.CARE_GOAL, Purpose.ASSESSMENT):
+    if purpose in (Purpose.CARE_GOAL, Purpose.ASSESSMENT, Purpose.SESSION_ATTENDANCE):
         return (
             resource is not None
             and actor.role == Role.THERAPIST

@@ -18,6 +18,7 @@ from core.models.booking import (
     NoteStatus,
     Party,
     SessionAiConsent,
+    SessionAttendance,
     SessionNote,
     Slot,
 )
@@ -87,6 +88,7 @@ __all__ = [
     "Review",
     "Role",
     "SessionAiConsent",
+    "SessionAttendance",
     "SessionFeedback",
     "SessionNote",
     "SignInCode",

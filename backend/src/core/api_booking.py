@@ -8,7 +8,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import AwareDatetime, Field
 
-from core import booking, booking_calendar, session_feedback
+from core import booking, booking_calendar, session_attendance, session_feedback
 from core.auth import current
 from core.models import Booking, BookingStatus, Slot
 
@@ -74,6 +74,10 @@ class FeedbackOut(FeedbackCriteria):
     score: int | None
 
 
+class Attendance(Schema):
+    result: session_attendance.Result | None
+
+
 def _booking_out(b: Booking) -> BookingOut:
     return BookingOut(
         id=b.pk,
@@ -122,6 +126,21 @@ def my_bookings(request: HttpRequest) -> list[BookingOut]:
 def read_feedback(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> FeedbackOut:
     response["Cache-Control"] = "no-store"
     return FeedbackOut.model_validate(session_feedback.read(current(request).account, booking_id))
+
+
+@router.get("/bookings/{booking_id}/attendance", response=Attendance)
+def attendance(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> Attendance:
+    response["Cache-Control"] = "no-store"
+    return Attendance(result=session_attendance.read(current(request).account, booking_id))
+
+
+@router.put("/bookings/{booking_id}/attendance", response={204: None})
+def save_attendance(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: Attendance
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_attendance.save(current(request).account, booking_id, payload.result)
+    return Status(204, None)
 
 
 @router.put("/me/bookings/{booking_id}/feedback", response={204: None})
