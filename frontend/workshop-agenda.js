@@ -1,4 +1,5 @@
 import { api, busy, faDateTime, field, h } from "./lib.js";
+import { calendarReminderDownload } from "./calendar-reminder-download.js";
 
 export const WORKSHOP_STAGE_LABELS = {
   welcome: "آغاز و معرفی",
@@ -61,6 +62,9 @@ export function workshopAgenda(identity, organizer = false) {
       h("time", { datetime: stage.start_at }, faDateTime(stage.start_at))));
     body.replaceChildren(rows.length ? h("ol", { class: "docs" }, rows)
       : h("p", { class: "muted" }, "هنوز برنامهٔ زمانی برای این کارگاه ثبت نشده است."));
+    if (stages.some((stage) => Date.parse(stage.start_at) > Date.now())) {
+      body.append(calendarReminderDownload(`${path}/calendar`, "workshop-stages.ics", "در زمان شروع مرحله"));
+    }
   }
   panel.addEventListener("toggle", () => {
     if (panel.open) busy(summary, load);

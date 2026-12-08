@@ -49,3 +49,14 @@ def attendee(
 ) -> list[workshop_agenda.Scheduled]:
     response["Cache-Control"] = "no-store"
     return workshop_agenda.attendee(current(request).account, identity)
+
+
+@router.get("/workshops/{identity}/agenda/calendar")
+def calendar(
+    request: HttpRequest, identity: UUID, minutes_before: Annotated[int, Field(ge=0, le=120)] = 30
+) -> HttpResponse:
+    contents = workshop_agenda.calendar(current(request).account, identity, minutes_before)
+    response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="workshop-stages.ics"'
+    return response
