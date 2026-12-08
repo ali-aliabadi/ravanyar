@@ -53,6 +53,12 @@ def test_care_timeline_lists_owned_metadata_and_pages_across_entry_types(
     older = get(f"{PATH}?page=2", client)
     assert recent["Cache-Control"] == "no-store"
     assert recent.json()["count"] == older.json()["count"] == 23
+    filtered = get(f"{PATH}?kind=assessment", client)
+    assert filtered.json()["count"] == 1
+    assert filtered.json()["items"][0]["kind"] == "assessment"
+    assert get(f"{PATH}?kind=exercise", client).json()["count"] == 20
+    assert get(f"{PATH}?kind=referral_ended", client).json() == {"items": [], "count": 0}
+    assert get(f"{PATH}?kind=unknown", client).status_code == 422
     assert len(recent.json()["items"]) == 20
     tail = older.json()["items"]
     assert [row["kind"] for row in tail] == ["goal", "assessment", "session_note"]

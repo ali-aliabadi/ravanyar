@@ -55,7 +55,7 @@ def _entries(
     return cast("QuerySet[Model, tuple[UUID, UUID, datetime, str]]", projection)
 
 
-def for_client(client: Account, number: int) -> tuple[list[Event], int]:
+def for_client(client: Account, number: int, kind: Kind | None = None) -> tuple[list[Event], int]:
     require_role(client, Role.CLIENT)
     authorize(client, client, Purpose.RECORD_TIMELINE)
     owned = {"booking__client": client, "booking__client__is_active": True}
@@ -75,9 +75,20 @@ def for_client(client: Account, number: int) -> tuple[list[Event], int]:
     )
     referrals = _entries(shared, Kind.REFERRAL_SHARED, "shared_at")
     access_ends = _entries(ended, Kind.REFERRAL_ENDED, "ended_at")
-    ordered = notes.union(assessments, goals, exercises, referrals, access_ends, all=True).order_by(
-        "-timeline_at", "timeline_kind", "pk"
+    by_kind = {
+        Kind.SESSION_NOTE: notes,
+        Kind.ASSESSMENT: assessments,
+        Kind.GOAL: goals,
+        Kind.EXERCISE: exercises,
+        Kind.REFERRAL_SHARED: referrals,
+        Kind.REFERRAL_ENDED: access_ends,
+    }
+    selected = (
+        by_kind[kind]
+        if kind is not None
+        else notes.union(assessments, goals, exercises, referrals, access_ends, all=True)
     )
+    ordered = selected.order_by("-timeline_at", "timeline_kind", "pk")
     page = Paginator(ordered, 20).get_page(number)
     return [
         Event(Kind(kind), entry, booking, at) for entry, booking, at, kind in page.object_list

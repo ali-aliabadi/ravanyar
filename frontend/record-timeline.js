@@ -1,4 +1,4 @@
-import { api, busy, faDateTime, h } from "./lib.js";
+import { api, busy, faDateTime, field, h } from "./lib.js";
 
 const PAGE_SIZE = 20;
 const referralLink = (event) => `#referrals/${encodeURIComponent(event.entry_id)}`;
@@ -13,13 +13,18 @@ const SECTIONS = {
 
 export async function renderRecordTimeline(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
+  const filter = h("select", {}, h("option", { value: "" }, "همهٔ رویدادها"),
+    Object.entries(SECTIONS).map(([kind, [label]]) => h("option", { value: kind }, label)));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رویدادهای پرونده"),
-    h("a", { class: "btn ghost small", href: "#record" }, "بازگشت به پرونده")), panel);
+    h("a", { class: "btn ghost small", href: "#record" }, "بازگشت به پرونده")),
+    h("div", { class: "card" }, field("نوع رویداد", filter)), panel);
   let latest = 0;
 
   async function load(page) {
     const request = ++latest;
-    const { items, count } = await api("GET", `/me/record/timeline?page=${page}`);
+    const query = new URLSearchParams({ page });
+    if (filter.value) query.set("kind", filter.value);
+    const { items, count } = await api("GET", `/me/record/timeline?${query}`);
     if (!panel.isConnected || request !== latest) return;
     if (page > 1 && count <= (page - 1) * PAGE_SIZE) return load(page - 1);
     const rows = items.map((event) => {
@@ -30,10 +35,12 @@ export async function renderRecordTimeline(view) {
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, "هنوز رویدادی در پرونده ثبت نشده است."),
+      : h("p", { class: "muted" }, filter.value
+        ? "رویدادی از این نوع ثبت نشده است." : "هنوز رویدادی در پرونده ثبت نشده است."),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
 
+  filter.addEventListener("change", () => busy(null, () => load(1)));
   await load(1);
 }
