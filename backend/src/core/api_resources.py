@@ -20,6 +20,11 @@ class Progress(Schema):
     items: dict[ResourceId, Feedback | None]
 
 
+class DismissalChange(Schema):
+    resource: ResourceId
+    dismissed: StrictBool
+
+
 class ProgressChange(Schema):
     complete: StrictBool
     feedback: Feedback | None = None
@@ -89,6 +94,21 @@ def own_topics(request: HttpRequest, response: HttpResponse) -> Topics:
 def set_topics(request: HttpRequest, response: HttpResponse, payload: Topics) -> Status[None]:
     response["Cache-Control"] = "no-store"
     resources.set_topics(current(request).account, payload.topics)
+    return Status(204, None)
+
+
+@router.get("/me/explore-dismissals", response=list[ResourceId])
+def own_dismissals(request: HttpRequest, response: HttpResponse) -> list[ResourceId]:
+    response["Cache-Control"] = "no-store"
+    return resources.dismissals(current(request).account)
+
+
+@router.put("/me/explore-dismissals", response={204: None})
+def set_dismissal(
+    request: HttpRequest, response: HttpResponse, payload: DismissalChange
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    resources.set_dismissal(current(request).account, payload.resource, payload.dismissed)
     return Status(204, None)
 
 

@@ -9,6 +9,7 @@ const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", time
 const REVIEW_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
 const PREFERENCES = "/me/explore-preferences";
 const PROGRESS = "/me/explore-progress";
+const DISMISSALS = "/me/explore-dismissals";
 const QUESTIONS = [
   {
     source: "stress-questions",
@@ -69,21 +70,53 @@ async function renderExplore(view) {
   const save = h("button", { class: "btn primary small", type: "submit", disabled: true }, "ذخیرهٔ موضوع‌ها");
   const clear = h("button", { class: "btn ghost small", type: "button", hidden: true }, "خاموش کردن پیشنهادها");
   const form = h("form", { class: "stack" }, inputs, h("div", { class: "row" }, save, clear));
-  const preferences = h("details", { class: "card" }, h("summary", {}, "تنظیم پیشنهادها"), form);
+  const preferenceSummary = h("summary", {}, "تنظیم پیشنهادها");
+  const hiddenList = h("ul", { class: "docs", "aria-label": "منابع پنهان‌شده از پیشنهادها", hidden: true });
+  const preferences = h("details", { class: "card" }, preferenceSummary, form, hiddenList);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
     h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی")),
     preferences, h("div", { class: "card explore-filters" }, field("موضوع", topic), field("قالب", format),
       field("مخاطب", audience), field("سطح مطالعه", difficulty)), resources);
-  const [catalog, settings, reading] = await Promise.all([
+  const [catalog, settings, reading, dismissed] = await Promise.all([
     api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
+    api("GET", DISMISSALS),
   ]);
   if (!resources.isConnected) return;
   const questions = learningQuestions(catalog);
   if (questions) preferences.before(questions);
   inputs.disabled = save.disabled = false;
   let saved = new Set(settings.topics);
+  const hidden = new Set(dismissed);
   const progress = new Map(Object.entries(reading?.items ?? {}));
   const updating = new Set();
+  let changingDismissal = false;
+
+  function dismissalButton(resource, dismiss) {
+    return h("button", { type: "button", class: "btn ghost small",
+      onclick: (event) => busy(event.currentTarget, async () => {
+        if (changingDismissal || inputs.disabled) return;
+        changingDismissal = save.disabled = clear.disabled = true;
+        try {
+          await api("PUT", DISMISSALS, { resource: resource.id, dismissed: dismiss });
+          if (dismiss) hidden.add(resource.id);
+          else hidden.delete(resource.id);
+          if (!resources.isConnected) return;
+          renderHidden();
+          filter();
+          (dismiss ? topic : (hiddenList.querySelector("button") ?? preferenceSummary)).focus();
+        } finally {
+          changingDismissal = save.disabled = clear.disabled = false;
+        }
+      }),
+    }, dismiss ? "پنهان کردن از پیشنهادها" : "بازگرداندن به پیشنهادها");
+  }
+
+  function renderHidden() {
+    const items = catalog.filter((resource) => hidden.has(resource.id));
+    hiddenList.hidden = items.length === 0;
+    hiddenList.replaceChildren(...items.map((resource) => h("li", {},
+      h("span", {}, resource.title), dismissalButton(resource, false))));
+  }
 
   function progressControls(resource) {
     const completed = progress.has(resource.id);
@@ -123,7 +156,7 @@ async function renderExplore(view) {
       if (format.value !== "all" && format.value !== resource.format) return false;
       if (audience.value !== "all" && audience.value !== resource.audience) return false;
       if (difficulty.value !== "all" && difficulty.value !== resource.difficulty) return false;
-      if (topic.value === "recommended") return saved.has(resource.topic);
+      if (topic.value === "recommended") return saved.has(resource.topic) && !hidden.has(resource.id);
       return topic.value === "all" || resource.topic === topic.value;
     });
     if (!matching.length) {
@@ -139,7 +172,8 @@ async function renderExplore(view) {
       resource.editorial_reviewed_at && h("small", { class: "muted" }, "بازبینی فهرست روان‌یار در ",
         h("time", { datetime: resource.editorial_reviewed_at }, REVIEW_DATE.format(new Date(resource.editorial_reviewed_at)))),
       h("p", { class: "muted" }, resource.description),
-      h("div", {}, resourceLink(resource, "باز کردن منبع")),
+      h("div", { class: "row" }, resourceLink(resource, "باز کردن منبع"),
+        topic.value === "recommended" && dismissalButton(resource, true)),
       reading && progressControls(resource))));
   }
 
@@ -162,6 +196,8 @@ async function renderExplore(view) {
       await api("PUT", PREFERENCES, { topics });
       if (!form.isConnected) return;
       saved = new Set(topics);
+      if (!saved.size) hidden.clear();
+      renderHidden();
       applyPreferences();
       toast(topics.length ? "موضوع‌ها ذخیره شدند." : "پیشنهادها خاموش شدند.", true);
     } finally {
@@ -175,6 +211,7 @@ async function renderExplore(view) {
     busy(save, () => persist(choices.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value)));
   });
   clear.addEventListener("click", () => busy(clear, () => persist([])));
+  renderHidden();
   applyPreferences();
 }
 

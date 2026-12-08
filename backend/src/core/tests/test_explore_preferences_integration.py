@@ -41,3 +41,47 @@ def test_explore_topics_are_explicit_private_and_clearable(sign_in: Callable[...
     assert app.delete("/api/me", **owner).status_code == 204
     account.refresh_from_db()
     assert account.explore_topics_ct is None and account.wrapped_key is None
+
+
+def test_explore_dismissals_are_reversible_and_clear_with_preferences(
+    sign_in: Callable[..., str],
+) -> None:
+    phone = make_phone(908)
+    owner = bearer(sign_in(phone))
+    other = bearer(sign_in(make_phone(909)))
+    therapist = bearer(sign_in(make_phone(910), role="therapist"))
+    app = Client()
+    hidden = "/api/me/explore-dismissals"
+    selection = {"resource": "sleep-guide", "dismissed": True}
+    assert app.get(hidden, **owner).json() == []
+    assert app.put(hidden, selection, JSON, **owner).status_code == 409
+    assert app.put(PATH, {"topics": ["sleep"]}, JSON, **owner).status_code == 204
+    assert app.put(hidden, selection | {"resource": "invented"}, JSON, **owner).status_code == 422
+    assert (
+        app.put(hidden, selection | {"resource": "mental-health"}, JSON, **owner).status_code == 409
+    )
+    assert app.put(hidden, selection, JSON, **therapist).status_code == 403
+    assert app.get(hidden, **therapist).status_code == 403
+    assert app.put(hidden, selection, JSON, **owner).status_code == 204
+    assert app.put(hidden, selection, JSON, **owner).status_code == 204
+    response = app.get(hidden, **owner)
+    assert response.json() == ["sleep-guide"] and response["Cache-Control"] == "no-store"
+    assert app.get(hidden, **other).json() == []
+    assert "sleep-guide" in [item["id"] for item in app.get("/api/resources", **owner).json()]
+    account = Account.objects.get(phone_index=blind_index(phone))
+    assert account.explore_dismissals_ct is not None
+    assert b"sleep-guide" not in bytes(account.explore_dismissals_ct)
+    assert app.put(PATH, {"topics": ["stress", "sleep"]}, JSON, **owner).status_code == 204
+    assert app.get(hidden, **owner).json() == ["sleep-guide"]
+    assert app.put(hidden, selection | {"dismissed": False}, JSON, **owner).status_code == 204
+    assert app.get(hidden, **owner).json() == []
+    assert app.put(hidden, selection, JSON, **owner).status_code == 204
+    assert app.put(PATH, {"topics": []}, JSON, **owner).status_code == 204
+    account.refresh_from_db()
+    assert account.explore_dismissals_ct is None
+    assert app.get(hidden, **owner).json() == []
+    assert app.put(PATH, {"topics": ["sleep"]}, JSON, **owner).status_code == 204
+    assert app.put(hidden, selection, JSON, **owner).status_code == 204
+    assert app.delete("/api/me", **owner).status_code == 204
+    account.refresh_from_db()
+    assert account.explore_dismissals_ct is None and account.wrapped_key is None
