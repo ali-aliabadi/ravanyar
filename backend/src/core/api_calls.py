@@ -55,6 +55,25 @@ class TechnicalReportOut(Schema):
     can_submit: bool
     category: appointment_support.Category | None
     submitted_at: datetime | None
+    shared_at: datetime | None
+    reviewed_at: datetime | None
+    review_version: str
+
+
+class TechnicalReviewConsent(Schema):
+    version: Annotated[str, StringConstraints(max_length=32)]
+    category: appointment_support.Category
+
+
+class TechnicalReviewOut(Schema):
+    id: UUID
+    category: appointment_support.Category
+    shared_at: datetime
+
+
+class TechnicalReviewPage(Schema):
+    items: list[TechnicalReviewOut]
+    count: int
 
 
 class ConsentState(Schema):
@@ -138,6 +157,39 @@ def submit_technical_report(
 @router.delete("/bookings/{booking_id}/technical-report", response={204: None})
 def withdraw_technical_report(request: HttpRequest, booking_id: UUID) -> Status[None]:
     appointment_support.withdraw(current(request).account, booking_id)
+    return Status(204, None)
+
+
+@router.put("/bookings/{booking_id}/technical-report/review", response={204: None})
+def share_technical_report(
+    request: HttpRequest, booking_id: UUID, payload: TechnicalReviewConsent
+) -> Status[None]:
+    appointment_support.share_for_review(
+        current(request).account, booking_id, payload.version, payload.category
+    )
+    return Status(204, None)
+
+
+@router.delete("/bookings/{booking_id}/technical-report/review", response={204: None})
+def withdraw_technical_review(request: HttpRequest, booking_id: UUID) -> Status[None]:
+    appointment_support.withdraw_review(current(request).account, booking_id)
+    return Status(204, None)
+
+
+@router.get("/admin/appointment-support-reviews", response=TechnicalReviewPage)
+def appointment_support_queue(
+    request: HttpRequest, response: HttpResponse, page: Annotated[int, Field(ge=1)] = 1
+) -> TechnicalReviewPage:
+    response["Cache-Control"] = "no-store"
+    items, count = appointment_support.review_queue(current(request).account, page)
+    return TechnicalReviewPage(
+        items=[TechnicalReviewOut.model_validate(row) for row in items], count=count
+    )
+
+
+@router.post("/admin/appointment-support-reviews/{review_id}", response={204: None})
+def acknowledge_technical_review(request: HttpRequest, review_id: UUID) -> Status[None]:
+    appointment_support.acknowledge(current(request).account, review_id)
     return Status(204, None)
 
 

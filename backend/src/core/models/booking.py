@@ -72,11 +72,17 @@ class SessionAttendance(models.Model):
 
 
 class AppointmentTechnicalReport(models.Model):
+    REVIEW_VERSION = "technical-review-draft-1"
+
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE)
     reporter = models.ForeignKey(Account, on_delete=models.CASCADE)
     category_ct = models.BinaryField()
     submitted_at = models.DateTimeField(auto_now_add=True)
+    review_version = models.CharField(max_length=32, blank=True, default="")
+    review_id = models.UUIDField(unique=True, null=True)
+    shared_at = models.DateTimeField(null=True)
+    reviewed_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (
