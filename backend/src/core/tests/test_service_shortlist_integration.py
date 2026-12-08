@@ -55,13 +55,17 @@ def test_shortlist_keeps_only_current_public_details_and_is_owner_private(
         subject=account, actor=account, purpose=Purpose.SERVICE_SHORTLIST
     ).exists()
     CatalogProduct.objects.filter(pk=service.pk).update(provider_url="https://example.test/updated")
-    assert http.get(PATH, **owner).json() == [{"id": str(service.pk), "listing": None}]
+    assert http.get(PATH, **owner).json() == [
+        {"id": str(service.pk), "listing": None, "status": "saved"}
+    ]
     assert http.put(path, payload, "application/json", **owner).status_code == 409
     current = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
     assert http.put(path, {"revision": current}, "application/json", **owner).status_code == 204
     assert http.get(PATH, **owner).json()[0]["listing"]["provider_url"].endswith("/updated")
     CatalogProduct.objects.filter(pk=service.pk).update(published_at=None)
-    assert http.get(PATH, **owner).json() == [{"id": str(service.pk), "listing": None}]
+    assert http.get(PATH, **owner).json() == [
+        {"id": str(service.pk), "listing": None, "status": "saved"}
+    ]
     assert http.delete(path, **owner).status_code == 204
     assert http.delete(path, **owner).status_code == 204
     account.refresh_from_db()
@@ -71,3 +75,47 @@ def test_shortlist_keeps_only_current_public_details_and_is_owner_private(
     assert http.delete("/api/me", **owner).status_code == 204
     account.refresh_from_db()
     assert account.service_shortlist_ct is None and account.wrapped_key is None
+
+
+def test_follow_up_changes_require_an_own_current_saved_revision(
+    sign_in: Callable[..., str],
+) -> None:
+    owner = bearer(sign_in(make_phone(1113)))
+    other = bearer(sign_in(make_phone(1114)))
+    http = Client()
+    service = CatalogProduct.objects.create(
+        title="Synthetic service",
+        description="Synthetic description",
+        seller_name="Synthetic provider",
+        kind="legal",
+        published_at=timezone.now(),
+        provider_url="https://example.test/service",
+    )
+    saved_path = f"{PATH}/{service.pk}"
+    status_path = f"{saved_path}/status"
+    revision = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    payload = {"revision": revision, "status": "contacted"}
+    assert http.put(status_path, payload, "application/json", **owner).status_code == 404
+    assert (
+        http.put(saved_path, {"revision": revision}, "application/json", **owner).status_code == 204
+    )
+    assert http.get(PATH, **owner).json()[0]["status"] == "saved"
+    assert http.put(status_path, payload, "application/json", **other).status_code == 404
+    assert (
+        http.put(
+            status_path, payload | {"status": "other"}, "application/json", **owner
+        ).status_code
+        == 422
+    )
+    assert http.put(status_path, payload, "application/json", **owner).status_code == 204
+    assert (
+        http.put(saved_path, {"revision": revision}, "application/json", **owner).status_code == 204
+    )
+    assert http.get(PATH, **owner).json()[0]["status"] == "contacted"
+    CatalogProduct.objects.filter(pk=service.pk).update(title="Updated synthetic service")
+    assert http.put(status_path, payload, "application/json", **owner).status_code == 409
+    current = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    assert (
+        http.put(saved_path, {"revision": current}, "application/json", **owner).status_code == 204
+    )
+    assert http.get(PATH, **owner).json()[0]["status"] == "saved"
