@@ -1,4 +1,5 @@
-import { api, busy, chip, confirmAction, download, fa, faDateTime, faDay, faTime, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDateTime, faDay, faTime, h } from "./lib.js";
+import { calendarReminderDownload } from "./calendar-reminder-download.js";
 import { workshopBreakoutExercise, workshopFollowUp, workshopHandout, workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 import { WORKSHOP_CHECKOUTS, workshopCheckoutButton } from "./workshop-checkout.js";
@@ -9,17 +10,6 @@ export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybri
 const STATUS = {
   reserved: ["صندلی رزرو شد", "ok"], cancelled: ["رزرو را لغو کردید", "off"], withdrawn: ["کارگاه لغو شد", "off"],
 };
-
-function workshopCalendar(id) {
-  const offset = h("select", {}, h("option", { value: 0 }, "در آغاز کارگاه"),
-    h("option", { value: 15 }, "۱۵ دقیقه قبل"), h("option", { value: 30, selected: true }, "۳۰ دقیقه قبل"),
-    h("option", { value: 60 }, "یک ساعت قبل"));
-  const button = h("button", { type: "button", class: "btn ghost small", onclick: (event) =>
-    busy(event.currentTarget, () => download(
-      `/workshops/${encodeURIComponent(id)}/calendar?minutes_before=${offset.value}`, "workshop.ics")),
-  }, "افزودن به تقویم");
-  return h("div", { class: "row" }, field("زمان اعلان تقویم", offset), button);
-}
 
 export function registrationControls(item, refresh, sandbox = false) {
   const id = item.workshop_id ?? item.id;
@@ -42,7 +32,8 @@ export function registrationControls(item, refresh, sandbox = false) {
   }));
   const vacancy = item.seats_remaining;
   const priced = Boolean(item.price_rial);
-  const calendar = registered && workshopCalendar(id);
+  const calendar = registered && calendarReminderDownload(
+    `/workshops/${encodeURIComponent(id)}/calendar`, "workshop.ics", "در آغاز کارگاه");
   return h("div", { class: "row" }, registered && chip("رزرو شده", "ok"),
     !registered && vacancy === 0 && !item.checkout_on_hold && chip("ظرفیت تکمیل", "off"),
     !registered && vacancy > 0 && h("small", {}, `${fa(vacancy)} صندلی آزاد`),

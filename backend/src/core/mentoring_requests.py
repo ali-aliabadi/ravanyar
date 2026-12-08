@@ -85,7 +85,7 @@ def participant_rows(account: Account) -> QuerySet[MentorRequest]:
     raise NotFoundError
 
 
-def calendar(account: Account, identity: UUID) -> str:
+def calendar(account: Account, identity: UUID, minutes_before: int = 30) -> str:
     session = (
         participant_rows(account)
         .filter(pk=identity)
@@ -105,7 +105,7 @@ def calendar(account: Account, identity: UUID) -> str:
         created=confirmed,
         start=start,
         end=start + mentoring_schedule.ACADEMIC_SESSION,
-        reminder_minutes=30,
+        reminder_minutes=minutes_before,
     )
 
 
