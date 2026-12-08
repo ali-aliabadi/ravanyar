@@ -8,7 +8,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints
 
-from core import calls, notes, session_consent, session_preparation
+from core import appointment_support, calls, notes, session_consent, session_preparation
 from core.auth import current
 from core.models import Role
 
@@ -45,6 +45,16 @@ class NoteIn(Schema):
 class PreviousFollowUp(Schema):
     text: str | None
     start_at: datetime | None
+
+
+class TechnicalReportIn(Schema):
+    category: appointment_support.Category
+
+
+class TechnicalReportOut(Schema):
+    can_submit: bool
+    category: appointment_support.Category | None
+    submitted_at: datetime | None
 
 
 class ConsentState(Schema):
@@ -107,6 +117,28 @@ def previous_follow_up(
 ) -> session_preparation.PreviousFollowUp:
     response["Cache-Control"] = "no-store"
     return session_preparation.previous_follow_up(current(request).account, booking_id)
+
+
+@router.get("/bookings/{booking_id}/technical-report", response=TechnicalReportOut)
+def technical_report(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> appointment_support.Report:
+    response["Cache-Control"] = "no-store"
+    return appointment_support.read(current(request).account, booking_id)
+
+
+@router.put("/bookings/{booking_id}/technical-report", response={204: None})
+def submit_technical_report(
+    request: HttpRequest, booking_id: UUID, payload: TechnicalReportIn
+) -> Status[None]:
+    appointment_support.submit(current(request).account, booking_id, payload.category)
+    return Status(204, None)
+
+
+@router.delete("/bookings/{booking_id}/technical-report", response={204: None})
+def withdraw_technical_report(request: HttpRequest, booking_id: UUID) -> Status[None]:
+    appointment_support.withdraw(current(request).account, booking_id)
+    return Status(204, None)
 
 
 @router.get("/bookings/{booking_id}/note", response=NoteOut, exclude_none=True)

@@ -6,6 +6,7 @@ import {
   faTime, field, h, tehranDay, tehranIso, toast,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
+import { renderTechnicalReport, technicalReportLink } from "./appointment-support.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { previousFollowUpPanel } from "./session-preparation.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
@@ -160,6 +161,7 @@ function slotItem(s, ctx) {
       class: "btn primary small", onclick: () => { location.hash = `slots/call/${s.booking_id}`; },
     }, "ورود به جلسه"),
     s.state === "booked" && future && !callOpen(s.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
+    s.state === "booked" && s.booking_id && callOpen(s.start_at) && technicalReportLink(s.booking_id, "slots"),
     s.state === "booked" && s.booking_id && h("a", { class: "btn ghost small",
       href: `#slots/prepare/${encodeURIComponent(s.booking_id)}` }, "آمادگی برای جلسه"),
     s.state === "open" && future && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
@@ -171,6 +173,7 @@ function slotItem(s, ctx) {
 async function renderSlots(view, ctx) {
   const [, sub, bookingId] = location.hash.split("/"); // #slots/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "slots");
+  if (sub === "support" && bookingId) return renderTechnicalReport(view, bookingId, "slots");
   if (sub === "prepare" && bookingId) {
     view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "آمادگی برای جلسه"),
       h("a", { class: "btn ghost small", href: "#slots" }, "بازگشت به زمان‌ها")),
@@ -272,6 +275,7 @@ async function renderNotes(view, ctx) {
   if (sub === "assessment" && booking) return renderAssessmentEditor(view, booking);
   if (sub === "attendance" && booking) return renderSessionAttendance(view, booking, true);
   if (sub === "feedback" && booking) return renderSharedFeedback(view, booking);
+  if (sub === "support" && booking) return renderTechnicalReport(view, booking, "notes");
   const panel = h("section", { class: "card" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel,
     careGoalsPanel({ therapist: true }));
@@ -295,7 +299,8 @@ async function renderNotes(view, ctx) {
     }, "امتیاز مشترک");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
       n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
-      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment, attendance, feedback);
+      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment, attendance, feedback,
+      closed && technicalReportLink(n.booking_id, "notes"));
     return item;
   });
   panel.replaceChildren(items.length ? h("ul", { class: "docs" }, items)
