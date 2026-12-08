@@ -5,6 +5,7 @@ import { h } from "./lib.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
 import { renderResearchReadings } from "./research-readings.js";
 import { renderStudyCases } from "./study-cases.js";
+import { renderTrustedContact } from "./trusted-contact.js";
 import { renderWorkplaceGuide } from "./workplace-programs.js";
 
 const GUIDES = {
@@ -54,6 +55,7 @@ export const guide = {
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
     if (location.hash === "#guide/child-centres") return renderChildCentreTraining(view);
     if (location.hash === "#guide/workplace" && me.role === "client") return renderWorkplaceGuide(view);
+    if (location.hash === "#guide/trusted-contact" && me.role === "client") return renderTrustedContact(view);
     const { title, steps } = GUIDES[me.role];
     view.replaceChildren(
       h("div", { class: "hero" }, h("h1", {}, title),

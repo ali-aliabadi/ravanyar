@@ -80,6 +80,8 @@ function show(name) {
   }
   const signedIn = name === "account" || name === "view" || name === "consent";
   $("logout").hidden = !signedIn;
+  const trustedContact = $("urgent-help-trusted-contact");
+  if (trustedContact) trustedContact.hidden = !signedIn || name === "consent" || me?.role !== "client";
   $("tabs").hidden = !(name === "account" || name === "view");
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
@@ -273,19 +275,25 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveRecordProfile);
   window.addEventListener("pagehide", () => {
     const hash = location.hash;
-    if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/") || hash === "#record/assessments") {
+    if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
+        || hash === "#record/assessments" || hash === "#guide/trusted-contact") {
       $("screen-view").replaceChildren();
     }
   });
   window.addEventListener("pageshow", (event) => {
     const tab = location.hash.split("/")[0];
-    if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab) || location.hash.startsWith("#notes/assessment/"))) route();
+    if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab)
+        || location.hash.startsWith("#notes/assessment/") || location.hash === "#guide/trusted-contact")) route();
   });
   const checkout = new URLSearchParams(location.search).get("checkout");
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {
     history.replaceState(null, "", `${location.pathname}#bookings/checkout/${checkout}`);
   }
   $("urgent-help").addEventListener("click", () => $("urgent-help-dialog").showModal());
+  $("urgent-help-trusted-contact")?.addEventListener("click", () => {
+    $("urgent-help-dialog").close();
+    if (location.hash === "#guide/trusted-contact") document.querySelector("#screen-view h1")?.focus();
+  });
   $("phone-form").addEventListener("submit", (e) => {
     e.preventDefault();
     phone = $("phone").value.trim();

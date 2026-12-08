@@ -28,6 +28,7 @@ class Account(AbstractBaseUser):
     explore_topics_ct = models.BinaryField(null=True)
     reading_progress_ct = models.BinaryField(null=True)
     record_profile_ct = models.BinaryField(null=True)
+    trusted_contact_ct = models.BinaryField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True)
 
@@ -90,6 +91,7 @@ class Purpose(models.TextChoices):
     EXPLORE = "explore"
     PLANNER = "planner"
     RECORD_PROFILE = "record_profile"
+    TRUSTED_CONTACT = "trusted_contact"
     CARE_GOAL = "care_goal"
     ASSESSMENT = "assessment"
     WORKSHOP_INSTRUCTIONS = "workshop_instructions"
