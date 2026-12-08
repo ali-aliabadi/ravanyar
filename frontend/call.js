@@ -87,11 +87,14 @@ export function renderCall(view, bookingId, backHash) {
   const { signal } = callAttempt;
   const consent = sessionConsent(bookingId, signal);
   const title = h("h1", { tabindex: -1 }, "آمادگی برای جلسهٔ آنلاین");
+  const microphone = h("input", { type: "checkbox", checked: true });
+  const camera = h("input", { type: "checkbox", checked: true });
   const join = h("button", { class: "btn primary", type: "button" }, "ورود به جلسه");
   join.addEventListener("click", () => busy(join, async () => {
+    const devices = { audio: microphone.checked, video: camera.checked };
     try {
       const call = await api("GET", `/bookings/${encodeURIComponent(bookingId)}/call`);
-      if (!signal.aborted) await connectCall(view, call, backHash, consent, signal);
+      if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices);
     } catch (error) {
       if (!signal.aborted) throw error;
     }
@@ -102,13 +105,15 @@ export function renderCall(view, bookingId, backHash) {
       h("p", { class: "muted" },
         "می‌توانید پیش از ورود، دسترسی دوربین و میکروفون را بررسی کنید. این بررسی اختیاری است و صدا یا تصویر ارسال نمی‌شود."),
       h("div", { class: "stack" }, deviceCheck("video", "دوربین", signal), deviceCheck("audio", "میکروفون", signal)),
+      h("div", { class: "checks" }, h("label", {}, microphone, "ورود با میکروفون روشن"),
+        h("label", {}, camera, "ورود با دوربین روشن")),
       h("div", { class: "row" }, join, h("a", { class: "btn ghost", href: `#${backHash}` }, "بازگشت"))),
     consent,
   );
   title.focus({ preventScroll: true });
 }
 
-async function connectCall(view, call, backHash, consent, signal) {
+async function connectCall(view, call, backHash, consent, signal, devices) {
   const LK = await loadLib();
   if (signal.aborted) return;
   const other = call.role === "client" ? "درمانگر" : "مراجع";
@@ -116,15 +121,16 @@ async function connectCall(view, call, backHash, consent, signal) {
   const status = h("p", { class: "muted", role: "status" }, "متصل");
   const waiting = h("p", { class: "muted waiting" }, `منتظر ورود ${other}…`);
   const remote = h("div", { class: "video remote", "aria-label": `تصویر ${other}` }, waiting);
-  const local = h("div", { class: "video local", "aria-label": "تصویر شما" });
+  const local = h("div", { class: "video local", "aria-label": "تصویر شما", hidden: true });
   const helper = h("p", { class: "assistant", hidden: true },
     chip("دستیار یادداشت در جلسه است", "warn"),
     " گفت‌وگو برای خلاصهٔ جلسه نوشته می‌شود و درمانگر خلاصه را بازبینی می‌کند.");
   const unblock = h("button", { class: "btn primary", type: "button", hidden: true }, "پخش صدا");
-  const mic = h("button", { class: "btn ghost", type: "button" }, "بی‌صدا کردن");
-  const cam = h("button", { class: "btn ghost", type: "button" }, "خاموش کردن دوربین");
+  const mic = h("button", { class: "btn ghost", type: "button", disabled: true }, "روشن کردن صدا");
+  const cam = h("button", { class: "btn ghost", type: "button", disabled: true }, "روشن کردن دوربین");
   const leave = h("button", { class: "btn danger", type: "button" }, "خروج از جلسه");
   const room = new LK.Room({ adaptiveStream: true, dynacast: true });
+  const publisher = room.localParticipant;
   activeRoom = room;
   const people = () => [...room.remoteParticipants.values()];
   const refresh = () => {
@@ -175,26 +181,35 @@ async function connectCall(view, call, backHash, consent, signal) {
   leave.addEventListener("click", () => { leaveCall(); location.hash = backHash; });
   closeTimer = setTimeout(() => { leaveCall(); status.textContent = "زمان جلسه تمام شد."; },
     new Date(call.closes_at).getTime() - Date.now());
-  try {
-    await room.localParticipant.enableCameraAndMicrophone();
-  } catch {
-    if (signal.aborted) return;
-    // No camera, or it was refused: an audio-only session.
-    await room.localParticipant.setMicrophoneEnabled(true)
-      .catch(() => {
-        if (!signal.aborted) toast("به میکروفون دسترسی داده نشد. از تنظیمات مرورگر اجازه دهید.");
-      });
+  function showDevices() {
+    mic.textContent = publisher.isMicrophoneEnabled ? "بی‌صدا کردن" : "روشن کردن صدا";
+    cam.textContent = publisher.isCameraEnabled ? "خاموش کردن دوربین" : "روشن کردن دوربین";
+    local.hidden = !publisher.isCameraEnabled;
   }
-
-  mic.addEventListener("click", async () => {
-    const on = !room.localParticipant.isMicrophoneEnabled;
-    await room.localParticipant.setMicrophoneEnabled(on);
-    mic.textContent = on ? "بی‌صدا کردن" : "روشن کردن صدا";
-  });
-  cam.addEventListener("click", async () => {
-    const on = !room.localParticipant.isCameraEnabled;
-    await room.localParticipant.setCameraEnabled(on).catch(() => toast("دوربین در دسترس نیست."));
-    if (!on) local.replaceChildren();
-    cam.textContent = room.localParticipant.isCameraEnabled ? "خاموش کردن دوربین" : "روشن کردن دوربین";
-  });
+  async function setMicrophone(enabled) {
+    await publisher.setMicrophoneEnabled(enabled).catch(() => {
+      if (!signal.aborted) toast("به میکروفون دسترسی داده نشد. از تنظیمات مرورگر اجازه دهید.");
+    });
+    if (!signal.aborted) showDevices();
+  }
+  async function setCamera(enabled) {
+    await publisher.setCameraEnabled(enabled).catch(() => {
+      if (!signal.aborted) toast("دوربین در دسترس نیست.");
+    });
+    if (!signal.aborted) showDevices();
+  }
+  mic.addEventListener("click", () => busy(mic, () => setMicrophone(!publisher.isMicrophoneEnabled)));
+  cam.addEventListener("click", () => busy(cam, () => setCamera(!publisher.isCameraEnabled)));
+  if (devices.audio && devices.video) {
+    try {
+      await publisher.enableCameraAndMicrophone();
+    } catch {
+      if (!signal.aborted) await setMicrophone(true);
+    }
+  } else if (devices.audio) await setMicrophone(true);
+  else if (devices.video) await setCamera(true);
+  if (signal.aborted) return;
+  showDevices();
+  mic.disabled = false;
+  cam.disabled = false;
 }
