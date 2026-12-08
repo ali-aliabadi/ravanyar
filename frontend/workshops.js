@@ -2,6 +2,7 @@ import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay,
 import { registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
 import { workshopInstructions } from "./workshop-instructions.js";
 import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
+import { workshopCertificate } from "./workshop-certificate.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -13,6 +14,8 @@ const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
 
 async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
+  const [, sub, identity] = location.hash.split("/");
+  if (!own && sub === "certificate" && identity) return workshopCertificate(view, identity);
   if (!own && location.hash === "#workshops/registrations") return renderWorkshopRegistrations(view);
   const listing = h("section", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });

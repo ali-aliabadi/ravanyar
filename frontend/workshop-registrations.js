@@ -43,7 +43,9 @@ export async function renderWorkshopRegistrations(view) {
       item.status === "reserved" && Date.parse(item.end_at) > Date.now()
         && workshopInstructions(`/workshops/${encodeURIComponent(item.workshop_id)}/instructions`),
       item.attended_at ? chip("حضور ثبت شد", "ok")
-        : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id)));
+        : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id),
+      item.attended_at && Date.parse(item.end_at) <= Date.now() && h("a", { class: "btn ghost small",
+        href: `#workshops/certificate/${encodeURIComponent(item.workshop_id)}` }, "گواهی حضور")));
     const go = (next, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(next)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
