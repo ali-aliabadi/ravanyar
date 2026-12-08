@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core.crypto import blind_index
 from core.models import AccessLog, Account, CatalogProduct, Purpose
@@ -79,8 +80,6 @@ def test_cart_stays_private_and_resolves_current_published_prices(
 
 
 def test_cart_capacity_and_product_only_scope(sign_in: Callable[..., str]) -> None:
-    from django.utils import timezone
-
     owner = bearer(sign_in(make_phone(948)))
     app = Client()
     rows = CatalogProduct.objects.bulk_create(
@@ -98,3 +97,54 @@ def test_cart_capacity_and_product_only_scope(sign_in: Callable[..., str]) -> No
     assert app.put(f"{CART}/{rows[20].pk}", {}, JSON, **owner).status_code == 409
     assert app.put(f"{CART}/{rows[0].pk}", {"quantity": 9}, JSON, **owner).status_code == 204
     assert len(app.get(CART, **owner).json()) == 20
+
+
+def test_cart_quote_uses_current_prices_and_an_owner_bound_revision(
+    sign_in: Callable[..., str],
+) -> None:
+    first_token, second_token = (sign_in(make_phone(phone)) for phone in (967, 968))
+    first, second = bearer(first_token), bearer(second_token)
+    app = Client()
+    quote = f"{CART}/quote"
+    paid, free, unpriced = CatalogProduct.objects.bulk_create(
+        [
+            CatalogProduct(
+                title=f"Fixture {index}", kind="book", price_rial=price, published_at=timezone.now()
+            )
+            for index, price in enumerate((15000, 0, None))
+        ]
+    )
+    assert app.get(quote, **first).json() == {"items": [], "subtotal_rial": None, "revision": None}
+
+    def save(row: CatalogProduct, quantity: int, owner: str) -> None:
+        assert (
+            app.put(f"{CART}/{row.pk}", {"quantity": quantity}, JSON, **bearer(owner)).status_code
+            == 204
+        )
+
+    for owner in (first_token, second_token):
+        save(paid, 2, owner)
+        save(free, 3, owner)
+    response = app.get(quote, **first)
+    assert response["Cache-Control"] == "no-store"
+    amounts = response.json()
+    assert amounts["subtotal_rial"] == 30000 and len(amounts["revision"]) == 64
+    assert [line["line_total_rial"] for line in amounts["items"]] == [30000, 0]
+    assert app.get(quote, **first).json() == amounts
+    assert app.get(quote, **second).json()["revision"] != amounts["revision"]
+
+    save(paid, 3, first_token)
+    updated = app.get(quote, **first).json()
+    assert updated["subtotal_rial"] == 45000 and updated["revision"] != amounts["revision"]
+    CatalogProduct.objects.filter(pk=paid.pk).update(price_rial=16000)
+    changed = app.get(quote, **first).json()
+    assert changed["subtotal_rial"] == 48000 and changed["revision"] != updated["revision"]
+    save(unpriced, 1, first_token)
+    incomplete = app.get(quote, **first).json()
+    assert incomplete["subtotal_rial"] is None and incomplete["revision"] is None
+    assert incomplete["items"][-1]["line_total_rial"] is None
+    assert app.delete(f"{CART}/{unpriced.pk}", **first).status_code == 204
+    CatalogProduct.objects.filter(pk=paid.pk).update(published_at=None)
+    withdrawn = app.get(quote, **first).json()
+    assert withdrawn["subtotal_rial"] is None and withdrawn["revision"] is None
+    assert withdrawn["items"][0]["title"] is None

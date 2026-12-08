@@ -8,7 +8,7 @@ from django.db import transaction
 
 from core import marketplace
 from core.access import authorize, seal, unseal
-from core.crypto import aad
+from core.crypto import aad, blind_index
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, Purpose, Role
 from core.verification import require_role
@@ -22,6 +22,18 @@ class Item:
     quantity: int
     title: str | None
     price_rial: int | None
+
+
+@dataclass(frozen=True)
+class QuoteLine(Item):
+    line_total_rial: int | None
+
+
+@dataclass(frozen=True)
+class Quote:
+    items: list[QuoteLine]
+    subtotal_rial: int | None
+    revision: str | None
 
 
 def _location(client: Account) -> bytes:
@@ -62,6 +74,25 @@ def items(client: Account) -> list[Item]:
             )
         )
     return rows
+
+
+def quote(client: Account) -> Quote:
+    lines = [
+        QuoteLine(
+            item.id,
+            item.quantity,
+            item.title,
+            item.price_rial,
+            item.price_rial * item.quantity if item.price_rial is not None else None,
+        )
+        for item in items(client)
+    ]
+    if not lines or any(line.line_total_rial is None for line in lines):
+        return Quote(lines, None, None)
+    subtotal = sum(line.line_total_rial or 0 for line in lines)
+    exact = [(str(line.id), line.title, line.quantity, line.price_rial) for line in lines]
+    revision = blind_index(f"marketplace-cart-quote:{client.pk}:{json.dumps(sorted(exact))}")
+    return Quote(lines, subtotal, revision)
 
 
 def _store(client: Account, saved: dict[str, int]) -> None:
