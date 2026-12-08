@@ -8,9 +8,16 @@ from ninja import File, Form, Router, Schema, Status
 from ninja.files import UploadedFile
 from pydantic import Field, field_validator
 
-from core import verification
+from core import mentoring, verification
 from core.auth import current
-from core.models import CredentialKind, RejectReason, Review, Specialty, TherapistProfile
+from core.models import (
+    CredentialKind,
+    MentoringTopic,
+    RejectReason,
+    Review,
+    Specialty,
+    TherapistProfile,
+)
 
 router = Router()
 
@@ -47,6 +54,22 @@ class ProfileOut(ProfileIn):
 class DecisionIn(Schema):
     approve: bool
     reason: RejectReason | None = None
+
+
+class MentoringTopics(Schema):
+    topics: list[MentoringTopic] = Field(max_length=len(MentoringTopic))
+
+
+@router.get("/therapist/mentoring", response=MentoringTopics)
+def own_mentoring(request: HttpRequest, response: HttpResponse) -> MentoringTopics:
+    response["Cache-Control"] = "no-store"
+    return MentoringTopics(topics=mentoring.own_topics(current(request).account))
+
+
+@router.put("/therapist/mentoring", response={204: None})
+def set_mentoring(request: HttpRequest, payload: MentoringTopics) -> Status[None]:
+    mentoring.set_topics(current(request).account, payload.topics)
+    return Status(204, None)
 
 
 def _out(profile: TherapistProfile) -> ProfileOut:

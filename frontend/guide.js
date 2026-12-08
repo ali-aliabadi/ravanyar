@@ -1,3 +1,4 @@
+import { renderAcademicMentors } from "./academic-mentors.js";
 import { renderEmotionsActivity } from "./emotions-activity.js";
 import { h } from "./lib.js";
 import { renderResearchReadings } from "./research-readings.js";
@@ -43,6 +44,7 @@ export const guide = {
   render(view, { me }) {
     if (location.hash === "#guide/cases") return renderStudyCases(view);
     if (location.hash === "#guide/research") return renderResearchReadings(view);
+    if (location.hash === "#guide/mentors") return renderAcademicMentors(view);
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
     const { title, steps } = GUIDES[me.role];
     view.replaceChildren(

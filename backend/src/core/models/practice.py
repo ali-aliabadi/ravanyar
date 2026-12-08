@@ -65,6 +65,20 @@ class TherapistProfile(models.Model):
         return str(self.pk)
 
 
+class MentoringTopic(models.TextChoices):
+    CASE_STUDY = "case_study"
+    RESEARCH_METHODS = "research_methods"
+    STUDY_SKILLS = "study_skills"
+
+
+class MentorListing(models.Model):
+    profile = models.OneToOneField(TherapistProfile, on_delete=models.CASCADE, primary_key=True)
+    topics = ArrayField(models.CharField(max_length=20, choices=MentoringTopic.choices), size=3)
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class CredentialKind(models.TextChoices):
     LICENSE = "license"
     DEGREE = "degree"

@@ -3,13 +3,13 @@
 from uuid import UUID
 
 from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field
 
-from core import search
-from core.models import Specialty, TherapistProfile
+from core import mentoring, search
+from core.models import MentoringTopic, MentorListing, Specialty, TherapistProfile
 
 router = Router()
 
@@ -33,6 +33,33 @@ class PublicProfileOut(Schema):
     @staticmethod
     def resolve_id(profile: TherapistProfile) -> UUID:
         return profile.account_id
+
+
+class MentorOut(Schema):
+    display_name: str
+    title: str
+    mentor_topics: list[MentoringTopic]
+
+    @staticmethod
+    def resolve_display_name(row: MentorListing) -> str:
+        return row.profile.display_name
+
+    @staticmethod
+    def resolve_title(row: MentorListing) -> str:
+        return row.profile.title
+
+    @staticmethod
+    def resolve_mentor_topics(row: MentorListing) -> list[MentoringTopic]:
+        return [MentoringTopic(topic) for topic in row.topics]
+
+
+@router.get("/academic-mentors", response=list[MentorOut])
+@paginate(PageNumberPagination, page_size=20)
+def academic_mentors(
+    request: HttpRequest, response: HttpResponse, topic: MentoringTopic | None = None
+) -> QuerySet[MentorListing]:
+    response["Cache-Control"] = "no-store"
+    return mentoring.browse(topic)
 
 
 @router.post("/therapists/search", response=list[PublicProfileOut])
