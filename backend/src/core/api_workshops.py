@@ -276,8 +276,10 @@ def consented_roster(
 
 
 @router.get("/workshops/{identity}/calendar")
-def calendar(request: HttpRequest, identity: UUID) -> HttpResponse:
-    contents = workshop_registration.calendar(current(request).account, identity)
+def calendar(
+    request: HttpRequest, identity: UUID, minutes_before: Annotated[int, Field(ge=0, le=120)] = 30
+) -> HttpResponse:
+    contents = workshop_registration.calendar(current(request).account, identity, minutes_before)
     response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
     response["Cache-Control"] = "no-store"
     response["Content-Disposition"] = 'attachment; filename="workshop.ics"'

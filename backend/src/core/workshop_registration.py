@@ -65,7 +65,7 @@ def history(owner: Account) -> QuerySet[WorkshopRegistration]:
     )
 
 
-def calendar(owner: Account, identity: UUID) -> str:
+def calendar(owner: Account, identity: UUID, minutes_before: int = 30) -> str:
     seat = history(owner).filter(workshop_id=identity).first()
     if seat is None:
         raise NotFoundError
@@ -80,7 +80,7 @@ def calendar(owner: Account, identity: UUID) -> str:
         created=now,
         start=workshop.start_at,
         end=workshop.end_at,
-        reminder_minutes=30,
+        reminder_minutes=minutes_before,
     )
 
 
