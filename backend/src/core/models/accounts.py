@@ -97,6 +97,7 @@ class Purpose(models.TextChoices):
     EXPLORE = "explore"
     PLANNER = "planner"
     RECORD_PROFILE = "record_profile"
+    RECORD_TIMELINE = "record_timeline"
     TRUSTED_CONTACT = "trusted_contact"
     CARE_GOAL = "care_goal"
     ASSESSMENT = "assessment"
