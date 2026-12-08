@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -9,7 +9,7 @@ from ninja.files import UploadedFile
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import StringConstraints
 
-from core import journal, journal_sharing
+from core import journal, journal_sharing, mood
 from core.auth import current
 from core.models import JournalAudioFormat, JournalEntry, JournalShare
 
@@ -32,6 +32,16 @@ class EntryOut(EntryDate):
 
 class VoiceAvailability(Schema):
     enabled: bool
+
+
+class MoodIn(Schema):
+    label: mood.Label
+
+
+class MoodHistory(Schema):
+    today: date
+    ending: date
+    items: list[mood.CheckIn]
 
 
 class ShareIn(Schema):
@@ -87,6 +97,29 @@ def create_audio(
 def voice_availability(request: HttpRequest, response: HttpResponse) -> VoiceAvailability:
     response["Cache-Control"] = "no-store"
     return VoiceAvailability(enabled=journal.voice_uploads(current(request).account))
+
+
+@router.get("/me/journal/mood", response=MoodHistory)
+def mood_history(
+    request: HttpRequest, response: HttpResponse, ending: date | None = None
+) -> MoodHistory:
+    response["Cache-Control"] = "no-store"
+    today, end, items = mood.recent(current(request).account, ending)
+    return MoodHistory(today=today, ending=end, items=items)
+
+
+@router.put("/me/journal/mood", response={204: None})
+def mood_save(request: HttpRequest, response: HttpResponse, payload: MoodIn) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    mood.save(current(request).account, payload.label)
+    return Status(204, None)
+
+
+@router.delete("/me/journal/mood/{day}", response={204: None})
+def mood_delete(request: HttpRequest, response: HttpResponse, day: date) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    mood.delete(current(request).account, day)
+    return Status(204, None)
 
 
 @router.get("/me/journal/{entry_id}", response=EntryOut)

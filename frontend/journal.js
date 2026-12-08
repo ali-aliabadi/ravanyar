@@ -1,5 +1,6 @@
 import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
 import { journalShareButton } from "./journal-sharing.js";
+import { moodCheckIn } from "./mood-checkin.js";
 import { voiceComposer } from "./voice-journal.js";
 
 const PATH = "/me/journal";
@@ -23,11 +24,13 @@ async function renderJournal(view) {
   let pageRequest = 0;
   let playbackUrl;
   let voice;
+  const mood = moodCheckIn();
   let active = true;
   cleanup = () => {
     active = false;
     pageRequest++;
     voice?.dispose();
+    mood.dispose();
     closeEntry();
   };
 
@@ -111,7 +114,7 @@ async function renderJournal(view) {
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
     h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
-  form, panel);
+  mood.panel, form, panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!availability?.enabled || !active || !panel.isConnected) return;
     voice = voiceComposer(() => showPage(1));
