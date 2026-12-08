@@ -4,6 +4,7 @@ Clinical data (AGENTS.md §1.4): sealed under the client's data key, read throug
 never logged. The therapist confirms a draft before the client sees it (§1.7).
 """
 
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
@@ -31,6 +32,14 @@ from core.verification import require_role
 KEEP_UNCONFIRMED = timedelta(days=14)
 MISSING = "[بخشی از جلسه ثبت نشد]"  # a piece Gemini could not turn into text
 VISIBLE_NOTES = (NoteStatus.DRAFTED, NoteStatus.CONFIRMED)
+
+
+@dataclass(frozen=True)
+class NoteContents:
+    status: str
+    summary: str
+    transcript: str = ""
+    follow_up: str | None = None
 
 
 def _where(booking_id: UUID, column: str) -> bytes:
@@ -100,6 +109,14 @@ def _summary(note: SessionNote, grant_actor: Account) -> str:
     return unseal(grant, client, _where(note.pk, "summary"), bytes(note.summary_ct)).decode()
 
 
+def _follow_up(note: SessionNote, actor: Account) -> str | None:
+    if note.follow_up_ct is None or note.status != NoteStatus.CONFIRMED:
+        return None
+    client = note.booking.client
+    grant = authorize(actor, client, Purpose.SESSION_NOTE)
+    return unseal(grant, client, _where(note.pk, "follow_up"), bytes(note.follow_up_ct)).decode()
+
+
 def transcript_for_summary(booking_id: UUID) -> str:
     """The worker reads the whole transcript once, to draft; logged as the client's own data
     used for them, as reminders do (SPEC-0004)."""
@@ -126,7 +143,10 @@ def draft(booking_id: UUID, summary: str) -> None:
 def _therapists(therapist: Account) -> QuerySet[SessionNote]:
     require_role(therapist, Role.THERAPIST)
     return SessionNote.objects.select_related("booking__client", "booking__slot").filter(
-        booking__slot__therapist=therapist
+        booking__slot__therapist=therapist,
+        booking__slot__therapist__is_active=True,
+        booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+        booking__client__is_active=True,
     )
 
 
@@ -135,35 +155,49 @@ def list_for_therapist(therapist: Account) -> QuerySet[SessionNote]:
     return (
         _therapists(therapist)
         .filter(status__in=VISIBLE_NOTES)
-        .defer("transcript_ct", "summary_ct")
+        .defer("transcript_ct", "summary_ct", "follow_up_ct")
         .order_by("-booking__slot__start_at")
     )
 
 
-def for_therapist(therapist: Account, booking_id: UUID) -> tuple[SessionNote, str, str]:
-    """The note, its summary, and its transcript (empty once confirmed). Each read logged."""
+def for_therapist(therapist: Account, booking_id: UUID) -> NoteContents:
     note = _therapists(therapist).filter(pk=booking_id, status__in=VISIBLE_NOTES).first()
     if note is None:
         raise NotFoundError
-    return note, _summary(note, therapist), _transcript(note, therapist)
+    return NoteContents(
+        note.status,
+        _summary(note, therapist),
+        _transcript(note, therapist),
+        _follow_up(note, therapist),
+    )
 
 
 @transaction.atomic
-def confirm(therapist: Account, booking_id: UUID, summary: str) -> None:
+def confirm(
+    therapist: Account, booking_id: UUID, summary: str, follow_up: str | None = None
+) -> None:
     """The therapist's text becomes the summary both see; the transcript is deleted."""
     note = _therapists(therapist).select_for_update(of=("self",)).filter(pk=booking_id).first()
     if note is None or note.status == NoteStatus.DISCARDED:
         raise NotFoundError
     if note.status == NoteStatus.LISTENING:
         raise WrongStateError
-    _confirm_summary(note, note.booking.client, summary)
+    _confirm_summary(note, note.booking.client, summary, follow_up)
 
 
-def _confirm_summary(note: SessionNote, client: Account, summary: str) -> None:
+def _confirm_summary(
+    note: SessionNote, client: Account, summary: str, follow_up: str | None
+) -> None:
     note.summary_ct = seal(client, _where(note.pk, "summary"), summary.encode())
     note.transcript_ct = []
     note.status, note.confirmed_at = NoteStatus.CONFIRMED, timezone.now()
-    note.save(update_fields=["summary_ct", "transcript_ct", "status", "confirmed_at"])
+    fields = ["summary_ct", "transcript_ct", "status", "confirmed_at"]
+    if follow_up is not None:
+        note.follow_up_ct = (
+            seal(client, _where(note.pk, "follow_up"), follow_up.encode()) if follow_up else None
+        )
+        fields.append("follow_up_ct")
+    note.save(update_fields=fields)
 
 
 def _manual_appointments(therapist: Account) -> QuerySet[Booking]:
@@ -186,7 +220,9 @@ def available_for_manual(therapist: Account) -> QuerySet[Booking]:
 
 
 @transaction.atomic
-def publish_manual(therapist: Account, booking_id: UUID, summary: str) -> None:
+def publish_manual(
+    therapist: Account, booking_id: UUID, summary: str, follow_up: str | None = None
+) -> None:
     bookings = _manual_appointments(therapist).filter(pk=booking_id)
     booking = bookings.first()
     if booking is None:
@@ -205,7 +241,7 @@ def publish_manual(therapist: Account, booking_id: UUID, summary: str) -> None:
     note, _ = SessionNote.objects.select_for_update().get_or_create(booking=booking)
     if note.status in VISIBLE_NOTES:
         raise WrongStateError
-    _confirm_summary(note, owners[booking.client_id], summary)
+    _confirm_summary(note, owners[booking.client_id], summary, follow_up)
 
 
 @transaction.atomic
@@ -224,7 +260,7 @@ def discard(therapist: Account, booking_id: UUID) -> None:
     note.save(update_fields=["status", "summary_ct", "transcript_ct", "drafted_at"])
 
 
-def for_client(client: Account, booking_id: UUID) -> str:
+def for_client(client: Account, booking_id: UUID) -> NoteContents:
     require_role(client, Role.CLIENT)
     note = (
         SessionNote.objects.select_related("booking__client")
@@ -233,13 +269,13 @@ def for_client(client: Account, booking_id: UUID) -> str:
     )
     if note is None:
         raise NotFoundError
-    return _summary(note, client)
+    return NoteContents(note.status, _summary(note, client), follow_up=_follow_up(note, client))
 
 
 def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:
     note = (
         _therapists(therapist)
-        .defer("transcript_ct")
+        .defer("transcript_ct", "follow_up_ct")
         .filter(pk=booking_id, status=NoteStatus.CONFIRMED)
         .first()
     )

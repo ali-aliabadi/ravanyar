@@ -32,10 +32,14 @@ class NoteOut(Schema):
     status: str  # "drafted" or "confirmed"
     summary: str
     transcript: str  # the therapist's only, and only until they confirm
+    follow_up: str | None = None
 
 
 class NoteIn(Schema):
     summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    follow_up: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] | None = (
+        None
+    )
 
 
 class ConsentState(Schema):
@@ -92,25 +96,24 @@ def available_manual(request: HttpRequest, response: HttpResponse) -> list[NoteI
     ]
 
 
-@router.get("/bookings/{booking_id}/note", response=NoteOut)
-def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> NoteOut:
+@router.get("/bookings/{booking_id}/note", response=NoteOut, exclude_none=True)
+def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> notes.NoteContents:
     response["Cache-Control"] = "no-store"
     account = current(request).account
     if account.role == Role.THERAPIST:
-        note, summary, transcript = notes.for_therapist(account, booking_id)
-        return NoteOut(status=note.status, summary=summary, transcript=transcript)
-    return NoteOut(status="confirmed", summary=notes.for_client(account, booking_id), transcript="")
+        return notes.for_therapist(account, booking_id)
+    return notes.for_client(account, booking_id)
 
 
 @router.put("/bookings/{booking_id}/note", response={204: None})
 def confirm_note(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
-    notes.confirm(current(request).account, booking_id, payload.summary)
+    notes.confirm(current(request).account, booking_id, payload.summary, payload.follow_up)
     return Status(204, None)
 
 
 @router.post("/bookings/{booking_id}/note/manual", response={204: None})
 def publish_manual(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
-    notes.publish_manual(current(request).account, booking_id, payload.summary)
+    notes.publish_manual(current(request).account, booking_id, payload.summary, payload.follow_up)
     return Status(204, None)
 
 

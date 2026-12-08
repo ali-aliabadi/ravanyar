@@ -230,9 +230,13 @@ async function openNote(item, n, ctx) {
   if (!item.isConnected) return;
   const text = h("textarea", { rows: 10, maxlength: 8000, "aria-label": "متن خلاصه" });
   text.value = note.summary;
+  const followUp = h("textarea", { rows: 3, maxlength: 1200, dir: "auto" });
+  followUp.value = note.follow_up ?? "";
   const save = h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
     if (!text.value.trim()) return toast("متن خلاصه خالی است.");
-    await api(manual ? "POST" : "PUT", manual ? `${path}/manual` : path, { summary: text.value.trim() });
+    await api(manual ? "POST" : "PUT", manual ? `${path}/manual` : path, {
+      summary: text.value.trim(), follow_up: followUp.value.trim(),
+    });
     if (!item.isConnected) return;
     await ctx.rerender();
     toast("خلاصه تأیید شد و مراجع آن را می‌بیند.", true);
@@ -255,6 +259,7 @@ async function openNote(item, n, ctx) {
     note.status === "drafted" && h("p", { class: "muted" },
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
+    field("موضوع پیگیری جلسهٔ بعد (اختیاری)", followUp, "مراجع این متن را همراه خلاصهٔ تأییدشده می‌بیند."),
     note.transcript && h("details", {}, h("summary", {}, "متن کامل گفت‌وگو"),
       h("p", { class: "transcript" }, note.transcript)),
     h("div", { class: "row" }, save, discard, referral)));
