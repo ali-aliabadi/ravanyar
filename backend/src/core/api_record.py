@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import BeforeValidator, Field, StringConstraints
 
-from core import assessments, care_goals, record_profile, trusted_contact
+from core import assessments, care_goals, record_profile, record_timeline, trusted_contact
 from core.access import own_clinical_history
 from core.auth import current
 from core.crypto import latin_digits
@@ -93,6 +93,24 @@ class AssessmentPage(Schema):
 class SessionAssessment(Schema):
     start_at: datetime
     assessment: Assessment | None
+
+
+class TimelineEvent(Schema):
+    kind: record_timeline.Kind
+    booking_id: UUID
+    at: datetime
+
+
+class TimelinePage(Schema):
+    items: list[TimelineEvent]
+    count: int
+
+
+@router.get("/me/record/timeline", response=TimelinePage)
+def timeline(request: HttpRequest, response: HttpResponse, page: Page = 1) -> TimelinePage:
+    response["Cache-Control"] = "no-store"
+    items, count = record_timeline.for_client(current(request).account, page)
+    return TimelinePage(items=[TimelineEvent.model_validate(item) for item in items], count=count)
 
 
 @router.get("/me/trusted-contact", response=TrustedContactOut)
