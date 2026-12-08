@@ -20,6 +20,7 @@ from core import (
     planner,
     referrals,
     session_consent,
+    session_feedback,
     sms,
     verification,
     workshops,
@@ -187,6 +188,7 @@ def delete_account(account: Account) -> None:
         booking.forget(account)
         notes.forget(account)
         session_consent.forget(account)
+        session_feedback.forget(account)
         journal.forget(account)
         exercises.forget(account)
         care_goals.forget(account)

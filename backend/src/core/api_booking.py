@@ -1,14 +1,14 @@
 """Therapist availability and session booking (SPEC-0004). Thin views, as in `api.py`."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import AwareDatetime, Field
 
-from core import booking, booking_calendar
+from core import booking, booking_calendar, session_feedback
 from core.auth import current
 from core.models import Booking, BookingStatus, Slot
 
@@ -54,6 +54,15 @@ class BookingOut(Schema):
     status: BookingStatus
     cancelled_by: str
     summary: bool = False  # SPEC-0005: the therapist confirmed a session summary
+    feedback_available: bool
+
+
+class FeedbackIn(Schema):
+    score: Annotated[int, Field(strict=True, ge=1, le=5)]
+
+
+class FeedbackOut(Schema):
+    score: int | None
 
 
 def _booking_out(b: Booking) -> BookingOut:
@@ -65,6 +74,7 @@ def _booking_out(b: Booking) -> BookingOut:
         status=BookingStatus(b.status),
         cancelled_by=b.cancelled_by,
         summary=getattr(b, "summary", False),  # annotated in my_bookings only
+        feedback_available=session_feedback.available(b),
     )
 
 
@@ -97,6 +107,28 @@ def move_booking(request: HttpRequest, booking_id: UUID, payload: BookIn) -> Boo
 @router.get("/me/bookings", response=list[BookingOut])
 def my_bookings(request: HttpRequest) -> list[BookingOut]:
     return [_booking_out(b) for b in booking.my_bookings(current(request).account)]
+
+
+@router.get("/me/bookings/{booking_id}/feedback", response=FeedbackOut)
+def read_feedback(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> FeedbackOut:
+    response["Cache-Control"] = "no-store"
+    return FeedbackOut(score=session_feedback.read(current(request).account, booking_id))
+
+
+@router.put("/me/bookings/{booking_id}/feedback", response={204: None})
+def save_feedback(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: FeedbackIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_feedback.write(current(request).account, booking_id, payload.score)
+    return Status(204, None)
+
+
+@router.delete("/me/bookings/{booking_id}/feedback", response={204: None})
+def remove_feedback(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_feedback.remove(current(request).account, booking_id)
+    return Status(204, None)
 
 
 @router.get("/me/bookings/{booking_id}/calendar")
