@@ -1,4 +1,5 @@
 import { renderAcademicMentors } from "./academic-mentors.js";
+import { renderChildCentreTraining } from "./child-centre-training.js";
 import { renderEmotionsActivity } from "./emotions-activity.js";
 import { h } from "./lib.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
@@ -49,6 +50,7 @@ export const guide = {
     if (location.hash === "#guide/mentors") return renderAcademicMentors(view, me.role);
     if (location.hash === "#guide/mentoring-requests") return renderMentoringRequests(view, me.role);
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
+    if (location.hash === "#guide/child-centres") return renderChildCentreTraining(view);
     if (location.hash === "#guide/workplace" && me.role === "client") return renderWorkplaceGuide(view);
     const { title, steps } = GUIDES[me.role];
     view.replaceChildren(
@@ -57,6 +59,7 @@ export const guide = {
           h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
           h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
           h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"),
+          h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "تمرین کارکنان مراکز کودک"),
           me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),
       introduction(me.role),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
