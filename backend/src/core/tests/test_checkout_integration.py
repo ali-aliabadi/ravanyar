@@ -6,7 +6,7 @@ from django.test import Client, override_settings
 from django.utils import timezone
 
 from core.crypto import blind_index
-from core.models import Account, Booking, Checkout, Review, TherapistProfile
+from core.models import Account, Booking, Checkout, CheckoutStatus, Review, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -102,6 +102,49 @@ def test_checkout_verifies_owner_and_replays_same_booking(
     assert verified["booking_id"] == str(Booking.objects.get().pk)
     assert post(path, client).json() == verified
     assert calls == [(PRICE, AUTHORITY), (PRICE, AUTHORITY)]
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_checkout_recovery_lists_only_the_owners_unverified_attempts(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, other, earlier, later = accounts(sign_in)
+    identity = post("/api/bookings/checkouts", client, {"slot_id": later}).json()["id"]
+    intent = Checkout.objects.get(pk=identity)
+    expiry = timezone.now() - timedelta(minutes=1)
+    Checkout.objects.filter(pk=identity).update(expires_at=expiry)
+    for status in (CheckoutStatus.PENDING, CheckoutStatus.FAILED):
+        Checkout.objects.create(
+            client_id=intent.client_id,
+            slot_id=earlier,
+            amount=PRICE,
+            expires_at=expiry,
+            status=status,
+        )
+    verification: list[tuple[int, str]] = []
+
+    def verify(amount: int, authority: str) -> str:
+        verification.append((amount, authority))
+        return "12345"
+
+    monkeypatch.setattr("core.zarinpal.verify_payment", verify)
+    path = "/api/me/pending-payment-checkouts"
+    assert Client().get(path).status_code == 401
+    assert get(path, therapist).status_code == 403
+    assert get(path, other).json()["items"] == []
+    result = get(path, client)
+    assert result["Cache-Control"] == "no-store"
+    (item,) = result.json()["items"]
+    assert set(item) == {"id", "amount", "created_at", "expires_at"}
+    assert item["id"] == identity and item["amount"] == PRICE
+    assert not verification and len(sandbox) == 1
+    verified = post(f"/api/bookings/checkouts/{identity}/verify", client).json()
+    assert verified["status"] == "review" and verified["reference"] == "12345"
+    assert not Booking.objects.exists()
+    assert get(path, client).json()["items"] == []
+    assert verification == [(PRICE, AUTHORITY)] and len(sandbox) == 1
 
 
 @override_settings(

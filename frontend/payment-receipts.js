@@ -1,6 +1,7 @@
 import { api, busy, chip, fa, faDateTime, h } from "./lib.js";
 
 const PATH = "/me/payment-receipts";
+const PENDING = "/me/pending-payment-checkouts";
 const PAGE_SIZE = 20;
 const amountLabel = (amount) => `${fa(amount.toLocaleString("fa-IR"))} ریال`;
 const dateLabel = (receipt) => receipt.verified_at
@@ -23,21 +24,37 @@ export async function renderPaymentReceipts(view, id) {
       h("div", {}, h("a", { class: "btn ghost", href: "#bookings/receipts" }, "همهٔ رسیدها")));
     return;
   }
-  let latest = 0;
-  async function load(page) {
-    const request = ++latest;
-    const { items, count } = await api("GET", `${PATH}?page=${page}`);
-    if (!body.isConnected || request !== latest) return;
-    if (page > 1 && !items.length) return load(page - 1);
-    const rows = items.map((receipt) => h("li", {},
+  await renderHistory(body, PATH, "هنوز رسید پرداخت تأییدشده‌ای ندارید.", (receipt) => h("li", {},
       h("div", { class: "meta" }, h("strong", {}, amountLabel(receipt.amount)),
         h("small", {}, dateLabel(receipt)), h("div", {}, outcome(receipt))),
       h("a", { class: "btn ghost small", href: `#bookings/receipts/${encodeURIComponent(receipt.id)}` },
         "باز کردن رسید")));
+}
+
+export async function renderPendingPayments(view, sandbox) {
+  const body = h("section", { class: "card stack" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پرداخت‌های آزمایشی در انتظار تأیید"),
+    h("a", { class: "btn ghost small", href: "#bookings/receipts" }, "رسیدهای پرداخت آزمایشی")), body);
+  await renderHistory(body, PENDING, "پرداخت آزمایشی در انتظار تأیید ندارید.", (item) => h("li", {},
+    h("div", { class: "meta" }, h("strong", {}, amountLabel(item.amount)),
+      h("small", {}, dateLabel(item)), Date.parse(item.expires_at) <= Date.now()
+        ? chip("مهلت نگهداری نوبت گذشته", "off") : chip("در انتظار بررسی", "warn")),
+    sandbox ? h("a", { class: "btn ghost small", href: `#bookings/checkout/${encodeURIComponent(item.id)}` },
+      "بررسی وضعیت پرداخت") : h("small", { class: "muted" }, "درگاه آزمایشی در دسترس نیست.")));
+}
+
+async function renderHistory(body, path, empty, row) {
+  let latest = 0;
+  async function load(page) {
+    const request = ++latest;
+    const { items, count } = await api("GET", `${path}?page=${page}`);
+    if (!body.isConnected || request !== latest) return;
+    if (page > 1 && !items.length) return load(page - 1);
+    const rows = items.map(row);
     const nav = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     body.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, "هنوز رسید پرداخت تأییدشده‌ای ندارید."),
+      : h("p", { class: "muted" }, empty),
     h("div", { class: "row" }, page > 1 && nav(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && nav(page + 1, "صفحهٔ بعد"),
       h("a", { class: "btn ghost small", href: "#bookings" }, "نوبت‌های من")));
