@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.test import Client
@@ -183,3 +183,62 @@ def test_academic_time_confirmation_rejects_stale_and_conflicting_times(
     )
     assert confirm(learner, first, start) == 409
     assert confirm(second_learner, second, start + timedelta(minutes=15)) == 204
+
+
+def test_academic_calendar_is_private_and_requires_confirmation(
+    sign_in: Callable[..., str],
+) -> None:
+    mentor = therapist(sign_in, 761)
+    learner = sign_in(make_phone(762))
+    other = sign_in(make_phone(763))
+    app = Client()
+    assert (
+        app.put(
+            "/api/therapist/mentoring",
+            {"topics": ["case_study"]},
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    (listed,) = get("/api/academic-mentors", learner).json()["items"]
+    identity = post(LEARNER, learner, {"mentor_id": listed["id"], "topic": "case_study"}).json()[
+        "id"
+    ]
+    path = f"/api/mentoring-requests/{identity}/calendar"
+    assert app.get(path).status_code == 401
+    assert get(path, other).status_code == 404
+    assert get(path, learner).status_code == 409
+    assert post(f"{MENTOR}/{identity}/reply", mentor, {"accepted": True}).status_code == 204
+    start = (timezone.now() + timedelta(days=2)).astimezone(UTC).replace(microsecond=0)
+    proposal = {"start_at": start.isoformat()}
+    assert (
+        app.put(
+            f"{MENTOR}/{identity}/proposal",
+            proposal,
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    assert get(path, mentor).status_code == 409
+    assert post(f"{LEARNER}/{identity}/confirmation", learner, proposal).status_code == 204
+    content = get(path, learner)
+    assert content.status_code == 200
+    assert content["Cache-Control"] == "no-store"
+    assert content["Content-Type"].startswith("text/calendar")
+    assert 'filename="academic-session.ics"' in content["Content-Disposition"]
+    body = content.content.decode()
+    assert f"DTSTART:{start:%Y%m%dT%H%M%SZ}\r\n" in body
+    end = start + timedelta(minutes=30)
+    assert f"DTEND:{end:%Y%m%dT%H%M%SZ}\r\n" in body
+    assert "SUMMARY:Study session\r\nCLASS:PRIVATE\r\n" in body
+    assert "TRIGGER:-PT30M\r\n" in body
+    assert all(value not in body for value in (identity, listed["id"], "case_study"))
+    assert get(path, learner).content == content.content
+    mentor_file = get(path, mentor)
+    assert mentor_file.status_code == 200
+    assert mentor_file.content != content.content
+    assert get(path, other).status_code == 404
+    assert app.delete(f"{LEARNER}/{identity}", **bearer(learner)).status_code == 204
+    assert get(path, mentor).status_code == 409

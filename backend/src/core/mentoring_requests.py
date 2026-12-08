@@ -8,6 +8,8 @@ from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from core import booking, mentoring, mentoring_schedule
+from core.calendar_files import private_event
+from core.crypto import blind_index
 from core.errors import BadTimeError, NotFoundError, WrongStateError
 from core.models import Account, MentoringTopic, MentorRequest, MentorRequestStatus, Role, Slot
 from core.verification import require_role
@@ -53,6 +55,31 @@ def received(mentor: Account) -> QuerySet[MentorRequest]:
     require_role(mentor, Role.THERAPIST)
     return MentorRequest.objects.filter(mentor=mentor, mentor__is_active=True).order_by(
         "-created_at", "-id"
+    )
+
+
+def calendar(account: Account, identity: UUID) -> str:
+    if account.role == Role.CLIENT:
+        rows = sent(account)
+    elif account.role == Role.THERAPIST:
+        rows = received(account)
+    else:
+        raise NotFoundError
+    session = rows.filter(pk=identity).values_list("proposed_start", "confirmed_at").first()
+    if session is None:
+        raise NotFoundError
+    start, confirmed = session
+    if start is None or confirmed is None or start <= timezone.now():
+        raise WrongStateError
+    event_key = blind_index(f"academic-calendar:{account.pk}:{identity}:{confirmed.isoformat()}")
+    return private_event(
+        uid=f"{event_key[:32]}@calendar.invalid",
+        summary="Study session",
+        product="Study Calendar",
+        created=confirmed,
+        start=start,
+        end=start + mentoring_schedule.ACADEMIC_SESSION,
+        reminder_minutes=30,
     )
 
 
