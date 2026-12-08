@@ -4,6 +4,7 @@ const PATH = "/me/record/access-history";
 const PAGE_SIZE = 20;
 const SUBJECTS = {
   session_note: "خلاصه یا پیش‌نویس جلسه",
+  session_attendance: "وضعیت برگزاری جلسه",
   exercise: "تمرین بین جلسات",
   journal_share: "یادداشت به‌اشتراک‌گذاشته‌شده",
   referral: "خلاصهٔ ارجاع",

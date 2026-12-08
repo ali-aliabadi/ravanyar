@@ -102,6 +102,7 @@ class Purpose(models.TextChoices):
     WORKSHOP_ATTENDANCE = "workshop_attendance"
     WORKSHOP_FEEDBACK = "workshop_feedback"
     SESSION_FEEDBACK = "session_feedback"
+    SESSION_ATTENDANCE = "session_attendance"
     REFERRAL = "referral"
     WRITTEN_OPINION = "written_opinion"
 
