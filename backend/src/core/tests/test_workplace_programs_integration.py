@@ -1,7 +1,9 @@
 from collections.abc import Callable
+from datetime import timedelta
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core.crypto import blind_index
 from core.models import Account, WorkplaceProgram
@@ -43,3 +45,46 @@ def test_workplace_program_codes_are_blinded_and_revocable(sign_in: Callable[...
     assert Client().delete(revoke, **bearer(learner)).status_code == 403
     assert Client().delete(revoke, **bearer(admin)).status_code == 204
     assert post(REDEEM, learner, {"code": code}).status_code == 404
+
+
+def test_workplace_schedule_uses_the_existing_invitation(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin_phone = make_phone(870)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(871))
+    details = {"title": "برنامهٔ آزمایشی", "overview": "معرفی ساختگی"}
+    created = post(ADMIN, admin, details).json()
+    path = f"{ADMIN}/{created['id']}/schedule"
+    invite = {"code": created["code"]}
+    now = timezone.now()
+    start = now + timedelta(days=1)
+    entry = {
+        "title": "کارگاه گروهی آزمایشی",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=2)).isoformat(),
+    }
+    assert post(path, learner, entry).status_code == 403
+    assert get(path, learner).status_code == 403
+    assert post(path, admin, entry | {"end_at": entry["start_at"]}).status_code == 422
+    assert post(REDEEM, learner, invite).json() == details
+    later = post(
+        path,
+        admin,
+        entry | {"title": "نشست بعد", "start_at": (start + timedelta(hours=1)).isoformat()},
+    ).json()["id"]
+    earlier = post(path, admin, entry)
+    assert earlier.status_code == 201
+    schedule = post(REDEEM, learner, invite).json()["schedule"]
+    assert [item["title"] for item in schedule] == [entry["title"], "نشست بعد"]
+    assert "id" not in schedule[0]
+    assert post(REDEEM, learner, {"code": "x" * 32}).status_code == 404
+    assert Client().delete(f"{path}/{later}", **bearer(admin)).status_code == 204
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=30))
+    assert len(post(REDEEM, learner, invite).json()["schedule"]) == 1
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=2))
+    assert post(REDEEM, learner, invite).json() == details
+    revoke = f"{ADMIN}/{created['id']}/invite"
+    assert Client().delete(revoke, **bearer(admin)).status_code == 204
+    assert post(REDEEM, learner, invite).status_code == 404

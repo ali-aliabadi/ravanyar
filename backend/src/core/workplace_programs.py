@@ -1,16 +1,18 @@
 """Invited access to educational workplace program information, without enrollment."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from secrets import token_urlsafe
 from uuid import UUID
 
+from django.db import transaction
 from django.db.models import QuerySet
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core.crypto import blind_index
-from core.errors import NotFoundError
-from core.models import Account, Role, WorkplaceProgram
+from core.errors import BadTimeError, NotFoundError, WrongStateError
+from core.models import Account, Role, WorkplaceActivity, WorkplaceProgram
 from core.verification import require_role
 
 
@@ -18,6 +20,13 @@ from core.verification import require_role
 class IssuedInvite:
     id: UUID
     code: str
+
+
+@dataclass(frozen=True)
+class OpenProgram:
+    title: str
+    overview: str
+    schedule: list[WorkplaceActivity]
 
 
 def _index(code: str) -> str:
@@ -46,7 +55,7 @@ def retire(admin: Account, identity: UUID) -> None:
         raise NotFoundError
 
 
-def open_program(client: Account, code: str) -> WorkplaceProgram:
+def open_program(client: Account, code: str) -> OpenProgram:
     require_role(client, Role.CLIENT)
     program = (
         WorkplaceProgram.objects.filter(invite_index=_index(code), retired_at__isnull=True)
@@ -55,4 +64,47 @@ def open_program(client: Account, code: str) -> WorkplaceProgram:
     )
     if program is None:
         raise NotFoundError
+    return OpenProgram(program.title, program.overview, list(_future(program.pk)))
+
+
+def _future(program_id: UUID) -> QuerySet[WorkplaceActivity]:
+    return WorkplaceActivity.objects.filter(
+        program_id=program_id, end_at__gt=timezone.now()
+    ).order_by("start_at", "id")
+
+
+def schedule(admin: Account, identity: UUID) -> QuerySet[WorkplaceActivity]:
+    require_role(admin, Role.ADMIN)
+    if not WorkplaceProgram.objects.filter(pk=identity).exists():
+        raise NotFoundError
+    return _future(identity)
+
+
+def _editable(admin: Account, identity: UUID) -> WorkplaceProgram:
+    require_role(admin, Role.ADMIN)
+    program = WorkplaceProgram.objects.select_for_update().filter(pk=identity).first()
+    if program is None:
+        raise NotFoundError
+    if program.retired_at is not None:
+        raise WrongStateError
     return program
+
+
+@transaction.atomic
+def add_activity(
+    admin: Account, identity: UUID, title: str, start_at: datetime, end_at: datetime
+) -> UUID:
+    program = _editable(admin, identity)
+    if start_at <= timezone.now() or end_at <= start_at:
+        raise BadTimeError
+    return WorkplaceActivity.objects.create(
+        program=program, title=title, start_at=start_at, end_at=end_at
+    ).pk
+
+
+@transaction.atomic
+def remove_activity(admin: Account, identity: UUID, activity_id: UUID) -> None:
+    program = _editable(admin, identity)
+    removed, _ = WorkplaceActivity.objects.filter(pk=activity_id, program=program).delete()
+    if not removed:
+        raise NotFoundError
