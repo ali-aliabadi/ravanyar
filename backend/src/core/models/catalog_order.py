@@ -21,3 +21,28 @@ class CatalogOrderDraft(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class OrderPaymentStatus(models.TextChoices):
+    PENDING = "pending"
+    FAILED = "failed"
+    VERIFIED = "verified"
+    REVIEW = "review"
+
+
+class CatalogOrderSandboxPayment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    draft = models.OneToOneField(CatalogOrderDraft, on_delete=models.CASCADE)
+    status = models.CharField(
+        max_length=12, choices=OrderPaymentStatus.choices, default=OrderPaymentStatus.PENDING
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    verified_at = models.DateTimeField(null=True)
+    authority_ct = models.BinaryField(null=True)
+    authority_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
+    reference_ct = models.BinaryField(null=True)
+    reference_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
+
+    def __str__(self) -> str:
+        return str(self.pk)

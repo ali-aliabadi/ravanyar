@@ -25,7 +25,11 @@ from core.models.booking import (
     Slot,
 )
 from core.models.care_goal import CareGoal, CareGoalStateEvent
-from core.models.catalog_order import CatalogOrderDraft
+from core.models.catalog_order import (
+    CatalogOrderDraft,
+    CatalogOrderSandboxPayment,
+    OrderPaymentStatus,
+)
 from core.models.catalog_product import CatalogProduct, ProductKind, ProviderListingReport
 from core.models.catalog_seller import CatalogSeller, SellerKind
 from core.models.checkout import Checkout, CheckoutStatus
@@ -74,6 +78,7 @@ __all__ = [
     "CareGoal",
     "CareGoalStateEvent",
     "CatalogOrderDraft",
+    "CatalogOrderSandboxPayment",
     "CatalogProduct",
     "CatalogSeller",
     "Checkout",
@@ -98,6 +103,7 @@ __all__ = [
     "MentoringTopic",
     "MoodCheckIn",
     "NoteStatus",
+    "OrderPaymentStatus",
     "PackPurchaseStatus",
     "Party",
     "PersonalTask",

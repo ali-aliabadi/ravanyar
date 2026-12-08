@@ -8,10 +8,10 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import StringConstraints
 
-from core import marketplace_orders
+from core import marketplace_orders, marketplace_sandbox, zarinpal
 from core.api_marketplace import CartQuoteLine
 from core.auth import current
-from core.models import CatalogOrderDraft
+from core.models import CatalogOrderDraft, OrderPaymentStatus
 
 router = Router()
 
@@ -31,6 +31,24 @@ class DraftDate(DraftId):
 class DraftOut(DraftDate):
     items: list[CartQuoteLine]
     subtotal_rial: int
+    sandbox_payment_id: UUID | None
+    sandbox_can_start: bool
+    can_delete: bool
+
+
+class SandboxStart(Schema):
+    id: UUID
+    amount: int
+    payment_url: str
+
+
+class SandboxReceipt(Schema):
+    id: UUID
+    draft_id: UUID
+    amount: int
+    status: OrderPaymentStatus
+    reference: str | None
+    expires_at: datetime
 
 
 @router.get("/me/marketplace-orders", response=list[DraftDate])
@@ -59,3 +77,30 @@ def remove(request: HttpRequest, response: HttpResponse, identity: UUID) -> Stat
     response["Cache-Control"] = "no-store"
     marketplace_orders.remove(current(request).account, identity)
     return Status(204, None)
+
+
+@router.post("/me/marketplace-orders/{identity}/sandbox", response={201: SandboxStart})
+def start_sandbox(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> Status[SandboxStart]:
+    response["Cache-Control"] = "no-store"
+    payment, amount, authority = marketplace_sandbox.start(current(request).account, identity)
+    return Status(
+        201, SandboxStart(id=payment, amount=amount, payment_url=zarinpal.payment_url(authority))
+    )
+
+
+@router.get("/me/marketplace-sandbox-payments/{identity}", response=SandboxReceipt)
+def payment_receipt(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> marketplace_sandbox.Receipt:
+    response["Cache-Control"] = "no-store"
+    return marketplace_sandbox.receipt(current(request).account, identity)
+
+
+@router.post("/me/marketplace-sandbox-payments/{identity}/verify", response=SandboxReceipt)
+def verify_sandbox(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> marketplace_sandbox.Receipt:
+    response["Cache-Control"] = "no-store"
+    return marketplace_sandbox.receipt(current(request).account, identity, verify=True)

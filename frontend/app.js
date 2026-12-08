@@ -324,11 +324,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const checkout = query.get("checkout");
   const learning = query.get("learning_checkout");
   const workshop = query.get("workshop_checkout");
+  const marketplace = query.get("marketplace_checkout");
   const identity = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   if (identity.test(learning ?? "")) {
     history.replaceState(null, "", `${location.pathname}#marketplace/learning-packs/purchases/${learning}/return`);
   } else if (identity.test(workshop ?? "")) {
     history.replaceState(null, "", `${location.pathname}#workshops/payments/${workshop}/return`);
+  } else if (identity.test(marketplace ?? "")) {
+    history.replaceState(null, "", `${location.pathname}#marketplace/orders/payment/${marketplace}/return`);
   } else if (identity.test(checkout ?? "")) {
     history.replaceState(null, "", `${location.pathname}#bookings/checkout/${checkout}`);
   }
