@@ -18,6 +18,42 @@ MY = "/api/me/workshop-registrations"
 ACKNOWLEDGEMENT = {"version": PARTICIPATION_VERSION}
 
 
+def test_workshop_breakout_groups_preserve_private_seat_assignments(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer = therapist(sign_in, 791)
+    clients = [sign_in(make_phone(number)) for number in (792, 793, 794, 795)]
+    start = timezone.now() + timedelta(days=5)
+    draft = {
+        "title": "کارگاه نمونه",
+        "description": "تمرین گروهی نمونه",
+        "delivery": "online",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+        "capacity": 4,
+    }
+    assert post(OWN, organizer, draft | {"group_size": 1}).status_code == 422
+    assert post(OWN, organizer, draft | {"group_size": 5}).status_code == 422
+    created = post(OWN, organizer, draft | {"group_size": 2})
+    assert created.status_code == 201
+    identity = created.json()["id"]
+    assert post(f"{OWN}/{identity}/publish", organizer).status_code == 204
+    path = f"{LIST}/{identity}/registration"
+    for token in clients[:3]:
+        assert post(path, token, ACKNOWLEDGEMENT).status_code == 204
+        assert post(path, token, ACKNOWLEDGEMENT).status_code == 204
+    assert [get(MY, token).json()["items"][0]["group_number"] for token in clients[:3]] == [1, 1, 2]
+    assert get(MY, organizer).status_code == 403
+    assert get(MY, clients[3]).json()["items"] == []
+    assert "group_number" not in get(LIST, clients[3]).json()["items"][0]
+    assert get(OWN, organizer).json()["items"][0]["group_size"] == 2
+    assert Client().delete(path, **bearer(clients[0])).status_code == 204
+    assert get(MY, clients[0]).json()["items"][0]["group_number"] is None
+    assert post(path, clients[3], ACKNOWLEDGEMENT).status_code == 204
+    assert get(MY, clients[3]).json()["items"][0]["group_number"] == 1
+    assert get(MY, clients[2]).json()["items"][0]["group_number"] == 2
+
+
 def published(sign_in: Callable[..., str], number: int) -> tuple[str, str]:
     organizer = therapist(sign_in, number)
     start = timezone.now() + timedelta(days=5)

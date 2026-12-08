@@ -23,6 +23,7 @@ class Details:
     start_at: datetime
     end_at: datetime
     capacity: int
+    group_size: int | None = None
 
 
 @dataclass(frozen=True)

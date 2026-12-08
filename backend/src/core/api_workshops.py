@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import AwareDatetime, Field, StrictBool, StringConstraints
+from pydantic import AwareDatetime, Field, StrictBool, StringConstraints, model_validator
 
 from core import workshop_attendance, workshop_feedback, workshop_registration, workshops
 from core.auth import current
@@ -24,6 +24,13 @@ class WorkshopIn(Schema):
     start_at: AwareDatetime
     end_at: AwareDatetime
     capacity: Annotated[int, Field(strict=True, ge=1, le=10000)]
+    group_size: Annotated[int, Field(strict=True, ge=2, le=8)] | None = None
+
+    @model_validator(mode="after")
+    def group_fits_capacity(self) -> "WorkshopIn":
+        if self.group_size is not None and self.group_size > self.capacity:
+            raise ValueError("Group size must fit the workshop capacity")
+        return self
 
 
 class WorkshopId(Schema):
@@ -54,6 +61,7 @@ class RegistrationOut(Schema):
     attended_at: datetime | None
     participation_version: str
     participation_at: datetime | None
+    group_number: int | None
 
     @staticmethod
     def resolve_title(row: WorkshopRegistration) -> str:
@@ -74,6 +82,14 @@ class RegistrationOut(Schema):
     @staticmethod
     def resolve_status(row: WorkshopRegistration) -> workshop_registration.State:
         return workshop_registration.state(row)
+
+    @staticmethod
+    def resolve_group_number(row: WorkshopRegistration) -> int | None:
+        return (
+            row.group_number
+            if workshop_registration.state(row) == workshop_registration.State.RESERVED
+            else None
+        )
 
 
 class Instructions(Schema):

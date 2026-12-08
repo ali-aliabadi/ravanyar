@@ -28,12 +28,14 @@ async function renderWorkshops(view, ctx) {
   const start = h("input", { type: "datetime-local", required: true });
   const end = h("input", { type: "datetime-local", required: true });
   const capacity = h("input", { type: "number", min: 1, max: 10000, required: true });
+  const groupSize = h("input", { type: "number", min: 2, max: 8 });
   const delivery = h("select", {}, Object.entries(DELIVERY).map(([value, label]) => h("option", { value }, label)));
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const newDraft = h("button", { type: "button", class: "btn ghost small" }, "پیش‌نویس تازه");
   const form = h("form", { class: "stack" }, field("نام کارگاه", title),
     field("توضیح عمومی کارگاه", description), field("شیوهٔ برگزاری", delivery),
     field("شروع (تهران)", start), field("پایان (تهران)", end), field("ظرفیت", capacity),
+    field("اندازهٔ گروه تمرین (اختیاری)", groupSize, "برای تمرین گروهی ۲ تا ۸ نفر انتخاب کنید."),
     h("div", { class: "row" }, save, newDraft));
   const label = h("summary", {}, "کارگاه تازه");
   const editor = h("details", { class: "card", hidden: true }, label, form);
@@ -51,6 +53,7 @@ async function renderWorkshops(view, ctx) {
     start.value = item ? local(item.start_at) : "";
     end.value = item ? local(item.end_at) : "";
     capacity.value = item?.capacity ?? "";
+    groupSize.value = item?.group_size ?? "";
     label.textContent = item ? "ویرایش کارگاه" : "کارگاه تازه";
     editor.open = true;
     title.focus();
@@ -61,7 +64,8 @@ async function renderWorkshops(view, ctx) {
     event.preventDefault();
     const id = editing;
     const payload = { title: title.value.trim(), description: description.value.trim(), delivery: delivery.value,
-      start_at: instant(start.value), end_at: instant(end.value), capacity: Number(capacity.value) };
+      start_at: instant(start.value), end_at: instant(end.value), capacity: Number(capacity.value),
+      group_size: groupSize.value ? Number(groupSize.value) : null };
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${OWN}/${encodeURIComponent(id)}` : OWN, payload);
       if (!listing.isConnected) return;
@@ -101,6 +105,7 @@ async function renderWorkshops(view, ctx) {
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
       h("p", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)} تا ${faDay(item.end_at)}، ساعت ${faTime(item.end_at)}`),
       h("div", { class: "row" }, chip(DELIVERY[item.delivery]), h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
+        item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(page)),
       own && approved && Date.parse(item.end_at) > Date.now()

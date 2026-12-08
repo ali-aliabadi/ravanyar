@@ -21,6 +21,7 @@ class Workshop(models.Model):
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     capacity = models.PositiveIntegerField()
+    group_size = models.PositiveSmallIntegerField(null=True)
     published_at = models.DateTimeField(null=True)
     instructions_ct = models.BinaryField(null=True)
     handout_ct = models.BinaryField(null=True)
@@ -30,6 +31,11 @@ class Workshop(models.Model):
             models.CheckConstraint(
                 condition=Q(end_at__gt=F("start_at"), capacity__gte=1, capacity__lte=10000),
                 name="workshop_valid_time_capacity",
+            ),
+            models.CheckConstraint(
+                condition=Q(group_size__isnull=True)
+                | (Q(group_size__gte=2, group_size__lte=8) & Q(group_size__lte=F("capacity"))),
+                name="workshop_valid_group_size",
             ),
         )
 
@@ -49,6 +55,7 @@ class WorkshopRegistration(models.Model):
     participation_version = models.CharField(max_length=32, blank=True)
     participation_at = models.DateTimeField(null=True)
     completed_handout = models.CharField(max_length=64, blank=True, default="")
+    group_number = models.PositiveSmallIntegerField(null=True)
 
     class Meta:
         constraints = (

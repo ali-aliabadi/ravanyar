@@ -4,7 +4,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, QuerySet
 from django.utils import timezone
 
 from core import workshops
@@ -81,6 +81,19 @@ def calendar(owner: Account, identity: UUID) -> str:
     )
 
 
+def _group(workshop: Workshop) -> int | None:
+    if workshop.group_size is None:
+        return None
+    full_groups = set(
+        workshop.registrations.filter(cancelled_at=None, group_number__isnull=False)
+        .values("group_number")
+        .annotate(seats=Count("pk"))
+        .filter(seats__gte=workshop.group_size)
+        .values_list("group_number", flat=True)
+    )
+    return next(group for group in range(1, workshop.capacity + 1) if group not in full_groups)
+
+
 @transaction.atomic
 def reserve(client: Account, identity: UUID, version: str | None) -> None:
     require_role(client, Role.CLIENT)
@@ -97,24 +110,28 @@ def reserve(client: Account, identity: UUID, version: str | None) -> None:
     if workshop.registrations.filter(cancelled_at=None).count() >= workshop.capacity:
         raise WorkshopFullError
     accepted = timezone.now()
+    group_number = _group(workshop)
     if seat is None:
         WorkshopRegistration.objects.create(
             workshop=workshop,
             client=client,
             participation_version=PARTICIPATION_VERSION,
             participation_at=accepted,
+            group_number=group_number,
         )
     else:
         seat.cancelled_at = None
         seat.registered_at = accepted
         seat.participation_version = PARTICIPATION_VERSION
         seat.participation_at = accepted
+        seat.group_number = group_number
         seat.save(
             update_fields=[
                 "cancelled_at",
                 "registered_at",
                 "participation_version",
                 "participation_at",
+                "group_number",
             ]
         )
 
@@ -133,4 +150,4 @@ def cancel(client: Account, identity: UUID) -> None:
     now = timezone.now()
     if workshop.start_at <= now or workshop.published_at is None:
         raise WrongStateError
-    WorkshopRegistration.objects.filter(pk=seat.pk).update(cancelled_at=now)
+    WorkshopRegistration.objects.filter(pk=seat.pk).update(cancelled_at=now, group_number=None)
