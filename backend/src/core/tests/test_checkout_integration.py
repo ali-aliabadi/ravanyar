@@ -167,3 +167,39 @@ def test_receipts_remain_available_to_owner_without_the_gateway(
         assert get(detail, other).status_code == 404
         assert get(path, other).json()["items"] == []
         assert get(detail, therapist).status_code == 403
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_only_an_admin_acknowledges_verified_unmatched_payments(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, other, _, slot = accounts(sign_in)
+    admin = sign_in(make_phone(974))
+    account = Account.objects.get(phone_index=blind_index(make_phone(974)))
+    Account.objects.filter(pk=account.pk).update(role="admin")
+    checkout_id = post("/api/bookings/checkouts", client, {"slot_id": slot}).json()["id"]
+    Checkout.objects.filter(pk=checkout_id).update(expires_at=timezone.now() - timedelta(minutes=1))
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: "98765")
+    assert (
+        post(f"/api/bookings/checkouts/{checkout_id}/verify", client).json()["status"] == "review"
+    )
+    queue = "/api/admin/payment-reviews"
+    receipt = f"/api/me/payment-receipts/{checkout_id}"
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        listing = get(queue, admin)
+        assert listing.status_code == 200 and listing["Cache-Control"] == "no-store"
+        (row,) = listing.json()["items"]
+        assert row["id"] == checkout_id and set(row) == {"id", "amount", "verified_at"}
+        assert get(queue, client).status_code == 403
+        assert post(f"{queue}/{checkout_id}", therapist).status_code == 403
+        assert get(receipt, other).status_code == 404
+        assert get(receipt, client).json()["reviewed_at"] is None
+        assert post(f"{queue}/{checkout_id}", admin).status_code == 204
+        assert post(f"{queue}/{checkout_id}", admin).status_code == 204
+        assert get(queue, admin).json()["items"] == []
+        assert get(receipt, client).json()["reviewed_at"]
+    stored = Checkout.objects.get(pk=checkout_id)
+    assert stored.status == "review" and stored.reviewed_by_id == account.pk
+    assert not Booking.objects.exists()

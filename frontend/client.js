@@ -166,7 +166,8 @@ async function renderCheckoutResult(view, id) {
     const result = await api("POST", `/bookings/checkouts/${encodeURIComponent(id)}/verify`);
     const label = {
       booked: "پرداخت آزمایشی تأیید شد و نوبت رزرو شد.",
-      review: "پرداخت آزمایشی تأیید شد، اما زمان دیگر قابل رزرو نبود. شمارهٔ پیگیری را برای بررسی نگه دارید.",
+      review: result.reviewed_at ? "پرداخت آزمایشی بررسی شد. نوبتی ثبت نشده است."
+        : "پرداخت آزمایشی تأیید شد، اما زمان دیگر قابل رزرو نبود. شمارهٔ پیگیری را برای بررسی نگه دارید.",
       failed: "شروع پرداخت آزمایشی انجام نشد.",
       pending: new Date(result.expires_at) <= new Date()
         ? "مهلت نگهداری نوبت تمام شده است. اگر در درگاه پرداخت کردید، وضعیت را دوباره بررسی کنید."

@@ -1,6 +1,7 @@
 // Admin screens. SPEC-0003: review therapists' credentials, approve or reject.
 import { api, busy, chip, download, faDate, h, specialtyNames, toast, toman } from "./lib.js";
 import { KINDS, REASONS, STATUS } from "./therapist.js";
+import { paymentReviewTab } from "./payment-review.js";
 
 let filter = "submitted";
 
@@ -50,4 +51,4 @@ async function renderQueue(view, ctx) {
   );
 }
 
-export const tabs = [{ id: "review", label: "بررسی درمانگران", render: renderQueue }];
+export const tabs = [{ id: "review", label: "بررسی درمانگران", render: renderQueue }, paymentReviewTab];

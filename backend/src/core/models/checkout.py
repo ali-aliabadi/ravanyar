@@ -29,6 +29,8 @@ class Checkout(models.Model):
     booking = models.OneToOneField(Booking, on_delete=models.PROTECT, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     verified_at = models.DateTimeField(null=True)
+    reviewed_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="+", null=True)
 
     class Meta:
         indexes = (models.Index(fields=["slot", "status", "expires_at"]),)
