@@ -11,13 +11,14 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from core import sms
 from core.access import authorize, read_phone
-from core.errors import SmsUnavailableError
+from core.errors import NotFoundError, SmsUnavailableError
 from core.models import Account, Booking, BookingStatus, Consent, Document, Purpose, Role
+from core.verification import require_role
 
 AHEAD = timedelta(hours=24)
 # shortcut: fixed offset, the slim image has no tz database; Iran has no DST since 2022.
@@ -28,13 +29,28 @@ log = logging.getLogger(__name__)
 
 def _due(now: datetime) -> QuerySet[Booking]:
     return Booking.objects.filter(
+        Q(client__appointment_sms_hours=24, slot__start_at__lte=now + AHEAD)
+        | Q(client__appointment_sms_hours=2, slot__start_at__lte=now + timedelta(hours=2)),
         status=BookingStatus.BOOKED,
         reminded_at=None,
         slot__start_at__gt=now,
-        slot__start_at__lte=now + AHEAD,
         client__phone_ct__isnull=False,
         client__is_active=True,
     )
+
+
+def timing(client: Account) -> int:
+    require_role(client, Role.CLIENT)
+    return client.appointment_sms_hours
+
+
+def change_timing(client: Account, hours: int) -> None:
+    require_role(client, Role.CLIENT)
+    changed = Account.objects.filter(pk=client.pk, is_active=True).update(
+        appointment_sms_hours=hours
+    )
+    if not changed:
+        raise NotFoundError
 
 
 def _grants() -> QuerySet[Consent]:
@@ -81,6 +97,6 @@ def _send_one(booking_id: UUID, client_id: UUID) -> bool:
 
 
 def send_due() -> int:
-    """Remind clients who opted in and whose session starts within a day."""
+    """Remind clients who opted in and whose session starts within their chosen window."""
     due = _due(timezone.now()).filter(Exists(_grants().filter(account=OuterRef("client_id"))))
     return sum(_send_one(identity, owner) for identity, owner in due.values_list("pk", "client_id"))

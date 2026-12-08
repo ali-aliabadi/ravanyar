@@ -6,6 +6,7 @@ Every route needs `consented` auth (the NinjaAPI default) unless it names anothe
 
 import hmac
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from django.conf import settings
@@ -14,7 +15,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, field_validator
 
-from core import checkout, services, zarinpal
+from core import checkout, reminders, services, zarinpal
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
 from core.errors import AccessDeniedError
@@ -90,6 +91,14 @@ class ConsentOut(Schema):
     withdrawn_at: datetime | None
 
 
+class AppointmentTimingIn(Schema):
+    hours: Literal[2, 24]
+
+
+class AppointmentTimingOut(Schema):
+    hours: int
+
+
 @router.get("/health", response=HealthOut, auth=None)
 def health(request: HttpRequest) -> HealthOut:
     """Liveness and the client-visible staging capabilities."""
@@ -155,6 +164,18 @@ def me(request: HttpRequest, response: HttpResponse) -> MeOut:
 @router.put("/me/name", response={204: None})
 def set_name(request: HttpRequest, payload: NameIn) -> Status[None]:
     services.set_name(current(request).account, payload.name)
+    return Status(204, None)
+
+
+@router.get("/me/appointment-sms-timing", response=AppointmentTimingOut)
+def appointment_timing(request: HttpRequest, response: HttpResponse) -> AppointmentTimingOut:
+    response["Cache-Control"] = "no-store"
+    return AppointmentTimingOut(hours=reminders.timing(current(request).account))
+
+
+@router.put("/me/appointment-sms-timing", response={204: None})
+def change_appointment_timing(request: HttpRequest, payload: AppointmentTimingIn) -> Status[None]:
+    reminders.change_timing(current(request).account, payload.hours)
     return Status(204, None)
 
 

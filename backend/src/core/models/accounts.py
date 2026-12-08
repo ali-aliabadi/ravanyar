@@ -29,6 +29,9 @@ class Account(AbstractBaseUser):
     reading_progress_ct = models.BinaryField(null=True)
     record_profile_ct = models.BinaryField(null=True)
     trusted_contact_ct = models.BinaryField(null=True)
+    appointment_sms_hours = models.PositiveSmallIntegerField(
+        default=24, choices=((2, "2"), (24, "24"))
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True)
 

@@ -1,7 +1,7 @@
 // Sign-in, consents, the account screen and the role-based tabs. Each role's screens live in
 // their own module. Never log anything here: phone numbers and tokens are personal data.
 import {
-  $, api, busy, confirmAction, fa, h, message, setSignedOutHandler, store, toast,
+  $, api, busy, confirmAction, fa, field, h, message, setSignedOutHandler, store, toast,
 } from "./lib.js";
 import { tabs as adminTabs } from "./admin.js";
 import { leaveCall } from "./call.js";
@@ -192,6 +192,32 @@ function docItem(doc, extra) {
   return li;
 }
 
+function appointmentTiming() {
+  const path = "/me/appointment-sms-timing";
+  const summary = h("summary", {}, "زمان یادآور");
+  const select = h("select", {}, h("option", { value: "24" }, "۲۴ ساعت پیش از جلسه"),
+    h("option", { value: "2" }, "۲ ساعت پیش از جلسه"));
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ زمان");
+  const form = h("form", { class: "stack", hidden: true, onsubmit: (event) => {
+    event.preventDefault();
+    busy(save, async () => {
+      await api("PUT", path, { hours: Number(select.value) });
+      if (form.isConnected) toast("زمان یادآور ذخیره شد.", true);
+    });
+  } }, field("ارسال یادآور از", select), save);
+  const panel = h("details", {}, summary, form);
+  panel.addEventListener("toggle", () => {
+    if (!panel.open || !form.hidden) return;
+    busy(summary, async () => {
+      const { hours } = await api("GET", path);
+      if (!panel.isConnected) return;
+      select.value = String(hours);
+      form.hidden = false;
+    });
+  });
+  return panel;
+}
+
 async function renderConsents() {
   const all = await api("GET", "/me/consents");
   const list = $("consents");
@@ -219,9 +245,10 @@ async function renderConsents() {
   for (const [doc, version] of Object.entries(OPTIONAL)) {
     if (doc === "appointment_sms" && me.role !== "client") continue;
     const active = all.find((c) => c.document === doc && c.version === version && !c.withdrawn_at);
-    list.append(docItem(doc, () => {
+    list.append(docItem(doc, (meta) => {
       const chip = h("span", { class: active ? "chip ok" : "chip off" }, active ? "روشن" : "خاموش");
       const btn = h("button", { class: "btn ghost small", type: "button" }, active ? "خاموش کردن" : "روشن کردن");
+      if (doc === "appointment_sms" && active) meta.append(appointmentTiming());
       btn.addEventListener("click", () => (active ? withdraw(doc, btn) : busy(btn, async () => {
         if (doc === "appointment_sms" && !await confirmAction(DOCS[doc].title, DOCS[doc].body, "روشن کردن")) return;
         if (!btn.isConnected) return;

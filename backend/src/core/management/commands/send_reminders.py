@@ -11,7 +11,7 @@ from core import reminders
 
 
 class Command(BaseCommand):
-    help = "Send SMS reminders for sessions starting within 24 hours."
+    help = "Send opt-in SMS reminders for sessions within each client's selected window."
 
     def handle(self, *args: Any, **options: Any) -> None:
         self.stdout.write(f"reminders sent: {reminders.send_due()}")
