@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, field, h, tehranDay } from "./lib.js";
 import { currentWeek, dayLabel, deadlineOptions, shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/planner/tasks";
@@ -11,11 +11,14 @@ async function renderPlanner(view) {
   const title = h("input", { type: "text", name: "title", maxlength: 200, required: true, dir: "auto" });
   const due = h("select", { name: "due_on" });
   const high = h("input", { type: "checkbox", name: "high" });
+  const repeat = h("select", { name: "weeks" }, h("option", { value: 1 }, "یک بار"),
+    Array.from({ length: 7 }, (_, i) => h("option", { value: i + 2 }, `${fa(i + 2)} هفتهٔ متوالی`)));
+  const repetition = field("تکرار هفتگی", repeat);
   const save = h("button", { class: "btn primary small", type: "submit" }, "ذخیرهٔ کار");
   const cancel = h("button", { class: "btn ghost small", type: "button" }, "انصراف");
   const summary = h("summary", {}, "افزودن کار شخصی");
   const form = h("form", { class: "stack planner-form" },
-    field("عنوان کار", title), field("روز پایان مهلت (تهران)", due),
+    field("عنوان کار", title), field("روز پایان مهلت (تهران)", due), repetition,
     h("div", { class: "checks" }, h("label", {}, high, "اولویت بالا")),
     h("div", { class: "row" }, save, cancel));
   const editor = h("details", { class: "card" }, summary, form);
@@ -32,12 +35,20 @@ async function renderPlanner(view) {
     editing = item?.id ?? null;
     title.value = item?.title ?? "";
     high.checked = item?.priority === "high";
+    repeat.value = "1";
+    repetition.hidden = Boolean(item);
+    due.required = false;
     deadlineOptions(due, item?.due_on ?? "");
     summary.textContent = item ? "ویرایش کار شخصی" : "افزودن کار شخصی";
     editor.open = Boolean(item);
     if (item) title.focus();
   }
   setEditor(null);
+  repeat.addEventListener("change", () => {
+    const weeks = Number(repeat.value);
+    deadlineOptions(due, due.value, weeks);
+    due.required = weeks > 1;
+  });
   cancel.addEventListener("click", () => { setEditor(null); summary.focus(); });
 
   form.addEventListener("submit", (event) => {
@@ -46,6 +57,7 @@ async function renderPlanner(view) {
     if (!text) return;
     const id = editing;
     const payload = { title: text, priority: high.checked ? "high" : "normal", due_on: due.value || null };
+    if (!id) payload.weeks = Number(repeat.value);
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${PATH}/${encodeURIComponent(id)}` : PATH, payload);
       if (!panel.isConnected) return;
@@ -95,12 +107,26 @@ async function renderPlanner(view) {
         await load(page);
       });
     });
+    const stop = item.series_id && !item.complete && item.due_on >= tehranDay(Date.now())
+      && h("button", { class: "btn ghost small", type: "button" }, "توقف تکرار");
+    if (stop) stop.addEventListener("click", async () => {
+      const ok = await confirmAction("توقف تکرار هفتگی",
+        "کارهای انجام‌نشدهٔ این برنامه از امروز به بعد حذف می‌شوند.", "توقف تکرار");
+      if (!ok || !panel.isConnected) return;
+      await busy(stop, async () => {
+        await api("DELETE", `/me/planner/series/${encodeURIComponent(item.series_id)}`);
+        if (!panel.isConnected) return;
+        setEditor(null);
+        await load(page);
+      });
+    });
     return h("li", {}, h("div", { class: "note stack" },
       h("div", { class: "row" }, h("strong", { dir: "auto" }, item.title),
         item.priority === "high" && chip("اولویت بالا", "warn"),
+        item.series_id && chip("هفتگی"),
         item.complete && chip("انجام‌شده", "ok")),
       item.due_on && h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
-      h("div", { class: "row" }, status, edit, remove)));
+      h("div", { class: "row" }, status, edit, remove, stop)));
   }
 
   async function load(number) {

@@ -13,11 +13,12 @@ export function currentWeek() {
   return shiftDay(today, -((weekday + 1) % 7)); // Tehran's week starts Saturday
 }
 
-export function deadlineOptions(select, selected = "") {
+export function deadlineOptions(select, selected = "", weeks = 1) {
   const today = tehranDay(Date.now());
-  const days = Array.from({ length: DEADLINE_HORIZON + 1 }, (_, index) => shiftDay(today, index));
-  if (selected && !days.includes(selected)) days.unshift(selected);
+  const days = Array.from({ length: DEADLINE_HORIZON + 1 - (weeks - 1) * 7 },
+    (_, index) => shiftDay(today, index));
+  if (weeks === 1 && selected && !days.includes(selected)) days.unshift(selected);
   select.replaceChildren(h("option", { value: "" }, "بدون مهلت"),
     ...days.map((day) => h("option", { value: day }, dayLabel(day))));
-  select.value = selected;
+  select.value = days.includes(selected) ? selected : "";
 }

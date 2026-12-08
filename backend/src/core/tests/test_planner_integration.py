@@ -35,7 +35,7 @@ def test_private_tasks_and_week_filter(sign_in: Callable[..., str]) -> None:
     assert app.post(PATH, {"title": "بدون مهلت"}, JSON, **owner).status_code == 201
     week = app.get(PATH, {"week": today.isoformat()}, **owner)
     assert week["Cache-Control"] == "no-store"
-    assert week.json()["items"] == [create | {"id": identity, "complete": False}]
+    assert week.json()["items"] == [create | {"id": identity, "complete": False, "series_id": None}]
     assert app.get(PATH, {"week": "9999-12-31"}, **owner).json()["items"] == []
     assert app.get(PATH, **owner).json()["count"] == 2
     assert app.get(PATH, **other).json()["count"] == 0
@@ -50,7 +50,37 @@ def test_private_tasks_and_week_filter(sign_in: Callable[..., str]) -> None:
     assert app.put(item_path, moved, JSON, **owner).status_code == 204
     assert app.get(PATH, {"week": today.isoformat()}, **owner).json()["count"] == 0
     new_week = app.get(PATH, {"week": moved["due_on"]}, **owner)
-    assert new_week.json()["items"] == [moved | {"id": identity, "complete": True}]
+    assert new_week.json()["items"] == [
+        moved | {"id": identity, "complete": True, "series_id": None}
+    ]
     assert app.delete(item_path, **owner).status_code == 204
     assert app.delete("/api/me", **owner).status_code == 204
     assert not PersonalTask.objects.exists()
+
+
+def test_weekly_occurrences_keep_individual_completion_and_stop_safely(
+    sign_in: Callable[..., str],
+) -> None:
+    app = Client()
+    owner, other = [bearer(sign_in(make_phone(number))) for number in (554, 555)]
+    today = timezone.localdate(timezone=ZoneInfo("Asia/Tehran"))
+    content = {"title": TITLE, "weeks": 3, "due_on": today.isoformat()}
+    assert app.post(PATH, content | {"weeks": 9}, JSON, **owner).status_code == 422
+    assert app.post(PATH, content | {"due_on": None}, JSON, **owner).status_code == 422
+    far = (today + timedelta(days=50)).isoformat()
+    assert app.post(PATH, content | {"due_on": far}, JSON, **owner).status_code == 422
+    assert not PersonalTask.objects.exists()
+    assert app.post(PATH, content, JSON, **owner).status_code == 201
+    occurrences = sorted(app.get(PATH, **owner).json()["items"], key=lambda item: item["due_on"])
+    assert [row["due_on"] for row in occurrences] == [
+        (today + timedelta(weeks=n)).isoformat() for n in range(3)
+    ]
+    assert len({row["series_id"] for row in occurrences}) == 1
+    series = occurrences[0]["series_id"]
+    completion = f"{PATH}/{occurrences[1]['id']}/completion"
+    assert app.put(completion, {"complete": True}, JSON, **owner).status_code == 204
+    stop = f"/api/me/planner/series/{series}"
+    assert app.delete(stop, **other).status_code == 404
+    assert app.delete(stop, **owner).status_code == 204
+    remaining = app.get(PATH, **owner).json()["items"]
+    assert [(row["id"], row["complete"]) for row in remaining] == [(occurrences[1]["id"], True)]
