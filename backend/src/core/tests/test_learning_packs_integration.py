@@ -1,7 +1,9 @@
 from collections.abc import Callable
+from datetime import datetime, timedelta
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core.crypto import blind_index
 from core.models import Account, LearningPackAccess, LearningPackEdition
@@ -216,6 +218,7 @@ def test_learning_completion_is_private_and_scoped_to_the_edition(
     assert post(access, learner).status_code == 204
     assert post(access, other).status_code == 204
     assert get(access, learner).json()["completed"] is False
+
     for _ in range(2):
         assert complete(learner, 1) == 204
     assert get(access, learner).json()["completed"] is True
@@ -236,3 +239,68 @@ def test_learning_completion_is_private_and_scoped_to_the_edition(
     assert app.delete(access, **bearer(learner)).status_code == 204
     assert post(access, learner).status_code == 204
     assert get(access, learner).json()["completed"] is False
+
+
+def test_learning_pack_access_expiry_is_fixed_at_claim(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin = sign_in(make_phone(799))
+    Account.objects.filter(phone_index=blind_index(make_phone(799))).update(role="admin")
+    learner, other = (sign_in(make_phone(number)) for number in (800, 801))
+    current = {
+        **RIGHTS,
+        "title": "بستهٔ نمونه",
+        "description": "معرفی نمونه",
+        "instructor": "گروه آموزش نمونه",
+        "outline": "تمرین نمونه",
+        "lesson_text": "متن درس نمونه",
+        "free_access": True,
+    }
+    assert post(ADMIN, admin, current | {"free_access_days": 0}).status_code == 422
+    assert (
+        post(ADMIN, admin, current | {"free_access": False, "free_access_days": 2}).status_code
+        == 422
+    )
+    identity = post(ADMIN, admin, current | {"free_access_days": 2}).json()["id"]
+    draft = f"{ADMIN}/{identity}"
+    publish = f"{draft}/publish"
+    access = f"{CATALOG}/{identity}/access"
+    completion = f"{CATALOG}/{identity}/completion"
+    app = Client()
+    assert app.put(draft, current, "application/json", **bearer(admin)).status_code == 204
+    assert get(draft, admin).json()["free_access_days"] == 2
+    assert post(publish, admin).status_code == 204
+    assert get(CATALOG, learner).json()["items"][0]["free_access_days"] == 2
+    now = timezone.now().replace(microsecond=0)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    assert post(access, learner).status_code == 204
+    opened = get(access, learner).json()
+    first_expiry = now + timedelta(days=2)
+    assert datetime.fromisoformat(opened["expires_at"]) == first_expiry
+    assert opened["lesson_text"] == current["lesson_text"]
+    assert get(access, other).json()["expires_at"] is None
+    assert app.delete(publish, **bearer(admin)).status_code == 204
+    assert (
+        app.put(
+            draft, current | {"free_access_days": 7}, "application/json", **bearer(admin)
+        ).status_code
+        == 204
+    )
+    assert post(publish, admin).status_code == 204
+    monkeypatch.setattr(timezone, "now", lambda: now + timedelta(days=1))
+    assert post(access, learner).status_code == 204
+    assert datetime.fromisoformat(get(access, learner).json()["expires_at"]) == first_expiry
+    monkeypatch.setattr(timezone, "now", lambda: first_expiry)
+    expired = get(access, learner).json()
+    assert expired["lesson_text"] is None and expired["completed"] is False
+    assert (
+        app.put(
+            completion, {"edition": 2, "completed": True}, "application/json", **bearer(learner)
+        ).status_code
+        == 404
+    )
+    assert post(access, learner).status_code == 204
+    assert datetime.fromisoformat(
+        get(access, learner).json()["expires_at"]
+    ) == first_expiry + timedelta(days=7)

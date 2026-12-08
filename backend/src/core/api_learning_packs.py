@@ -1,12 +1,12 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import Field, StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import learning_packs
 from core.auth import current
@@ -25,6 +25,7 @@ class PackOverview(Schema):
     ]
     outline: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     free_access: StrictBool = False
+    free_access_days: Annotated[int, Field(strict=True, ge=1, le=365)] | None = None
 
 
 class DraftIn(PackOverview):
@@ -32,6 +33,12 @@ class DraftIn(PackOverview):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)
     ]
     rights_basis: learning_packs.RightsBasis | None = None
+
+    @model_validator(mode="after")
+    def duration_requires_free_access(self) -> Self:
+        if self.free_access_days is not None and not self.free_access:
+            raise ValueError("An access duration requires a free lesson.")
+        return self
 
 
 class PackId(Schema):
@@ -58,6 +65,8 @@ class LessonOut(Schema):
     lesson_text: str | None
     edition: int
     completed: bool
+    expires_at: datetime | None
+    free_access_days: int | None
 
 
 class LessonCompletion(Schema):
@@ -130,7 +139,10 @@ def create(request: HttpRequest, payload: DraftIn) -> Status[PackId]:
 @router.put("/admin/learning-packs/{identity}", response={204: None})
 def edit(request: HttpRequest, identity: UUID, payload: DraftIn) -> Status[None]:
     learning_packs.save(
-        current(request).account, learning_packs.Content(**payload.model_dump()), identity
+        current(request).account,
+        learning_packs.Content(**payload.model_dump()),
+        identity,
+        update_duration="free_access_days" in payload.model_fields_set,
     )
     return Status(204, None)
 
