@@ -26,7 +26,7 @@ from core.models.catalog_product import CatalogProduct, ProductKind
 from core.models.checkout import Checkout, CheckoutStatus
 from core.models.exercise import Exercise
 from core.models.journal import JournalAudioFormat, JournalEntry, JournalShare, MoodCheckIn
-from core.models.learning_pack import LearningPack, LearningPackAccess
+from core.models.learning_pack import LearningPack, LearningPackAccess, LearningPackEdition
 from core.models.mentor_request import MentorRequest, MentorRequestStatus
 from core.models.planner import PersonalTask
 from core.models.practice import (
@@ -68,6 +68,7 @@ __all__ = [
     "JournalShare",
     "LearningPack",
     "LearningPackAccess",
+    "LearningPackEdition",
     "MentorListing",
     "MentorRequest",
     "MentorRequestStatus",

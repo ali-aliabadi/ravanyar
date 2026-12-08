@@ -10,7 +10,7 @@ from pydantic import StrictBool, StringConstraints
 
 from core import learning_packs
 from core.auth import current
-from core.models import LearningPack
+from core.models import LearningPack, LearningPackEdition
 
 router = Router()
 
@@ -39,6 +39,12 @@ class PackId(Schema):
 
 class PackSummary(PackOverview, PackId):
     published_at: datetime | None
+    edition: int
+
+
+class EditionOut(Schema):
+    number: int
+    published_at: datetime
 
 
 class LessonOut(Schema):
@@ -75,6 +81,15 @@ def release(request: HttpRequest, identity: UUID) -> Status[None]:
 def list_for_editing(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack]:
     response["Cache-Control"] = "no-store"
     return learning_packs.editorial(current(request).account)
+
+
+@router.get("/admin/learning-packs/{identity}/editions", response=list[EditionOut])
+@paginate(PageNumberPagination, page_size=20)
+def editions(
+    request: HttpRequest, identity: UUID, response: HttpResponse
+) -> QuerySet[LearningPackEdition]:
+    response["Cache-Control"] = "no-store"
+    return learning_packs.editions(current(request).account, identity)
 
 
 @router.get("/admin/learning-packs/{identity}", response=DraftIn)

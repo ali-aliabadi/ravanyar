@@ -4,7 +4,7 @@ import pytest
 from django.test import Client
 
 from core.crypto import blind_index
-from core.models import Account, LearningPackAccess
+from core.models import Account, LearningPackAccess, LearningPackEdition
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -101,3 +101,41 @@ def test_free_learning_pack_access_is_account_bound(sign_in: Callable[..., str])
     assert app.delete("/api/me", **bearer(learner)).status_code == 204
     assert not LearningPackAccess.objects.exists()
     assert get(access, learner).status_code == 401
+
+
+def test_learning_pack_editions_follow_publication_transitions(sign_in: Callable[..., str]) -> None:
+    admin = sign_in(make_phone(747))
+    Account.objects.filter(phone_index=blind_index(make_phone(747))).update(role="admin")
+    client = sign_in(make_phone(748))
+    content = {
+        "title": "بستهٔ ساختگی",
+        "description": "توضیح نمونه",
+        "instructor": "مدرس نمونه",
+        "outline": "تمرین نمونه",
+        "lesson_text": "متن تمرین خصوصی",
+    }
+    identity = post(ADMIN, admin, content).json()["id"]
+    publish = f"{ADMIN}/{identity}/publish"
+    versions = f"{ADMIN}/{identity}/editions"
+    assert get(versions, client).status_code == 403
+    assert get(versions, admin).json()["items"] == []
+    for _ in range(2):
+        assert post(publish, admin).status_code == 204
+    assert get(CATALOG, client).json()["items"][0]["edition"] == 1
+    before = get(versions, admin)
+    assert before["Cache-Control"] == "no-store"
+    assert before.json()["count"] == 1
+    assert Client().delete(publish, **bearer(admin)).status_code == 204
+    updated = content | {"title": "عنوان بازبینی‌شده"}
+    assert (
+        Client()
+        .put(f"{ADMIN}/{identity}", updated, "application/json", **bearer(admin))
+        .status_code
+        == 204
+    )
+    assert post(publish, admin).status_code == 204
+    assert get(CATALOG, client).json()["items"][0]["edition"] == 2
+    history = get(versions, admin).json()["items"]
+    assert [item["number"] for item in history] == [2, 1]
+    assert all(set(item) == {"number", "published_at"} for item in history)
+    assert LearningPackEdition.objects.filter(pack_id=identity).count() == 2

@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, faDate, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -9,6 +9,7 @@ function card(pack, controls) {
   return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, pack.title),
     h("p", { class: "exercise-text", dir: "auto" }, pack.description),
     h("div", { class: "row" }, h("small", { dir: "auto" }, `مدرس ${pack.instructor}`),
+      pack.published_at && pack.edition > 0 && chip(`نسخهٔ ${fa(pack.edition)}`),
       pack.published_at && h("small", {}, `انتشار ${faDate(pack.published_at)}`)),
     h("details", {}, h("summary", {}, "سرفصل‌ها"),
       h("p", { class: "learning-text", dir: "auto" }, pack.outline)), controls);
@@ -136,5 +137,33 @@ function packControls(pack, page, editor, load) {
       const draft = await api("GET", path);
       if (editor.section.isConnected) editor.edit(pack.id, draft);
     }) }, "ویرایش");
-  return h("div", { class: "row" }, chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""), edit, publish);
+  return h("div", { class: "stack" }, h("div", { class: "row" },
+    chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""), edit, publish),
+    pack.edition > 0 && editionHistory(path));
+}
+
+function editionHistory(path) {
+  const summary = h("summary", {}, "سابقهٔ انتشار");
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  const panel = h("details", {}, summary, list);
+  let latest = 0;
+  async function load(page = 1) {
+    const request = ++latest;
+    const { items, count } = await api("GET", `${path}/editions?page=${page}`);
+    if (request !== latest || !panel.isConnected || !panel.open) return;
+    const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
+      onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
+    list.replaceChildren(h("ul", { class: "docs" }, items.map(({ number, published_at }) => h("li", {},
+      h("span", {}, `نسخهٔ ${fa(number)}`), h("time", { datetime: published_at }, faDate(published_at))))),
+    h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
+      page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
+  }
+  panel.addEventListener("toggle", () => {
+    if (panel.open) busy(summary, () => load());
+    else {
+      latest++;
+      list.replaceChildren();
+    }
+  });
+  return panel;
 }

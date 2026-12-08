@@ -16,6 +16,7 @@ class LearningPack(models.Model):
     free_access = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
+    edition = models.PositiveIntegerField(default=0)
 
     def __str__(self) -> str:
         return str(self.pk)
@@ -29,6 +30,22 @@ class LearningPackAccess(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
                 fields=("account", "pack_index"), name="learning_pack_one_access_per_account"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class LearningPackEdition(models.Model):
+    pack = models.ForeignKey(LearningPack, on_delete=models.CASCADE)
+    number = models.PositiveIntegerField()
+    published_at = models.DateTimeField()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=("pack", "number"), name="unique_pack_publication_edition"
             )
         ]
 
