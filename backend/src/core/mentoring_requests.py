@@ -7,9 +7,9 @@ from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from core import mentoring
+from core import booking, mentoring, mentoring_schedule
 from core.errors import BadTimeError, NotFoundError, WrongStateError
-from core.models import Account, MentoringTopic, MentorRequest, MentorRequestStatus, Role
+from core.models import Account, MentoringTopic, MentorRequest, MentorRequestStatus, Role, Slot
 from core.verification import require_role
 
 OPEN = (MentorRequestStatus.PENDING, MentorRequestStatus.ACCEPTED)
@@ -86,7 +86,7 @@ def propose(mentor: Account, identity: UUID, start: datetime | None) -> None:
     if not Account.objects.select_for_update().filter(pk=mentor.pk, is_active=True).exists():
         raise NotFoundError
     request = _locked(inbox, identity)
-    if request.status != MentorRequestStatus.ACCEPTED:
+    if request.status != MentorRequestStatus.ACCEPTED or request.confirmed_at is not None:
         raise WrongStateError
     if start is not None:
         _listed(mentor.pk, MentoringTopic(request.topic))
@@ -98,6 +98,56 @@ def propose(mentor: Account, identity: UUID, start: datetime | None) -> None:
 
 
 @transaction.atomic
+def confirm(learner: Account, identity: UUID, start: datetime) -> None:
+    outbox = sent(learner)
+    mentor_id = outbox.filter(pk=identity).values_list("mentor_id", flat=True).first()
+    if mentor_id is None:
+        raise NotFoundError
+    participants = list(
+        Account.objects.select_for_update(no_key=True)
+        .filter(pk__in=(learner.pk, mentor_id), is_active=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    if len(participants) != 2:
+        raise NotFoundError
+    request = _locked(outbox, identity)
+    if request.status != MentorRequestStatus.ACCEPTED or request.proposed_start != start:
+        raise WrongStateError
+    if request.confirmed_at is not None:
+        return
+    booking.lock_approved_schedule(request.mentor)
+    _listed(mentor_id, MentoringTopic(request.topic))
+    now = timezone.now()
+    end = start + mentoring_schedule.ACADEMIC_SESSION
+    clinical_slots = Slot.objects.filter(
+        therapist_id=mentor_id,
+        withdrawn_at=None,
+        start_at__gt=start - booking.SESSION,
+        start_at__lt=end,
+    )
+    academic_slots = mentoring_schedule.overlapping(start, end).filter(
+        Q(mentor_id=mentor_id) | Q(learner=learner)
+    )
+    if start <= now or clinical_slots.exists() or academic_slots.exists():
+        raise BadTimeError
+    request.confirmed_at = now
+    request.save(update_fields=["confirmed_at"])
+
+
+@transaction.atomic
+def cancel_confirmation(mentor: Account, identity: UUID, start: datetime) -> None:
+    request = _locked(received(mentor), identity)
+    if request.confirmed_at is None:
+        return
+    if request.proposed_start != start:
+        raise WrongStateError
+    request.proposed_start = None
+    request.confirmed_at = None
+    request.save(update_fields=["proposed_start", "confirmed_at"])
+
+
+@transaction.atomic
 def withdraw(learner: Account, identity: UUID) -> None:
     request = _locked(sent(learner), identity)
     if request.status == MentorRequestStatus.WITHDRAWN:
@@ -106,7 +156,8 @@ def withdraw(learner: Account, identity: UUID) -> None:
         raise WrongStateError
     request.status = MentorRequestStatus.WITHDRAWN
     request.proposed_start = None
-    request.save(update_fields=["status", "proposed_start"])
+    request.confirmed_at = None
+    request.save(update_fields=["status", "proposed_start", "confirmed_at"])
 
 
 def forget(account: Account) -> None:

@@ -12,7 +12,6 @@ export async function renderMentoringRequests(view, role) {
   const path = inbox ? "/therapist/mentoring-requests" : "/me/mentoring-requests";
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "درخواست‌های آموزشی"),
-    h("p", {}, "زمان پیشنهادی راهنما برای هماهنگی اولیهٔ جلسه است."),
     h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی")), panel);
   let latest = 0;
   function actions(item, page) {
@@ -25,6 +24,10 @@ export async function renderMentoringRequests(view, role) {
         }) }, label);
       return h("div", { class: "row" }, reply(true, "اعلام آمادگی"), reply(false, "رد درخواست"));
     }
+    if (inbox && item.confirmed_at) {
+      return scheduleAction("لغو زمان جلسه", "زمان تأییدشده لغو می‌شود. می‌توانید زمان دیگری پیشنهاد دهید.",
+        `${target}/cancel-confirmation`, item.proposed_start, () => panel.isConnected && load(page));
+    }
     if (inbox && item.status === "accepted") {
       return proposalForm(item.proposed_start, `${target}/proposal`, async () => {
         if (panel.isConnected) await load(page);
@@ -32,7 +35,7 @@ export async function renderMentoringRequests(view, role) {
     }
     if (!inbox && (item.status === "pending" || item.status === "accepted")) {
       const label = "پس گرفتن درخواست";
-      return h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
+      const withdraw = h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
         const button = event.currentTarget;
         if (!await confirmAction(label, "درخواست از فهرست فعال خارج می‌شود.", label) || !button.isConnected) return;
         await busy(button, async () => {
@@ -40,6 +43,11 @@ export async function renderMentoringRequests(view, role) {
           if (panel.isConnected) await load(page);
         });
       } }, label);
+      const canConfirm = !item.confirmed_at && Date.parse(item.proposed_start) > Date.now();
+      const confirm = canConfirm && scheduleAction("تأیید زمان جلسه",
+        "زمان پیشنهادی را برای جلسهٔ آموزشی ۳۰ دقیقه‌ای تأیید می‌کنید؟",
+        `${target}/confirmation`, item.proposed_start, () => panel.isConnected && load(page));
+      return h("div", { class: "row" }, confirm, withdraw);
     }
   }
   async function load(page = 1) {
@@ -50,8 +58,8 @@ export async function renderMentoringRequests(view, role) {
       h("strong", {}, MENTORING_TOPICS[item.topic]), item.mentor_name && h("small", {}, item.mentor_name),
       h("time", { datetime: item.created_at }, faDateTime(item.created_at)),
       item.proposed_start && h("time", { datetime: item.proposed_start },
-        `زمان پیشنهادی ${faDay(item.proposed_start)}، ساعت ${faTime(item.proposed_start)} تهران`)),
-    chip(...STATUS[item.status]), actions(item, page)));
+        `${faDay(item.proposed_start)}، ساعت ${faTime(item.proposed_start)} تهران`)),
+    item.confirmed_at ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]), actions(item, page)));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
@@ -60,6 +68,17 @@ export async function renderMentoringRequests(view, role) {
       page * SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
   await load();
+}
+
+function scheduleAction(label, message, path, start, refresh) {
+  return h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
+    const button = event.currentTarget;
+    if (!await confirmAction(label, message, label) || !button.isConnected) return;
+    await busy(button, async () => {
+      await api("POST", path, { start_at: start });
+      await refresh();
+    });
+  } }, label);
 }
 
 function proposalForm(existing, path, refresh) {

@@ -27,6 +27,10 @@ class ProposalIn(Schema):
     start_at: AwareDatetime | None
 
 
+class ConfirmedTimeIn(Schema):
+    start_at: AwareDatetime
+
+
 class RequestId(Schema):
     id: UUID
 
@@ -36,6 +40,7 @@ class MentorRequestOut(RequestId):
     status: MentorRequestStatus
     created_at: datetime
     proposed_start: datetime | None
+    confirmed_at: datetime | None
 
 
 class LearnerRequestOut(MentorRequestOut):
@@ -84,4 +89,18 @@ def reply(request: HttpRequest, identity: UUID, payload: ReplyIn) -> Status[None
 @router.put("/therapist/mentoring-requests/{identity}/proposal", response={204: None})
 def propose(request: HttpRequest, identity: UUID, payload: ProposalIn) -> Status[None]:
     mentoring_requests.propose(current(request).account, identity, payload.start_at)
+    return Status(204, None)
+
+
+@router.post("/me/mentoring-requests/{identity}/confirmation", response={204: None})
+def confirm(request: HttpRequest, identity: UUID, payload: ConfirmedTimeIn) -> Status[None]:
+    mentoring_requests.confirm(current(request).account, identity, payload.start_at)
+    return Status(204, None)
+
+
+@router.post("/therapist/mentoring-requests/{identity}/cancel-confirmation", response={204: None})
+def cancel_confirmation(
+    request: HttpRequest, identity: UUID, payload: ConfirmedTimeIn
+) -> Status[None]:
+    mentoring_requests.cancel_confirmation(current(request).account, identity, payload.start_at)
     return Status(204, None)

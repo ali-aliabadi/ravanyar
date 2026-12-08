@@ -5,7 +5,8 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from core.models import MentorRequest
+from core.crypto import blind_index
+from core.models import Account, MentorRequest
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
@@ -44,7 +45,7 @@ def test_academic_session_requests_stay_between_the_participants(
     inbox = get(MENTOR, mentor)
     assert inbox["Cache-Control"] == "no-store"
     (request,) = inbox.json()["items"]
-    assert set(request) == {"id", "topic", "status", "created_at", "proposed_start"}
+    assert set(request) == {"id", "topic", "status", "created_at", "proposed_start", "confirmed_at"}
     assert request["proposed_start"] is None
     assert request["status"] == "pending"
     reply = f"{MENTOR}/{identity}/reply"
@@ -88,6 +89,7 @@ def test_academic_time_proposal_is_private_and_follows_request_state(
     assert propose(learner, start.isoformat()) == 403
     assert propose(other, start.isoformat()) == 404
     assert propose(mentor, start.isoformat()) == 409
+
     assert post(f"{path}/reply", mentor, {"accepted": True}).status_code == 204
     assert propose(mentor, start.replace(tzinfo=None).isoformat()) == 422
     assert propose(mentor, (start - timedelta(days=3)).isoformat()) == 422
@@ -107,3 +109,77 @@ def test_academic_time_proposal_is_private_and_follows_request_state(
     assert app.delete(f"{LEARNER}/{identity}", **bearer(learner)).status_code == 204
     assert get(MENTOR, mentor).json()["items"][0]["proposed_start"] is None
     assert propose(mentor, start.isoformat()) == 409
+
+
+def test_academic_time_confirmation_rejects_stale_and_conflicting_times(
+    sign_in: Callable[..., str],
+) -> None:
+    mentor = therapist(sign_in, 757)
+    second_mentor = therapist(sign_in, 758)
+    learner = sign_in(make_phone(759))
+    second_learner = sign_in(make_phone(760))
+    app = Client()
+    for account in (mentor, second_mentor):
+        assert (
+            app.put(
+                "/api/therapist/mentoring",
+                {"topics": ["case_study"]},
+                "application/json",
+                **bearer(account),
+            ).status_code
+            == 204
+        )
+    mentor_id = Account.objects.get(phone_index=blind_index(make_phone(757))).pk
+    second_mentor_id = Account.objects.get(phone_index=blind_index(make_phone(758))).pk
+    start = (timezone.now() + timedelta(days=2)).replace(microsecond=0)
+
+    def suggest(sender: str, teacher: str, teacher_id: str, when: datetime) -> str:
+        created = post(LEARNER, sender, {"mentor_id": teacher_id, "topic": "case_study"})
+        assert created.status_code == 201
+        identity: str = created.json()["id"]
+        assert post(f"{MENTOR}/{identity}/reply", teacher, {"accepted": True}).status_code == 204
+        assert (
+            app.put(
+                f"{MENTOR}/{identity}/proposal",
+                {"start_at": when.isoformat()},
+                "application/json",
+                **bearer(teacher),
+            ).status_code
+            == 204
+        )
+        return identity
+
+    def confirm(sender: str, identity: str, value: datetime) -> int:
+        status: int = post(
+            f"{LEARNER}/{identity}/confirmation", sender, {"start_at": value.isoformat()}
+        ).status_code
+        return status
+
+    first = suggest(learner, mentor, str(mentor_id), start)
+    second = suggest(second_learner, mentor, str(mentor_id), start + timedelta(minutes=15))
+    third = suggest(learner, second_mentor, str(second_mentor_id), start)
+    assert confirm(second_learner, first, start) == 404
+    assert confirm(learner, first, start + timedelta(minutes=15)) == 409
+    clinical = "/api/therapist/slots"
+    slot = post(clinical, mentor, {"start_at": (start - timedelta(minutes=30)).isoformat()})
+    assert slot.status_code == 201
+    assert confirm(learner, first, start) == 422
+    assert app.delete(f"{clinical}/{slot.json()['id']}", **bearer(mentor)).status_code == 204
+    assert confirm(learner, first, start) == 204
+    confirmed = get(MENTOR, mentor).json()["items"]
+    timestamp = next(row["confirmed_at"] for row in confirmed if row["id"] == first)
+    assert timestamp
+    assert confirm(learner, first, start) == 204
+    sent = get(LEARNER, learner).json()["items"]
+    assert next(row["confirmed_at"] for row in sent if row["id"] == first) == timestamp
+    assert confirm(second_learner, second, start + timedelta(minutes=15)) == 422
+    assert confirm(learner, third, start) == 422
+    assert post(clinical, mentor, {"start_at": start.isoformat()}).status_code == 422
+    assert (
+        post(
+            f"{MENTOR}/{first}/cancel-confirmation", mentor, {"start_at": start.isoformat()}
+        ).status_code
+        == 204
+    )
+    assert confirm(learner, first, start) == 409
+    assert confirm(second_learner, second, start + timedelta(minutes=15)) == 204
