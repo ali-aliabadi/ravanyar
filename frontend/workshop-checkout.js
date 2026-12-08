@@ -41,7 +41,7 @@ export async function renderWorkshopCheckouts(view, sandbox, identity, fromGatew
       const receipt = verify ? await api("POST", `${path}/verify`) : await api("GET", path);
       if (!panel.isConnected) return;
       panel.replaceChildren(
-        h("p", { role: "status" }, STATUS[receipt.status]),
+        h("p", { role: "status" }, receipt.reviewed_at ? "بررسی پرداخت آزمایشی ثبت شد" : STATUS[receipt.status]),
         h("p", {}, `${fa(receipt.amount)} ریال`),
         receipt.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
         receipt.status === "pending" && h("p", {}, `مهلت نگهداری صندلی ${faDateTime(receipt.expires_at)}`),

@@ -41,6 +41,12 @@ class Receipt(Schema):
     amount: int
     reference: str | None
     expires_at: datetime
+    reviewed_at: datetime | None
+
+
+class PaymentReview(Schema):
+    id: UUID
+    verified_at: datetime | None
 
 
 @router.post("/me/workshop-checkouts", response={201: Intent})
@@ -78,3 +84,16 @@ def verify(
 ) -> workshop_checkout.Receipt:
     response["Cache-Control"] = "no-store"
     return workshop_checkout.verify(current(request).account, identity)
+
+
+@router.get("/admin/workshop-payment-reviews", response=list[PaymentReview])
+@paginate(PageNumberPagination, page_size=20)
+def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkshopCheckout]:
+    response["Cache-Control"] = "no-store"
+    return workshop_checkout.review_queue(current(request).account)
+
+
+@router.post("/admin/workshop-payment-reviews/{identity}", response={204: None})
+def acknowledge(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_checkout.acknowledge(current(request).account, identity)
+    return Status(204, None)
