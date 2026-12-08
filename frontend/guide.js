@@ -30,6 +30,8 @@ export const guide = {
       h("div", { class: "hero" }, h("h1", {}, title)),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),
+      h("section", { class: "card stack" }, h("h2", {}, "نصب روان‌یار"),
+        h("p", {}, "در مرورگرهای پشتیبانی‌شده، از منوی مرورگر گزینهٔ نصب یا افزودن به صفحهٔ اصلی را انتخاب کنید. روان‌یار برای ورود و استفاده به اینترنت نیاز دارد.")),
     );
   },
 };
