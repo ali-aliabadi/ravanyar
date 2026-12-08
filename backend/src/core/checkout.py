@@ -181,7 +181,7 @@ def has_receipts(client: Account) -> bool:
 def receipt(client: Account, checkout_id: UUID) -> tuple[Checkout, str]:
     record = (
         _receipts(client)
-        .select_related("client")
+        .select_related("client", "booking__slot")
         .defer("authority_ct")
         .filter(pk=checkout_id)
         .first()

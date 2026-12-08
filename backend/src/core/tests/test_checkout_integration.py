@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from django.test import Client, override_settings
@@ -23,7 +23,7 @@ def accounts(sign_in: Callable[..., str]) -> tuple[str, str, str, str, str]:
     TherapistProfile.objects.create(
         account=account, display_name="درمانگر نمونه", status=Review.APPROVED, fee_rial=PRICE
     )
-    start = timezone.now() + timedelta(days=3)
+    start = timezone.now().replace(microsecond=0) + timedelta(days=3)
     earlier = post("/api/therapist/slots", therapist, {"start_at": start.isoformat()}).json()["id"]
     later = post(
         "/api/therapist/slots", therapist, {"start_at": (start + timedelta(days=1)).isoformat()}
@@ -206,10 +206,53 @@ def test_receipts_remain_available_to_owner_without_the_gateway(
         assert "reference" not in summary
         opened = get(detail, client)
         assert opened["Cache-Control"] == "no-store"
-        assert opened.json() == summary | {"reference": "76543"}
+        fields = opened.json()
+        assert datetime.fromisoformat(fields.pop("booking_start_at")) == (
+            Checkout.objects.get(pk=intent).slot.start_at
+        )
+        assert fields == summary | {"reference": "76543"}
         assert get(detail, other).status_code == 404
         assert get(path, other).json()["items"] == []
         assert get(detail, therapist).status_code == 403
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_verified_sandbox_receipt_follows_current_booking(
+    sign_in: Callable[..., str], sandbox: list[tuple[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, other, earlier, later = accounts(sign_in)
+    checkout = post("/api/bookings/checkouts", client, {"slot_id": earlier}).json()["id"]
+    verify = f"/api/bookings/checkouts/{checkout}/verify"
+    calls: list[tuple[int, str]] = []
+
+    def confirm(amount: int, authority: str) -> str:
+        calls.append((amount, authority))
+        return "67890"
+
+    monkeypatch.setattr("core.zarinpal.verify_payment", confirm)
+    original = post(verify, client).json()
+    move = f"/api/bookings/{original['booking_id']}/move"
+    assert post(move, other, {"slot_id": later}).status_code == 404
+    assert post(move, client, {"slot_id": earlier}).status_code == 409
+    assert post(verify, client).json() == original
+    replacement = post(move, client, {"slot_id": later})
+    assert replacement.status_code == 200
+    current = replacement.json()
+    assert current["id"] != original["booking_id"]
+    assert post(verify, client).json() == original | {"booking_id": current["id"]}
+    receipt = f"/api/me/payment-receipts/{checkout}"
+    details = get(receipt, client).json()
+    assert details["reference"] == "67890" and details["amount"] == PRICE
+    assert details["booking_start_at"] == current["start_at"]
+    assert get(receipt, other).status_code == 404
+    stored = Checkout.objects.get(pk=checkout)
+    assert str(stored.slot_id) == earlier and str(stored.booking_id) == current["id"]
+    assert Booking.objects.get(pk=original["booking_id"]).status == "moved"
+    assert post(f"/api/bookings/{current['id']}/cancel", client).status_code == 200
+    assert get(receipt, client).json() == details | {"booking_start_at": None}
+    assert len(sandbox) == 1 and calls == [(PRICE, AUTHORITY)]
 
 
 @override_settings(

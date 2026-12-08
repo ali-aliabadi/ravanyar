@@ -20,6 +20,7 @@ export async function renderPaymentReceipts(view, id) {
     const receipt = await api("GET", `${PATH}/${encodeURIComponent(id)}`);
     body.replaceChildren(h("h2", {}, amountLabel(receipt.amount)),
       h("p", {}, dateLabel(receipt)), h("div", {}, outcome(receipt)),
+      receipt.booking_start_at && h("p", {}, `زمان فعلی نوبت: ${faDateTime(receipt.booking_start_at)}`),
       h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
       h("div", {}, h("a", { class: "btn ghost", href: "#bookings/receipts" }, "همهٔ رسیدها")));
     return;
