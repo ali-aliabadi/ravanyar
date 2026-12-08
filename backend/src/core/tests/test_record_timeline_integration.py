@@ -4,11 +4,14 @@ from uuid import UUID
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core import notes
-from core.models import AccessLog, Purpose
+from core.access import REFERRAL_VERSION
+from core.models import AccessLog, Purpose, Referral
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
+from core.tests.test_referrals_integration import referral_parties
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 PATH = "/api/me/record/timeline"
@@ -61,3 +64,32 @@ def test_care_timeline_lists_owned_metadata_and_pages_across_entry_types(
     assert AccessLog.objects.filter(purpose=Purpose.RECORD_TIMELINE).exists()
     assert app.delete("/api/me", **headers).status_code == 204
     assert get(PATH, client).json()["items"] == []
+
+
+def test_timeline_referral_uses_consent_dates_and_effective_expiry(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 934)
+    created = post("/api/me/referrals", sender, payload)
+    assert created.status_code == 201
+    identity = created.json()["id"]
+    assert get(PATH, owner).json()["items"][0]["kind"] == "session_note"
+    consent = f"/api/me/referrals/{identity}/consent"
+    app = Client()
+    assert (
+        app.put(
+            consent, {"version": REFERRAL_VERSION, "days": 2}, "application/json", **bearer(owner)
+        ).status_code
+        == 204
+    )
+    (opened, _) = get(PATH, owner).json()["items"]
+    assert opened["kind"] == "referral_shared" and opened["entry_id"] == identity
+    saved = Referral.objects.get(pk=identity)
+    assert saved.closed_at is None
+    monkeypatch.setattr(timezone, "now", lambda: saved.expires_at)
+    (ended, previous, _) = get(PATH, owner).json()["items"]
+    assert ended["kind"] == "referral_ended" and ended["entry_id"] == identity
+    assert ended["at"] > previous["at"]
+    assert get(PATH, recipient).status_code == 403
+    assert get(PATH, sign_in(make_phone(937))).json()["items"] == []
+    assert Referral.objects.get(pk=identity).closed_at is None

@@ -7,7 +7,9 @@ from typing import cast
 from uuid import UUID
 
 from django.core.paginator import Paginator
-from django.db.models import F, Model, QuerySet, Value
+from django.db.models import F, Model, Q, QuerySet, Value
+from django.db.models.functions import Coalesce, Least
+from django.utils import timezone
 
 from core.access import authorize
 from core.models import (
@@ -17,6 +19,7 @@ from core.models import (
     Exercise,
     NoteStatus,
     Purpose,
+    Referral,
     Role,
     SessionNote,
 )
@@ -28,11 +31,14 @@ class Kind(StrEnum):
     ASSESSMENT = "assessment"
     GOAL = "goal"
     EXERCISE = "exercise"
+    REFERRAL_SHARED = "referral_shared"
+    REFERRAL_ENDED = "referral_ended"
 
 
 @dataclass(frozen=True)
 class Event:
     kind: Kind
+    entry_id: UUID
     booking_id: UUID
     at: datetime
 
@@ -63,10 +69,16 @@ def for_client(client: Account, number: int) -> tuple[list[Event], int]:
     assessments = _entries(AssessmentResult.objects.filter(**owned), Kind.ASSESSMENT, "created_at")
     goals = _entries(CareGoal.objects.filter(**owned), Kind.GOAL, "created_at")
     exercises = _entries(Exercise.objects.filter(**owned), Kind.EXERCISE, "created_at")
-    ordered = notes.union(assessments, goals, exercises, all=True).order_by(
+    shared = Referral.objects.filter(**owned, shared_at__isnull=False)
+    ended = shared.filter(Q(closed_at__isnull=False) | Q(expires_at__lte=timezone.now())).annotate(
+        ended_at=Least(Coalesce("closed_at", "expires_at"), "expires_at")
+    )
+    referrals = _entries(shared, Kind.REFERRAL_SHARED, "shared_at")
+    access_ends = _entries(ended, Kind.REFERRAL_ENDED, "ended_at")
+    ordered = notes.union(assessments, goals, exercises, referrals, access_ends, all=True).order_by(
         "-timeline_at", "timeline_kind", "pk"
     )
     page = Paginator(ordered, 20).get_page(number)
     return [
-        Event(Kind(kind), booking, at) for _, booking, at, kind in page.object_list
+        Event(Kind(kind), entry, booking, at) for entry, booking, at, kind in page.object_list
     ], page.paginator.count

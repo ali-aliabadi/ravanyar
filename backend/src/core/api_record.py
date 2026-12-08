@@ -97,6 +97,7 @@ class SessionAssessment(Schema):
 
 class TimelineEvent(Schema):
     kind: record_timeline.Kind
+    entry_id: UUID
     booking_id: UUID
     at: datetime
 
