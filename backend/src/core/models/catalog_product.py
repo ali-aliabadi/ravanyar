@@ -16,6 +16,13 @@ class ProductKind(models.TextChoices):
     FAMILY = "family"
 
 
+class ServiceMode(models.TextChoices):
+    UNSPECIFIED = ""
+    ONLINE = "online"
+    IN_PERSON = "in_person"
+    BOTH = "both"
+
+
 class CatalogProduct(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     title = models.CharField(max_length=120)
@@ -25,6 +32,10 @@ class CatalogProduct(models.Model):
     price_rial = models.PositiveBigIntegerField(null=True)
     sponsored = models.BooleanField(default=False)
     provider_url = models.URLField(max_length=2048, blank=True)
+    service_mode = models.CharField(
+        max_length=9, choices=ServiceMode.choices, blank=True, default=""
+    )
+    service_area = models.CharField(max_length=100, blank=True, default="")
     provider_reviewed_at = models.DateTimeField(null=True)
     provider_review_source = models.CharField(max_length=12, blank=True, default="")
     quality_reviewed_at = models.DateTimeField(null=True)

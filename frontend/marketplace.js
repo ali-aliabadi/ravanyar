@@ -3,7 +3,7 @@ import { renderLearningPacks } from "./learning-packs.js";
 import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
 import { listingPanel } from "./catalog-listing.js";
 import { renderCatalogSellers, sellerAssignment } from "./catalog-sellers.js";
-import { KINDS, SERVICE_KINDS, product } from "./catalog-product.js";
+import { CONTACT_MODES, KINDS, SERVICE_KINDS, SERVICE_MODES, product } from "./catalog-product.js";
 import { renderOrderDrafts, renderOrderReceipt } from "./marketplace-orders.js";
 
 const PATH = "/marketplace";
@@ -21,14 +21,24 @@ async function renderCatalog(view, client) {
   const services = location.hash === "#marketplace/services";
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
+  const mode = h("select", {}, h("option", { value: "" }, "همهٔ شیوه‌ها"), options(CONTACT_MODES));
   const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
-    services ? item.provider_listing_revision && providerReport(item) : client && addToCart(item.id), !services));
-  kind.addEventListener("change", () => busy(kind, () => load(1, kind.value ? { kind: kind.value } : {})));
+    services ? item.provider_listing_revision && providerReport(item) : client && addToCart(item.id), !services),
+  services ? "خدمتی با این فیلترها پیدا نشد." : undefined);
+  function filter(event) {
+    const filters = {};
+    if (kind.value) filters.kind = kind.value;
+    if (services && mode.value) filters.mode = mode.value;
+    busy(event.currentTarget, () => load(1, filters));
+  }
+  kind.addEventListener("change", filter);
+  mode.addEventListener("change", filter);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
       services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false), !services && sellerLink(false),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
-    h("div", { class: "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind)), list);
+    h("div", { class: services ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
+      services && field("شیوهٔ دریافت خدمت", mode)), list);
   await load(1);
 }
 
@@ -99,14 +109,17 @@ async function renderAdministration(view) {
   const kind = h("select", {}, h("optgroup", { label: "محصولات" }, options(KINDS)),
     h("optgroup", { label: "خدمات" }, options(SERVICE_KINDS)));
   const provider = h("input", { type: "url", maxlength: 2048, dir: "ltr", placeholder: "https://" });
-  const providerField = field("وب‌سایت عمومی ارائه‌دهنده", provider);
-  providerField.hidden = true;
+  const mode = h("select", {}, h("option", { value: "" }, "مشخص نشده"), options(SERVICE_MODES));
+  const area = h("input", { type: "text", maxlength: 100, dir: "auto" });
+  const serviceFields = h("fieldset", { class: "stack" }, h("legend", {}, "اطلاعات عمومی خدمت"),
+    field("وب‌سایت عمومی ارائه‌دهنده", provider), field("شیوهٔ دریافت خدمت", mode),
+    field("محدودهٔ ارائهٔ خدمت", area));
   const sponsor = h("input", { type: "checkbox" });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small" }, "محصول تازه");
   const caption = h("summary", {}, "محصول تازه");
   const form = h("form", { class: "stack" }, field("نام محصول", title), field("توضیح", description),
-    field("نام عمومی فروشنده یا ارائه‌دهنده", seller), field("گروه فهرست", kind), providerField, field("قیمت (ریال)", price),
+    field("نام عمومی فروشنده یا ارائه‌دهنده", seller), field("گروه فهرست", kind), serviceFields, field("قیمت (ریال)", price),
     h("div", { class: "checks" }, h("label", {}, sponsor, "محصول تبلیغاتی")), h("div", { class: "row" }, save, reset));
   const editor = h("details", { class: "card" }, caption, form);
   const reportsOnly = h("input", { type: "checkbox" });
@@ -117,8 +130,8 @@ async function renderAdministration(view) {
 
   function syncProvider() {
     provider.required = Object.hasOwn(SERVICE_KINDS, kind.value);
-    providerField.hidden = !provider.required;
-    provider.disabled = !provider.required;
+    serviceFields.hidden = !provider.required;
+    serviceFields.disabled = !provider.required;
   }
   kind.addEventListener("change", syncProvider);
   syncProvider();
@@ -130,6 +143,8 @@ async function renderAdministration(view) {
     seller.value = item?.seller_name ?? "";
     kind.value = item?.kind ?? "book";
     provider.value = item?.provider_url ?? "";
+    mode.value = item?.service_mode ?? "";
+    area.value = item?.service_area ?? "";
     syncProvider();
     price.value = item?.price_rial ?? "";
     sponsor.checked = Boolean(item?.sponsored);
@@ -180,7 +195,8 @@ async function renderAdministration(view) {
     const id = editing;
     const payload = { title: title.value.trim(), description: description.value.trim(), seller_name: seller.value.trim(),
       kind: kind.value, price_rial: price.value === "" ? null : Number(price.value), sponsored: sponsor.checked,
-      provider_url: provider.required ? provider.value.trim() : null };
+      provider_url: provider.required ? provider.value.trim() : null,
+      service_mode: provider.required ? mode.value : "", service_area: provider.required ? area.value.trim() : "" };
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${ADMIN}/${encodeURIComponent(id)}` : ADMIN, payload);
       if (!list.isConnected) return;

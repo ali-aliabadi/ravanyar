@@ -19,10 +19,12 @@ from core.models import (
     ProviderListingReport,
     Role,
 )
+from core.models.catalog_product import ServiceMode
 from core.verification import require_role
 
 SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
 type ReviewSource = Literal["website", "registry"]
+type ContactMode = Literal["online", "in_person"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,8 @@ class Details:
     price_rial: int | None
     sponsored: bool
     provider_url: str
+    service_mode: ServiceMode
+    service_area: str
 
 
 def browse(kind: ProductKind | None, *, services: bool = False) -> QuerySet[CatalogProduct]:
@@ -42,6 +46,13 @@ def browse(kind: ProductKind | None, *, services: bool = False) -> QuerySet[Cata
     if kind is not None:
         rows = rows.filter(kind=kind)
     return rows.order_by("-published_at", "-id")
+
+
+def service_directory(
+    kind: ProductKind | None, mode: ContactMode | None
+) -> QuerySet[CatalogProduct]:
+    rows = browse(kind, services=True)
+    return rows if mode is None else rows.filter(service_mode__in=(mode, ServiceMode.BOTH))
 
 
 def drafts(admin: Account, *, reports_only: bool = False) -> QuerySet[CatalogProduct]:

@@ -275,3 +275,57 @@ def test_provider_reports_are_private_and_resolved_with_the_listing(
     assert app.delete(clear, {"revision": revision}, JSON, **bearer(admin)).status_code == 409
     assert app.delete(clear, {"revision": current}, JSON, **bearer(admin)).status_code == 204
     assert get(report, client).json()["flagged"] is False
+
+
+def test_service_formats_filter_published_listings(sign_in: Callable[..., str]) -> None:
+    admin = sign_in(make_phone(780))
+    Account.objects.filter(phone_index=blind_index(make_phone(780))).update(role="admin")
+    directory = "/api/professional-services"
+    details = {
+        "title": "خدمت ساختگی",
+        "description": "توضیحات نمونه",
+        "seller_name": "مرکز نمونه",
+        "kind": "family",
+        "provider_url": "https://example.test/",
+    }
+    client = sign_in(make_phone(781))
+    identities = {}
+    for mode in ("", "online", "in_person", "both"):
+        result = post(
+            ADMIN, admin, details | {"service_mode": mode, "service_area": "  محدوده نمونه  "}
+        )
+        assert result.status_code == 201
+        identities[mode] = result.json()["id"]
+        assert post(f"{ADMIN}/{identities[mode]}/publish", admin).status_code == 204
+    assert post(ADMIN, admin, details | {"service_mode": "email"}).status_code == 422
+    assert (
+        post(
+            ADMIN, admin, details | {"kind": "book", "provider_url": None, "service_mode": "online"}
+        ).status_code
+        == 422
+    )
+    assert get(directory, client).json()["count"] == 4
+    assert get(f"{directory}?mode=both", client).status_code == 422
+    for mode in ("online", "in_person"):
+        matches = get(f"{directory}?kind=family&mode={mode}", client).json()["items"]
+        assert {item["id"] for item in matches} == {identities[mode], identities["both"]}
+        assert all(item["service_area"] == "محدوده نمونه" for item in matches)
+    item = next(
+        item for item in get(ADMIN, admin).json()["items"] if item["id"] == identities["online"]
+    )
+    path = f"{ADMIN}/{item['id']}"
+    http = Client()
+    mark = {"source": "website", "revision": item["provider_review_revision"]}
+    assert http.put(f"{path}/provider-review", mark, JSON, **bearer(admin)).status_code == 204
+    assert http.delete(f"{path}/publish", **bearer(admin)).status_code == 204
+    assert (
+        http.put(path, details | {"service_mode": "both"}, JSON, **bearer(admin)).status_code == 204
+    )
+    assert http.put(f"{path}/provider-review", mark, JSON, **bearer(admin)).status_code == 409
+    assert post(f"{path}/publish", admin).status_code == 204
+    updated = next(
+        item
+        for item in get(directory, client).json()["items"]
+        if item["id"] == identities["online"]
+    )
+    assert updated["provider_reviewed_at"] is None
