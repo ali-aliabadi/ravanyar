@@ -34,6 +34,7 @@ from core.models.practice import (
     TherapistProfile,
 )
 from core.models.referral import Referral, ReferralStatus
+from core.models.session_feedback import SessionFeedback
 from core.models.workshop import Delivery, Workshop, WorkshopRegistration
 
 __all__ = [
@@ -66,6 +67,7 @@ __all__ = [
     "Review",
     "Role",
     "SessionAiConsent",
+    "SessionFeedback",
     "SessionNote",
     "SignInCode",
     "Slot",

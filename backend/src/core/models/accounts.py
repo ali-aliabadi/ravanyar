@@ -92,6 +92,7 @@ class Purpose(models.TextChoices):
     RECORD_PROFILE = "record_profile"
     CARE_GOAL = "care_goal"
     WORKSHOP_INSTRUCTIONS = "workshop_instructions"
+    SESSION_FEEDBACK = "session_feedback"
     REFERRAL = "referral"
 
 
