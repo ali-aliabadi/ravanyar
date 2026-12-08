@@ -34,7 +34,7 @@ from core.models.practice import (
     TherapistProfile,
 )
 from core.models.referral import Referral, ReferralStatus
-from core.models.workshop import Delivery, Workshop
+from core.models.workshop import Delivery, Workshop, WorkshopRegistration
 
 __all__ = [
     "AccessLog",
@@ -72,4 +72,5 @@ __all__ = [
     "Specialty",
     "TherapistProfile",
     "Workshop",
+    "WorkshopRegistration",
 ]
