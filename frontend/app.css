@@ -413,6 +413,7 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
 .exercise-text { overflow-wrap: anywhere; }
 .learning-text, .workshop-instructions { white-space: pre-wrap; overflow-wrap: anywhere; }
 .explore-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
+.intro-video video { display: block; width: 100%; max-width: 60rem; aspect-ratio: 16 / 9; border-radius: 12px; background: #263251; }
 .transcript { font-size: 0.88rem; color: var(--muted); max-height: 40vh; overflow: auto; }
 
 /* Staging checkout ticket. */
