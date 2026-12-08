@@ -15,12 +15,15 @@ const listLink = () => h("a", { class: "btn ghost small", href: "#referrals" }, 
 
 async function renderProposal(panel, bookingId, ownId) {
   const query = h("input", { type: "search", maxlength: 100 });
+  const consultation = h("textarea", { rows: 3, maxlength: 600, dir: "auto" });
   const specialty = h("select", {}, h("option", { value: "" }, "همهٔ تخصص‌ها"),
     Object.entries(SPECIALTIES).map(([value, name]) => h("option", { value }, name)));
   const search = h("button", { class: "btn primary small", type: "submit" }, "جست‌وجوی درمانگر");
   const results = h("div", { class: "stack", "aria-live": "polite" });
   const form = h("form", { class: "stack" }, field("نام یا عنوان درمانگر", query),
-    field("تخصص", specialty), h("div", { class: "row" }, search, listLink()));
+    field("تخصص", specialty), field("پرسش برای نظر دوم (اختیاری)", consultation,
+      "برای پرسش‌های غیر فوری. مراجع قبل از اشتراک، متن پرسش را می‌بیند."),
+    h("div", { class: "row" }, search, listLink()));
   panel.replaceChildren(h("h2", {}, "انتخاب درمانگر برای ارجاع"),
     h("p", { class: "muted" }, "مراجع خلاصه و نام گیرنده را پیش از دادن رضایت می‌بیند."), form, results);
   let filter = { q: "", specialty: null };
@@ -33,12 +36,16 @@ async function renderProposal(panel, bookingId, ownId) {
     const rows = items.filter((item) => item.id !== ownId).map((item) => {
       const propose = h("button", { class: "btn ghost small", type: "button" }, "پیشنهاد ارجاع");
       propose.addEventListener("click", async () => {
+        const question = consultation.value.trim() || null;
+        const contents = question ? "خلاصه و پرسش نظر دوم" : "خلاصه";
         const accepted = await confirmAction("پیشنهاد ارجاع به مراجع",
-          `این پیشنهاد به مراجع نشان داده می‌شود تا دربارهٔ اشتراک خلاصه با ${item.display_name} تصمیم بگیرد.`,
+          `این پیشنهاد به مراجع نشان داده می‌شود تا دربارهٔ اشتراک ${contents} با ${item.display_name} تصمیم بگیرد.`,
           "ثبت پیشنهاد");
         if (!accepted || !panel.isConnected) return;
         await busy(propose, async () => {
-          const referral = await api("POST", PATH, { booking_id: bookingId, recipient_id: item.id });
+          const referral = await api("POST", PATH, {
+            booking_id: bookingId, recipient_id: item.id, consultation_question: question,
+          });
           if (panel.isConnected) location.hash = `referrals/${encodeURIComponent(referral.id)}`;
         });
       });
@@ -68,12 +75,13 @@ async function showDetail(panel, identity, ctx) {
   const item = await api("GET", path);
   if (!panel.isConnected) return;
   const client = ctx.me.role === "client";
-  const approve = h("button", { class: "btn primary small", type: "button" }, "رضایت به اشتراک خلاصه");
+  const contents = item.consultation_question ? "خلاصه و پرسش نظر دوم" : "خلاصه";
+  const approve = h("button", { class: "btn primary small", type: "button" }, `رضایت به اشتراک ${contents}`);
   const withdraw = h("button", { class: "btn ghost small", type: "button" },
     item.status === "proposed" ? "نپذیرفتن ارجاع" : "پس گرفتن دسترسی");
   approve.addEventListener("click", async () => {
-    const ok = await confirmAction("اشتراک همین خلاصه",
-      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ۱۴ روز همین نسخه از خلاصه را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
+    const ok = await confirmAction(`اشتراک ${contents}`,
+      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ۱۴ روز همین نسخهٔ ${contents} را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
       "تأیید رضایت");
     if (!ok || !panel.isConnected) return;
     await busy(approve, async () => {
@@ -88,7 +96,7 @@ async function showDetail(panel, identity, ctx) {
   const respond = (decision, label) => h("button", { class: "btn ghost small", type: "button",
     onclick: async (event) => {
       const button = event.currentTarget;
-      if (decision === "decline" && !await confirmAction("رد ارجاع", "دسترسی شما به خلاصه بسته می‌شود.", "رد ارجاع")) return;
+    if (decision === "decline" && !await confirmAction("رد ارجاع", `دسترسی شما به ${contents} بسته می‌شود.`, "رد ارجاع")) return;
       if (!panel.isConnected) return;
       await busy(button, async () => {
         await api("PUT", `${path}/response`, { decision });
@@ -105,6 +113,8 @@ async function showDetail(panel, identity, ctx) {
       open && part("مهلت", faDateTime(item.expires_at))),
     item.summary && h("article", { class: "note stack" }, h("h2", {}, "خلاصهٔ انتخاب‌شده"),
       h("p", { dir: "auto" }, item.summary)),
+    item.consultation_question && h("article", { class: "note stack" },
+      h("h2", {}, "پرسش برای نظر دوم"), h("p", { dir: "auto" }, item.consultation_question)),
     h("div", { class: "row" }, client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),

@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
 
-from core.access import REFERRAL_VERSION
+from core.access import REFERRAL_VERSION, SECOND_OPINION_VERSION
 from core.crypto import blind_index
 from core.models import (
     AccessLog,
@@ -42,6 +42,39 @@ def referral_parties(
     assert post(f"{note}/manual", therapist, {"summary": SUMMARY}).status_code == 204
     payload = {"booking_id": booking, "recipient_id": str(specialist.pk)}
     return therapist, client, recipient, note, payload
+
+
+def test_second_opinion_question_requires_its_own_consent_version(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 717)
+    question = "در این سناریوی ساختگی چه ارزیابی بیشتری مفید است؟"
+    assert post(PATH, sender, payload | {"consultation_question": "  "}).status_code == 422
+    proposed = post(PATH, sender, payload | {"consultation_question": question})
+    assert proposed.status_code == 201
+    identity = proposed.json()["id"]
+    endpoint = f"{PATH}/{identity}"
+    receipt = f"{endpoint}/consent"
+    sealed = Referral.objects.get(pk=identity).question_ct
+    assert sealed is not None and question.encode() not in bytes(sealed)
+    assert get(endpoint, recipient).status_code == 404
+    assert get(endpoint, sender).json()["consultation_question"] is None
+    preview = get(endpoint, owner).json()
+    assert preview["consultation_question"] == question
+    assert preview["summary"] == SUMMARY
+    assert preview["consent_version"] == SECOND_OPINION_VERSION
+    app = Client()
+    assert app.put(receipt, {"version": REFERRAL_VERSION}, JSON, **bearer(owner)).status_code == 422
+    assert get(endpoint, recipient).status_code == 404
+    assert (
+        app.put(receipt, {"version": SECOND_OPINION_VERSION}, JSON, **bearer(owner)).status_code
+        == 204
+    )
+    assert "consultation_question" not in get(PATH, recipient).json()["items"][0]
+    assert get(endpoint, recipient).json()["consultation_question"] == question
+    assert app.delete(receipt, **bearer(owner)).status_code == 204
+    assert Referral.objects.get(pk=identity).question_ct is None
+    assert get(endpoint, recipient).status_code == 404
 
 
 def test_client_approves_only_the_fixed_snapshot_for_one_specialist(

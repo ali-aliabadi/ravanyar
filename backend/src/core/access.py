@@ -32,6 +32,7 @@ from core.models import (
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
 REFERRAL_VERSION = "referral-draft-1"
+SECOND_OPINION_VERSION = "second-opinion-draft-1"
 VISIBLE_CLINICAL_READS = (
     Purpose.SESSION_NOTE,
     Purpose.EXERCISE,
@@ -67,6 +68,8 @@ def active_journal_shares(therapist: Account) -> QuerySet[JournalShare]:
 
 def active_referrals(therapist: Account) -> QuerySet[Referral]:
     return Referral.objects.filter(
+        Q(version=REFERRAL_VERSION, question_ct__isnull=True)
+        | Q(version=SECOND_OPINION_VERSION, question_ct__isnull=False),
         recipient=therapist,
         recipient__role=Role.THERAPIST,
         recipient__is_active=True,
@@ -74,7 +77,6 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
         booking__client__is_active=True,
         status=ReferralStatus.SHARED,
         expires_at__gt=timezone.now(),
-        version=REFERRAL_VERSION,
         snapshot_ct__isnull=False,
     )
 
