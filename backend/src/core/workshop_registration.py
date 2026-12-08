@@ -1,5 +1,6 @@
 """Free workshop seat reservations without sharing attendee information."""
 
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -112,20 +113,29 @@ def reserve(client: Account, identity: UUID, version: str | None) -> None:
         raise OutdatedVersionError
     if workshop.registrations.filter(cancelled_at=None).count() >= workshop.capacity:
         raise WorkshopFullError
-    accepted = timezone.now()
+    confirm_locked(workshop, client, seat, timezone.now(), version)
+
+
+def confirm_locked(
+    workshop: Workshop,
+    client: Account,
+    seat: WorkshopRegistration | None,
+    accepted: datetime,
+    version: str,
+) -> None:
     group_number = _group(workshop)
     if seat is None:
         WorkshopRegistration.objects.create(
             workshop=workshop,
             client=client,
-            participation_version=PARTICIPATION_VERSION,
+            participation_version=version,
             participation_at=accepted,
             group_number=group_number,
         )
     else:
         seat.cancelled_at = None
-        seat.registered_at = accepted
-        seat.participation_version = PARTICIPATION_VERSION
+        seat.registered_at = timezone.now()
+        seat.participation_version = version
         seat.participation_at = accepted
         seat.group_number = group_number
         seat.save(

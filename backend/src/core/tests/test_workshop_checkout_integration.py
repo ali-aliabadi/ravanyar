@@ -1,0 +1,127 @@
+from collections.abc import Callable
+from datetime import timedelta
+
+import pytest
+from django.test import Client, override_settings
+from django.utils import timezone
+
+from core.models import WorkshopCheckout, WorkshopRegistration
+from core.tests.conftest import bearer, make_phone
+from core.tests.test_booking_extras_integration import therapist
+from core.tests.test_call_integration import get, post
+from core.workshop_registration import PARTICIPATION_VERSION
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+BROWSE = "/api/workshops"
+OWN = "/api/therapist/workshops"
+PATH = "/api/me/workshop-checkouts"
+PRICE = 120_000
+AUTHORITY = "S" + "r" * 35
+RETURN = "https://ravanyar.example/"
+REFERENCE = "871234"
+
+
+def listing(sign_in: Callable[..., str]) -> tuple[str, str, str, str, dict[str, object]]:
+    organizer = therapist(sign_in, 904)
+    buyer, other = (sign_in(make_phone(fake)) for fake in (905, 906))
+    start = timezone.now() + timedelta(days=1)
+    identity = post(
+        OWN,
+        organizer,
+        {
+            "title": "کارگاه نمونه",
+            "description": "متن ساختگی",
+            "delivery": "online",
+            "start_at": start.isoformat(),
+            "end_at": (start + timedelta(hours=1)).isoformat(),
+            "capacity": 1,
+            "price_rial": PRICE,
+        },
+    ).json()["id"]
+    publish = f"{OWN}/{identity}/publish"
+    assert post(publish, organizer).status_code == 204
+    row = get(BROWSE, buyer).json()["items"][0]
+    quote = {
+        "workshop_id": identity,
+        "publication": row["published_at"],
+        "amount": PRICE,
+        "version": PARTICIPATION_VERSION,
+    }
+    return organizer, buyer, other, publish, quote
+
+
+@override_settings(PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=RETURN)
+def test_workshop_checkout_holds_exact_offer_and_confirms_one_private_seat(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, buyer, other, _, quote = listing(sign_in)
+    calls: list[tuple[int, str]] = []
+
+    def request(amount: int, callback: str) -> str:
+        calls.append((amount, callback))
+        return AUTHORITY
+
+    def verify(amount: int, authority: str) -> str:
+        assert (amount, authority) == (PRICE, AUTHORITY)
+        return REFERENCE
+
+    monkeypatch.setattr("core.zarinpal.request_payment", request)
+    monkeypatch.setattr("core.zarinpal.verify_payment", verify)
+    with override_settings(PRELAUNCH=False):
+        assert post(PATH, buyer, quote).status_code == 409
+    assert post(PATH, organizer, quote).status_code == 403
+    assert post(PATH, buyer, quote | {"amount": PRICE + 1}).status_code == 409
+    assert post(PATH, buyer, quote | {"version": "old"}).status_code == 422
+    attempt = post(PATH, buyer, quote)
+    assert attempt.status_code == 201 and attempt["Cache-Control"] == "no-store"
+    intent = attempt.json()
+    identity = intent["id"]
+    assert calls == [(PRICE, f"{RETURN}?workshop_checkout={identity}")]
+    assert intent["payment_url"].endswith(AUTHORITY)
+    assert post(PATH, buyer, quote).json() == intent
+    assert post(PATH, other, quote).status_code == 409
+    buyer_row = get(BROWSE, buyer).json()["items"][0]
+    other_row = get(BROWSE, other).json()["items"][0]
+    assert buyer_row["checkout_on_hold"] is True
+    assert other_row["checkout_on_hold"] is False and other_row["seats_remaining"] == 0
+    assert get(f"{PATH}/{identity}", other).status_code == 404
+    assert post(f"{PATH}/{identity}/verify", other).status_code == 404
+    instructions = f"{BROWSE}/{quote['workshop_id']}/instructions"
+    assert get(instructions, buyer).status_code == 404
+    assert not WorkshopRegistration.objects.exists()
+    verified = post(f"{PATH}/{identity}/verify", buyer).json()
+    assert verified["status"] == "booked" and verified["reference"] == REFERENCE
+    assert post(f"{PATH}/{identity}/verify", buyer).json() == verified
+    assert get(instructions, buyer).status_code == 200
+    assert get(instructions, other).status_code == 404
+    assert get(PATH, other).json()["items"] == []
+    row = WorkshopCheckout.objects.get(pk=identity)
+    assert row.reference_ct is not None and REFERENCE.encode() not in bytes(row.reference_ct)
+    assert row.authority_ct is not None and AUTHORITY.encode() not in bytes(row.authority_ct)
+    assert WorkshopRegistration.objects.count() == 1
+    assert Client().delete("/api/me", **bearer(buyer)).status_code == 204
+    assert not WorkshopCheckout.objects.exists()
+    assert not WorkshopRegistration.objects.exists()
+
+
+@override_settings(PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=RETURN)
+def test_expired_or_withdrawn_checkout_can_never_overbook(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, buyer, other, publish, quote = listing(sign_in)
+    authorities = iter((AUTHORITY, "S" + "z" * 35))
+    monkeypatch.setattr("core.zarinpal.request_payment", lambda *_args: next(authorities))
+    monkeypatch.setattr(
+        "core.zarinpal.verify_payment",
+        lambda _amount, authority: REFERENCE if authority == AUTHORITY else "871235",
+    )
+    first = post(PATH, buyer, quote).json()["id"]
+    expiry = WorkshopCheckout.objects.get(pk=first).expires_at
+    monkeypatch.setattr(timezone, "now", lambda: expiry + timedelta(seconds=1))
+    second = post(PATH, other, quote).json()["id"]
+    assert post(f"{PATH}/{first}/verify", buyer).json()["status"] == "review"
+    assert Client().delete(publish, **bearer(organizer)).status_code == 204
+    assert post(publish, organizer).status_code == 204
+    assert post(PATH, other, quote).status_code == 409
+    assert post(f"{PATH}/{second}/verify", other).json()["status"] == "review"
+    assert not WorkshopRegistration.objects.exists()

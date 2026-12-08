@@ -22,6 +22,7 @@ from core.api_search import router as search_router
 from core.api_verification import router as verification_router
 from core.api_workplace_programs import router as workplace_programs_router
 from core.api_workshop_breakouts import router as workshop_breakouts_router
+from core.api_workshop_checkout import router as workshop_checkout_router
 from core.api_workshops import router as workshop_router
 from core.auth import consented
 from core.errors import ServiceError
@@ -43,6 +44,7 @@ api.add_router("", assessment_instruments_router)
 api.add_router("", referrals_router)
 api.add_router("", workshop_router)
 api.add_router("", workshop_breakouts_router)
+api.add_router("", workshop_checkout_router)
 api.add_router("", marketplace_router)
 api.add_router("", learning_packs_router)
 api.add_router("", learning_pack_checkout_router)
