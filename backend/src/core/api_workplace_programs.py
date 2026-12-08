@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AwareDatetime, Field, StrictBool, StringConstraints
 
 from core import workplace_programs
 from core.auth import current
@@ -25,6 +25,15 @@ class Overview(Schema):
 class AdminProgram(Overview):
     id: UUID
     retired_at: datetime | None
+    collects_feedback: bool = False
+
+    @staticmethod
+    def resolve_collects_feedback(program: WorkplaceProgram) -> bool:
+        return bool(program.feedback_version)
+
+
+class IssueIn(Overview):
+    collect_feedback: StrictBool = False
 
 
 class InviteCode(Schema):
@@ -47,6 +56,13 @@ class ScheduledActivity(Activity, ActivityId):
 
 class InvitedProgram(Overview):
     schedule: list[Activity] = Field(default_factory=list)
+    feedback_version: str | None = None
+    feedback_submitted: bool | None = None
+
+
+class FeedbackIn(InviteCode):
+    version: Annotated[str, StringConstraints(max_length=32)]
+    helpful: StrictBool
 
 
 @router.get("/admin/workplace-programs", response=list[AdminProgram])
@@ -58,11 +74,17 @@ def program_list(request: HttpRequest, response: HttpResponse) -> QuerySet[Workp
 
 @router.post("/admin/workplace-programs", response={201: workplace_programs.IssuedInvite})
 def issue(
-    request: HttpRequest, response: HttpResponse, payload: Overview
+    request: HttpRequest, response: HttpResponse, payload: IssueIn
 ) -> Status[workplace_programs.IssuedInvite]:
     response["Cache-Control"] = "no-store"
     return Status(
-        201, workplace_programs.issue(current(request).account, payload.title, payload.overview)
+        201,
+        workplace_programs.issue(
+            current(request).account,
+            payload.title,
+            payload.overview,
+            collect_feedback=payload.collect_feedback,
+        ),
     )
 
 
@@ -87,6 +109,15 @@ def calendar(request: HttpRequest, payload: InviteCode) -> HttpResponse:
     response["Cache-Control"] = "no-store"
     response["Content-Disposition"] = 'attachment; filename="program.ics"'
     return response
+
+
+@router.post("/workplace-programs/feedback", response={204: None})
+def feedback(request: HttpRequest, response: HttpResponse, payload: FeedbackIn) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    workplace_programs.record_feedback(
+        current(request).account, payload.code, payload.version, payload.helpful
+    )
+    return Status(204, None)
 
 
 @router.get("/admin/workplace-programs/{identity}/schedule", response=list[ScheduledActivity])

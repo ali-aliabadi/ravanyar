@@ -6,9 +6,10 @@ from django.test import Client
 from django.utils import timezone
 
 from core.crypto import blind_index
-from core.models import Account, WorkplaceProgram
+from core.models import Account, WorkplaceFeedbackReceipt, WorkplaceProgram
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
+from core.workplace_feedback import tally
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 ADMIN = "/api/admin/workplace-programs"
@@ -132,3 +133,51 @@ def test_workplace_calendar_has_private_stable_events_and_requires_valid_invite(
     assert not set(uids(response.content)) & set(uids(post(path, other, invitation).content))
     assert Client().delete(f"{ADMIN}/{issued['id']}/invite", **bearer(admin)).status_code == 204
     assert post(path, learner, invitation).status_code == 404
+
+
+def test_workplace_feedback_keeps_only_a_sealed_tally_and_opaque_receipts(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(879)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner, other = (sign_in(make_phone(number)) for number in (880, 881))
+    details = {"title": "آموزش ساختگی", "overview": "معرفی نمونه"}
+    made = post(ADMIN, admin, details | {"collect_feedback": True}).json()
+    ordinary = post(ADMIN, admin, details).json()
+    path = "/api/workplace-programs/feedback"
+    code = {"code": made["code"]}
+    opened = post(REDEEM, learner, code).json()
+    assert opened["feedback_submitted"] is False
+    version = opened["feedback_version"]
+    vote = code | {"version": version, "helpful": True}
+    assert post(path, admin, vote).status_code == 403
+    assert post(path, learner, vote | {"version": "obsolete"}).status_code == 422
+    assert post(path, learner, vote | {"code": "x" * 32}).status_code == 404
+    assert post(path, learner, vote | {"code": ordinary["code"]}).status_code == 409
+    row = WorkplaceProgram.objects.get(pk=made["id"])
+    assert tally(row) == (0, 0)
+    assert post(path, learner, vote).status_code == 204
+    assert post(path, learner, vote | {"helpful": False}).status_code == 204
+    assert post(REDEEM, learner, code).json()["feedback_submitted"] is True
+    assert post(REDEEM, other, code).json()["feedback_submitted"] is False
+    assert post(path, other, vote | {"helpful": False}).status_code == 204
+    row.refresh_from_db()
+    assert tally(row) == (1, 1)
+    assert set(WorkplaceFeedbackReceipt.objects.values().first() or {}) == {
+        "id",
+        "program_id",
+        "receipt_index",
+    }
+    assert WorkplaceFeedbackReceipt.objects.filter(program=row).count() == 2
+    assert set(post(REDEEM, other, code).json()) == {
+        "title",
+        "overview",
+        "feedback_submitted",
+        "feedback_version",
+    }
+    revoke = f"{ADMIN}/{made['id']}/invite"
+    assert Client().delete(revoke, **bearer(admin)).status_code == 204
+    assert post(path, learner, vote).status_code == 404
+    assert not WorkplaceFeedbackReceipt.objects.filter(program=row).exists()
+    assert tally(row) == (1, 1)

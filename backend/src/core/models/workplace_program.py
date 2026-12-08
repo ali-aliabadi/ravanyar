@@ -11,6 +11,18 @@ class WorkplaceProgram(models.Model):
     invite_index = models.CharField(max_length=64, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
     retired_at = models.DateTimeField(null=True)
+    feedback_key_ct = models.BinaryField(null=True)
+    feedback_tally_ct = models.BinaryField(null=True)
+    feedback_version = models.CharField(max_length=32, default="", blank=True)
+
+    class Meta:
+        constraints = (
+            models.CheckConstraint(
+                condition=Q(feedback_key_ct__isnull=True, feedback_tally_ct__isnull=True)
+                | Q(feedback_key_ct__isnull=False, feedback_tally_ct__isnull=False),
+                name="workplace_feedback_key_matches_tally",
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)
@@ -29,6 +41,15 @@ class WorkplaceActivity(models.Model):
                 condition=Q(end_at__gt=F("start_at")), name="workplace_activity_has_duration"
             ),
         )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class WorkplaceFeedbackReceipt(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    program = models.ForeignKey(WorkplaceProgram, on_delete=models.CASCADE)
+    receipt_index = models.CharField(max_length=64, unique=True)
 
     def __str__(self) -> str:
         return str(self.pk)

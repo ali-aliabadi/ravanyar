@@ -45,7 +45,11 @@ from core.models.practice import (
 from core.models.referral import Referral, ReferralStatus
 from core.models.resource_editorial_review import ResourceEditorialReview
 from core.models.session_feedback import SessionFeedback
-from core.models.workplace_program import WorkplaceActivity, WorkplaceProgram
+from core.models.workplace_program import (
+    WorkplaceActivity,
+    WorkplaceFeedbackReceipt,
+    WorkplaceProgram,
+)
 from core.models.workshop import Delivery, Workshop, WorkshopRegistration
 
 __all__ = [
@@ -101,6 +105,7 @@ __all__ = [
     "Specialty",
     "TherapistProfile",
     "WorkplaceActivity",
+    "WorkplaceFeedbackReceipt",
     "WorkplaceProgram",
     "Workshop",
     "WorkshopRegistration",

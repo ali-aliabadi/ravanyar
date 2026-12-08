@@ -10,10 +10,11 @@ from django.db.models import QuerySet
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from core import workplace_feedback
 from core.calendar_files import CalendarSlot, private_schedule
 from core.crypto import blind_index
-from core.errors import BadTimeError, NotFoundError, WrongStateError
-from core.models import Account, Role, WorkplaceActivity, WorkplaceProgram
+from core.errors import BadTimeError, NotFoundError, OutdatedVersionError, WrongStateError
+from core.models import Account, Role, WorkplaceActivity, WorkplaceFeedbackReceipt, WorkplaceProgram
 from core.verification import require_role
 
 
@@ -28,44 +29,76 @@ class OpenProgram:
     title: str
     overview: str
     schedule: list[WorkplaceActivity]
+    feedback_version: str | None = None
+    feedback_submitted: bool | None = None
 
 
 def _index(code: str) -> str:
     return blind_index(f"workplace-program-invite:{code}")
 
 
-def issue(admin: Account, title: str, overview: str) -> IssuedInvite:
+@transaction.atomic
+def issue(
+    admin: Account, title: str, overview: str, *, collect_feedback: bool = False
+) -> IssuedInvite:
     require_role(admin, Role.ADMIN)
     code = token_urlsafe(24)
     program = WorkplaceProgram.objects.create(
         title=title, overview=overview, invite_index=_index(code)
     )
+    if collect_feedback:
+        workplace_feedback.prepare(program)
     return IssuedInvite(program.pk, code)
 
 
 def list_programs(admin: Account) -> QuerySet[WorkplaceProgram]:
     require_role(admin, Role.ADMIN)
-    return WorkplaceProgram.objects.defer("invite_index").order_by("-created_at", "-id")
+    return WorkplaceProgram.objects.defer(
+        "invite_index", "feedback_key_ct", "feedback_tally_ct"
+    ).order_by("-created_at", "-id")
 
 
+@transaction.atomic
 def retire(admin: Account, identity: UUID) -> None:
     require_role(admin, Role.ADMIN)
     if not WorkplaceProgram.objects.filter(pk=identity).update(
         retired_at=Coalesce("retired_at", timezone.now())
     ):
         raise NotFoundError
+    WorkplaceFeedbackReceipt.objects.filter(program_id=identity).delete()
+
+
+def _invited(client: Account, code: str) -> QuerySet[WorkplaceProgram]:
+    require_role(client, Role.CLIENT)
+    return WorkplaceProgram.objects.filter(invite_index=_index(code), retired_at__isnull=True)
 
 
 def open_program(client: Account, code: str) -> OpenProgram:
-    require_role(client, Role.CLIENT)
-    program = (
-        WorkplaceProgram.objects.filter(invite_index=_index(code), retired_at__isnull=True)
-        .only("title", "overview")
-        .first()
-    )
+    program = _invited(client, code).only("title", "overview", "feedback_version").first()
     if program is None:
         raise NotFoundError
-    return OpenProgram(program.title, program.overview, list(_future(program.pk)))
+    schedule = list(_future(program.pk))
+    if program.feedback_version != workplace_feedback.VERSION:
+        return OpenProgram(program.title, program.overview, schedule)
+    return OpenProgram(
+        program.title,
+        program.overview,
+        schedule,
+        program.feedback_version,
+        workplace_feedback.submitted(program, client),
+    )
+
+
+@transaction.atomic
+def record_feedback(client: Account, code: str, version: str, helpful: bool) -> None:
+    program = _invited(client, code).select_for_update().first()
+    if program is None:
+        raise NotFoundError
+    if not program.feedback_version:
+        raise WrongStateError
+    if version != workplace_feedback.VERSION or version != program.feedback_version:
+        raise OutdatedVersionError
+    workplace_feedback.record(program, client, helpful)
 
 
 def _future(program_id: UUID) -> QuerySet[WorkplaceActivity]:
