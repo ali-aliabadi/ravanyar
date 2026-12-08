@@ -138,6 +138,18 @@ def record_need(client: Account, code: str, version: str, topic: workplace_needs
     workplace_needs.record(program, client, topic)
 
 
+def needs_report(admin: Account, identity: UUID) -> workplace_needs.Result:
+    require_role(admin, Role.ADMIN)
+    program = WorkplaceProgram.objects.filter(
+        pk=identity, needs_version=workplace_needs.VERSION
+    ).first()
+    if program is None:
+        raise NotFoundError
+    if program.retired_at is None:
+        raise WrongStateError
+    return workplace_needs.result(program)
+
+
 def _future(program_id: UUID) -> QuerySet[WorkplaceActivity]:
     return WorkplaceActivity.objects.filter(
         program_id=program_id, end_at__gt=timezone.now()

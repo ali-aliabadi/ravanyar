@@ -1,13 +1,16 @@
 """Sealed educational topic totals for one workplace programme."""
 
+from dataclasses import dataclass
 from enum import StrEnum
 from struct import Struct
+from typing import Literal
 
 from django.conf import settings
 
 from core.crypto import aad, blind_index, decrypt, encrypt, new_data_key
 from core.errors import WrongStateError
 from core.models import Account, WorkplaceFeedbackReceipt, WorkplaceProgram
+from core.workplace_feedback import MIN_GROUP
 
 VERSION = "workplace-training-topics-1"
 COUNTS = Struct(">QQQ")
@@ -17,6 +20,12 @@ class Topic(StrEnum):
     COMMUNICATION = "communication"
     WORKLOAD = "workload"
     TEAMWORK = "teamwork"
+
+
+@dataclass(frozen=True)
+class Result:
+    result: Literal["suppressed", "tied", "leading"]
+    topic: Topic | None = None
 
 
 def _location(program: WorkplaceProgram, field: str) -> bytes:
@@ -46,6 +55,15 @@ def _tally(program: WorkplaceProgram, key: bytes) -> dict[Topic, int]:
 
 def tally(program: WorkplaceProgram) -> dict[Topic, int]:
     return _tally(program, _key(program))
+
+
+def result(program: WorkplaceProgram) -> Result:
+    totals = tally(program)
+    if min(totals.values()) < MIN_GROUP:
+        return Result("suppressed")
+    biggest = max(totals.values())
+    leaders = [topic for topic, count in totals.items() if count == biggest]
+    return Result("leading", leaders[0]) if len(leaders) == 1 else Result("tied")
 
 
 def prepare(program: WorkplaceProgram) -> None:
