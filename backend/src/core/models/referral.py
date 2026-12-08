@@ -28,6 +28,7 @@ class Referral(models.Model):
         max_length=12, choices=ReferralStatus.choices, default=ReferralStatus.PROPOSED
     )
     snapshot_ct = models.BinaryField(null=True)
+    question_ct = models.BinaryField(null=True)
 
     class Meta:
         constraints = (

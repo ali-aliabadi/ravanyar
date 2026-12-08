@@ -7,9 +7,8 @@ from ninja import Router, Schema, Status
 from pydantic import Field, StringConstraints
 
 from core import referrals
-from core.access import REFERRAL_VERSION
 from core.auth import current
-from core.models import ReferralStatus, Role
+from core.models import ReferralStatus
 
 router = Router()
 Page = Annotated[int, Field(ge=1)]
@@ -18,6 +17,10 @@ Page = Annotated[int, Field(ge=1)]
 class Proposal(Schema):
     booking_id: UUID
     recipient_id: UUID
+    consultation_question: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+        | None
+    ) = None
 
 
 class ReferralId(Schema):
@@ -36,6 +39,7 @@ class ReferralEntry(ReferralId):
 
 class ReferralDetail(ReferralEntry):
     summary: str | None
+    consultation_question: str | None
     consent_version: str | None
 
 
@@ -62,19 +66,24 @@ def entries(request: HttpRequest, response: HttpResponse, page: Page = 1) -> Ref
 @router.post("/me/referrals", response={201: ReferralId})
 def propose(request: HttpRequest, response: HttpResponse, payload: Proposal) -> Status[ReferralId]:
     response["Cache-Control"] = "no-store"
-    referral = referrals.propose(current(request).account, payload.booking_id, payload.recipient_id)
+    referral = referrals.propose(
+        current(request).account,
+        payload.booking_id,
+        payload.recipient_id,
+        payload.consultation_question,
+    )
     return Status(201, ReferralId(id=referral))
 
 
 @router.get("/me/referrals/{identity}", response=ReferralDetail)
 def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> ReferralDetail:
     response["Cache-Control"] = "no-store"
-    actor = current(request).account
-    entry, summary = referrals.detail(actor, identity)
+    item = referrals.detail(current(request).account, identity)
     return ReferralDetail(
-        **ReferralEntry.model_validate(entry).model_dump(),
-        summary=summary,
-        consent_version=REFERRAL_VERSION if actor.role == Role.CLIENT else None,
+        **ReferralEntry.model_validate(item.entry).model_dump(),
+        summary=item.summary,
+        consultation_question=item.consultation_question,
+        consent_version=item.consent_version,
     )
 
 

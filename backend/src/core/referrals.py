@@ -11,7 +11,14 @@ from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from core import notes
-from core.access import REFERRAL_VERSION, active_referrals, authorize, seal, unseal
+from core.access import (
+    REFERRAL_VERSION,
+    SECOND_OPINION_VERSION,
+    active_referrals,
+    authorize,
+    seal,
+    unseal,
+)
 from core.booking import SESSION
 from core.crypto import aad
 from core.errors import AccessDeniedError, NotFoundError, OutdatedVersionError, WrongStateError
@@ -49,8 +56,26 @@ class Entry:
     accepted_at: datetime | None
 
 
+@dataclass(frozen=True)
+class Detail:
+    entry: Entry
+    consent_version: str | None
+    summary: str | None = None
+    consultation_question: str | None = None
+
+
 def _location(item: Referral) -> bytes:
     return aad("core_referral", "snapshot", item.pk)
+
+
+def _question_location(item: Referral) -> bytes:
+    return aad("core_referral", "second_opinion_question", item.pk)
+
+
+def _consent_version(item: Referral) -> str:
+    if item.question_ct is not None or item.version == SECOND_OPINION_VERSION:
+        return SECOND_OPINION_VERSION
+    return REFERRAL_VERSION
 
 
 def _approved() -> QuerySet[Account]:
@@ -102,19 +127,24 @@ def _visible(actor: Account) -> QuerySet[Referral]:
 
 
 def page(actor: Account, number: int) -> tuple[list[Entry], int]:
-    rows = _visible(actor).defer("snapshot_ct").order_by("-created_at", "-id")
+    rows = _visible(actor).defer("snapshot_ct", "question_ct").order_by("-created_at", "-id")
     pagination = Paginator(rows, 20)
     return [_metadata(item, actor) for item in pagination.get_page(number)], pagination.count
 
 
 def _close(rows: QuerySet[Referral], at: datetime) -> int:
     return rows.filter(status__in=OPEN).update(
-        status=ReferralStatus.CLOSED, snapshot_ct=None, closed_at=at
+        status=ReferralStatus.CLOSED, snapshot_ct=None, question_ct=None, closed_at=at
     )
 
 
 @transaction.atomic
-def propose(therapist: Account, booking_id: UUID, recipient_id: UUID) -> UUID:
+def propose(
+    therapist: Account,
+    booking_id: UUID,
+    recipient_id: UUID,
+    consultation_question: str | None = None,
+) -> UUID:
     require_role(therapist, Role.THERAPIST)
     booking = (
         Booking.objects.select_related("slot")
@@ -140,7 +170,10 @@ def propose(therapist: Account, booking_id: UUID, recipient_id: UUID) -> UUID:
         raise WrongStateError
     summary = notes.confirmed_for_referral(therapist, booking_id)
     item = Referral(booking=booking, recipient_id=recipient_id, expires_at=now + DURATION)
-    item.snapshot_ct = seal(locked[booking.client_id], _location(item), summary.encode())
+    owner = locked[booking.client_id]
+    item.snapshot_ct = seal(owner, _location(item), summary.encode())
+    if consultation_question is not None:
+        item.question_ct = seal(owner, _question_location(item), consultation_question.encode())
     item.save(force_insert=True)
     return item.pk
 
@@ -160,7 +193,7 @@ def _lock_client_referral(client: Account, identity: UUID) -> Referral:
 @transaction.atomic
 def approve(client: Account, identity: UUID, version: str) -> None:
     item = _lock_client_referral(client, identity)
-    if version != REFERRAL_VERSION:
+    if version != _consent_version(item):
         raise OutdatedVersionError
     now = timezone.now()
     if item.expires_at <= now or not _approved().filter(pk=item.recipient_id).exists():
@@ -193,14 +226,15 @@ def respond(recipient: Account, identity: UUID, decision: Decision) -> None:
         item.status = ReferralStatus.DECLINED
         item.closed_at = now
         item.snapshot_ct = None
-        item.save(update_fields=["status", "closed_at", "snapshot_ct"])
+        item.question_ct = None
+        item.save(update_fields=["status", "closed_at", "snapshot_ct", "question_ct"])
     elif item.accepted_at is None:
         item.accepted_at = now
         item.save(update_fields=["accepted_at"])
 
 
 @transaction.atomic
-def detail(actor: Account, identity: UUID) -> tuple[Entry, str | None]:
+def detail(actor: Account, identity: UUID) -> Detail:
     item = (
         _visible(actor)
         .select_for_update(of=("self",))
@@ -213,13 +247,20 @@ def detail(actor: Account, identity: UUID) -> tuple[Entry, str | None]:
     entry = _metadata(item, actor)
     if entry.received and entry.status != ReferralStatus.SHARED:
         raise NotFoundError
+    consent_version = _consent_version(item) if actor.role == Role.CLIENT else None
     if item.snapshot_ct is None or entry.status == ReferralStatus.CLOSED:
-        return entry, None
+        return Detail(entry, consent_version)
     owner = item.booking.client
     if not entry.received and actor.pk != owner.pk:
-        return entry, None
+        return Detail(entry, consent_version)
     grant = authorize(actor, owner, Purpose.REFERRAL, resource=item.pk)
-    return entry, unseal(grant, owner, _location(item), bytes(item.snapshot_ct)).decode()
+    summary = unseal(grant, owner, _location(item), bytes(item.snapshot_ct)).decode()
+    question = (
+        unseal(grant, owner, _question_location(item), bytes(item.question_ct)).decode()
+        if item.question_ct is not None
+        else None
+    )
+    return Detail(entry, consent_version, summary, question)
 
 
 def expire() -> int:
