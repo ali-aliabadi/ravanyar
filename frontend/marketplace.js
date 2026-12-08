@@ -1,5 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
 import { renderLearningPacks } from "./learning-packs.js";
+import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
@@ -44,16 +45,17 @@ function listingPanel(list, path, render) {
   };
 }
 
-async function renderCatalog(view) {
+async function renderCatalog(view, client) {
   const services = location.hash === "#marketplace/services";
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
-    services && item.provider_listing_revision && providerReport(item)));
+    services ? item.provider_listing_revision && providerReport(item) : client && addToCart(item.id)));
   kind.addEventListener("change", () => busy(kind, () => load(1, kind.value ? { kind: kind.value } : {})));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
-      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false)),
+      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false),
+    !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
     h("div", { class: "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind)), list);
   await load(1);
 }
@@ -219,6 +221,9 @@ async function renderAdministration(view) {
 
 export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me, paymentSandbox }) {
   const admin = me.role === "admin";
-  if (location.hash.split("/")[1] === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
-  return admin ? renderAdministration(view) : renderCatalog(view);
+  const client = me.role === "client";
+  const page = location.hash.split("/")[1];
+  if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
+  if (client && page === "cart") return renderMarketplaceCart(view);
+  return admin ? renderAdministration(view) : renderCatalog(view, client);
 } };
