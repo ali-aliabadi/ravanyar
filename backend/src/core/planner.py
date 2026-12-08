@@ -13,7 +13,7 @@ from django.db.models import Case, QuerySet, When
 from django.utils import timezone
 
 from core import exercises, mentoring_requests
-from core.access import Grant, authorize, seal, unseal
+from core.access import Grant, active_workshop_seats, authorize, seal, unseal
 from core.calendar_files import private_event
 from core.crypto import aad, blind_index
 from core.errors import IncompleteError, NotFoundError, WrongStateError
@@ -56,10 +56,15 @@ class Appointment:
     start_at: datetime
 
 
-def agenda(
-    owner: Account,
-    week: date,
-) -> tuple[list[Appointment], list[exercises.Deadline], list[Appointment]]:
+@dataclass(frozen=True)
+class Agenda:
+    appointments: list[Appointment]
+    exercises: list[exercises.Deadline]
+    academic_sessions: list[Appointment]
+    workshops: list[Appointment]
+
+
+def agenda(owner: Account, week: date) -> Agenda:
     require_role(owner, Role.CLIENT)
     earliest, start, end = agenda_bounds(week)
     bookings = (
@@ -85,7 +90,18 @@ def agenda(
         .values_list("proposed_start", flat=True)
     )
     academic = [Appointment(instant) for instant in academic_times if instant is not None]
-    return appointments, exercises.deadlines(owner, earliest, start, end), academic
+    workshop_times = (
+        active_workshop_seats(owner)
+        .filter(workshop__start_at__gte=start, workshop__start_at__lt=end)
+        .order_by("workshop__start_at", "pk")
+        .values_list("workshop__start_at", flat=True)
+    )
+    return Agenda(
+        appointments,
+        exercises.deadlines(owner, earliest, start, end),
+        academic,
+        [Appointment(instant) for instant in workshop_times],
+    )
 
 
 def _location(task: PersonalTask) -> bytes:

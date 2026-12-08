@@ -7,9 +7,19 @@ from django.test import Client
 from django.utils import timezone
 
 from core.crypto import blind_index
-from core.models import AccessLog, Account, Booking, BookingStatus, MentorRequest, Purpose, Slot
+from core.models import (
+    AccessLog,
+    Account,
+    Booking,
+    BookingStatus,
+    MentorRequest,
+    Purpose,
+    Slot,
+    Workshop,
+)
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import post, session
+from core.tests.test_workshop_registration_integration import ACKNOWLEDGEMENT, published
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 
@@ -93,6 +103,7 @@ def test_agenda_only_includes_owned_confirmed_academic_sessions(
     path = "/api/me/planner/agenda"
     query = {"week": week.isoformat()}
     assert "academic_sessions" not in app.get(path, query, **bearer(learner)).json()
+
     current.confirmed_at = timezone.now()
     current.save(update_fields=["confirmed_at"])
     result = app.get(path, query, **bearer(learner))
@@ -108,3 +119,38 @@ def test_agenda_only_includes_owned_confirmed_academic_sessions(
         app.delete(f"/api/me/mentoring-requests/{current.pk}", **bearer(learner)).status_code == 204
     )
     assert "academic_sessions" not in app.get(path, query, **bearer(learner)).json()
+
+
+def test_agenda_only_includes_owned_active_workshop_reservations(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer, identity = published(sign_in, 796)
+    attendee, other = (sign_in(make_phone(number)) for number in (797, 798))
+    start = Workshop.objects.get(pk=identity).start_at
+    week = timezone.localdate(timezone=ZoneInfo("Asia/Tehran"))
+    path = "/api/me/planner/agenda"
+    seat = f"/api/workshops/{identity}/registration"
+    app = Client()
+    query = {"week": week.isoformat()}
+    assert "workshops" not in app.get(path, query, **bearer(attendee)).json()
+    assert post(seat, attendee, ACKNOWLEDGEMENT).status_code == 204
+    joined = app.get(path, query, **bearer(attendee))
+    assert joined["Cache-Control"] == "no-store"
+    (event,) = joined.json()["workshops"]
+    assert set(event) == {"start_at"}
+    assert abs(datetime.fromisoformat(event["start_at"]) - start) < timedelta(milliseconds=1)
+    assert "workshops" not in app.get(path, query, **bearer(other)).json()
+    assert (
+        "workshops"
+        not in app.get(
+            path, {"week": (week + timedelta(days=7)).isoformat()}, **bearer(attendee)
+        ).json()
+    )
+    assert app.delete(seat, **bearer(attendee)).status_code == 204
+    assert "workshops" not in app.get(path, query, **bearer(attendee)).json()
+    assert post(seat, attendee, ACKNOWLEDGEMENT).status_code == 204
+    assert (
+        app.delete(f"/api/therapist/workshops/{identity}/publish", **bearer(organizer)).status_code
+        == 204
+    )
+    assert "workshops" not in app.get(path, query, **bearer(attendee)).json()
