@@ -1,0 +1,85 @@
+from uuid import UUID
+
+from django.db.models import QuerySet
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
+from pydantic import StrictBool
+
+from core import learning_pack_review
+from core.api_marketplace import ListingRevision
+from core.auth import current
+from core.models import LearningPack
+
+router = Router()
+
+
+class AssignReview(ListingRevision):
+    reviewer_id: UUID | None
+
+
+class AssignmentOut(ListingRevision):
+    reviewer_id: UUID | None
+    status: str
+
+
+class DraftRow(Schema):
+    id: UUID
+    title: str
+    review_status: str
+
+
+class ReviewableDraft(DraftRow):
+    instructor: str
+    description: str
+    outline: str
+    objectives: list[str]
+    lesson_text: str
+    review_revision: str
+
+
+class Verdict(ListingRevision):
+    approved: StrictBool
+
+
+@router.get("/admin/learning-packs/{identity}/review", response=AssignmentOut)
+def assignment(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> learning_pack_review.Assignment:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_review.assignment(current(request).account, identity)
+
+
+@router.put("/admin/learning-packs/{identity}/review", response={204: None})
+def assign(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: AssignReview
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    learning_pack_review.assign(
+        current(request).account, identity, payload.revision, payload.reviewer_id
+    )
+    return Status(204, None)
+
+
+@router.get("/me/learning-pack-reviews", response=list[DraftRow])
+@paginate(PageNumberPagination, page_size=20)
+def inbox(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack]:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_review.inbox(current(request).account)
+
+
+@router.get("/me/learning-pack-reviews/{identity}", response=ReviewableDraft)
+def draft(request: HttpRequest, response: HttpResponse, identity: UUID) -> LearningPack:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_review.read(current(request).account, identity)
+
+
+@router.put("/me/learning-pack-reviews/{identity}", response={204: None})
+def decide(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: Verdict
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    learning_pack_review.decide(
+        current(request).account, identity, payload.revision, approved=payload.approved
+    )
+    return Status(204, None)

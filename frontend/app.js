@@ -307,6 +307,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || hash === "#workshops/registrations"
         || hash === "#marketplace/cart" || hash.startsWith("#marketplace/orders")
         || hash.startsWith("#marketplace/services")
+        || hash.startsWith("#marketplace/learning-packs/reviews")
         || hash.startsWith("#marketplace/learning-packs/purchases")) {
       $("screen-view").replaceChildren();
     }
@@ -321,6 +322,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash.startsWith("#guide/mentoring-requests/feedback/")
         || location.hash === "#marketplace/cart" || location.hash.startsWith("#marketplace/orders")
         || location.hash.startsWith("#marketplace/services")
+        || location.hash.startsWith("#marketplace/learning-packs/reviews")
         || location.hash.startsWith("#marketplace/learning-packs/purchases")
         || tab === "#workshops")) route();
   });

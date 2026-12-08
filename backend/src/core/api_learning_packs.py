@@ -67,6 +67,7 @@ class PackSummary(PackOverview, PackId):
 
 class EditorialPackSummary(PackSummary):
     rights_basis: learning_packs.RightsBasis
+    review_status: str
 
 
 class EditionOut(Schema):
