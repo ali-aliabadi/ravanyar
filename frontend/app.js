@@ -6,6 +6,7 @@ import {
 import { tabs as adminTabs } from "./admin.js";
 import { leaveCall } from "./call.js";
 import { tabs as clientTabs } from "./client.js";
+import { guide } from "./guide.js";
 import { tabs as therapistTabs } from "./therapist.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
@@ -43,7 +44,7 @@ const DOCS = {
 
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
-const TABS = { client: clientTabs, therapist: therapistTabs, admin: adminTabs };
+const TABS = { client: [...clientTabs, guide], therapist: [...therapistTabs, guide], admin: adminTabs };
 const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
 
 let phone = "";
