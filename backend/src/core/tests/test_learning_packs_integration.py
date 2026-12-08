@@ -345,3 +345,59 @@ def test_learning_pack_price_and_term_stay_on_the_published_edition(
         (100000, 21),
         (80000, 14),
     ]
+
+
+def test_educational_objectives_are_public_only_for_current_edition(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(1115)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(1116))
+    content = {
+        **RIGHTS,
+        "title": "بستهٔ آزمایشی",
+        "description": "معرفی ساختگی",
+        "instructor": "آموزش نمونه",
+        "outline": "سرفصل آزمایشی",
+        "lesson_text": "متن فقط برای درس",
+    }
+    assert post(ADMIN, admin, content | {"objectives": [" "]}).status_code == 422
+    assert post(ADMIN, admin, content | {"objectives": ["تمرین"] * 6}).status_code == 422
+    first = ["مرور یک تمرین", "توضیح نتیجهٔ تمرین"]
+    created = post(ADMIN, admin, content | {"objectives": ["  مرور یک تمرین  ", first[1]]})
+    assert created.status_code == 201
+    path = f"{ADMIN}/{created.json()['id']}"
+    pub = f"{path}/publish"
+    http = Client()
+
+    assert get(CATALOG, learner).json()["items"] == []
+    assert get(path, admin).json()["objectives"] == first
+    assert http.put(path, content, "application/json", **bearer(admin)).status_code == 204
+    assert post(pub, admin).status_code == 204
+    (published,) = get(CATALOG, learner).json()["items"]
+    assert published["objectives"] == first
+    assert "lesson_text" not in published
+
+    assert http.delete(pub, **bearer(admin)).status_code == 204
+    second = ["نوشتن یک خلاصه"]
+    assert (
+        http.put(
+            path, content | {"objectives": second}, "application/json", **bearer(admin)
+        ).status_code
+        == 204
+    )
+    assert post(pub, admin).status_code == 204
+    assert get(CATALOG, learner).json()["items"][0]["objectives"] == second
+    editions = get(f"{path}/editions", admin).json()["items"]
+    assert [edition["objectives"] for edition in editions] == [second, first]
+    assert all("lesson_text" not in edition for edition in editions)
+
+    assert http.delete(pub, **bearer(admin)).status_code == 204
+    assert (
+        http.put(
+            path, content | {"objectives": []}, "application/json", **bearer(admin)
+        ).status_code
+        == 204
+    )
+    assert get(path, admin).json()["objectives"] == []

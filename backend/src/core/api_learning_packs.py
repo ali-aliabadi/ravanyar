@@ -13,6 +13,9 @@ from core.auth import current
 from core.models import LearningPack, LearningPackEdition
 
 router = Router()
+type Objective = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=140)
+]
 
 
 class PackOverview(Schema):
@@ -24,6 +27,7 @@ class PackOverview(Schema):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
     ]
     outline: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    objectives: list[Objective] = Field(default_factory=list, max_length=5)
     free_access: StrictBool = False
     free_access_days: Annotated[int, Field(strict=True, ge=1, le=365)] | None = None
     price_rial: Annotated[int, Field(strict=True, ge=zarinpal.MIN_AMOUNT, le=10**12)] | None = None
@@ -69,6 +73,7 @@ class EditionOut(Schema):
     number: int
     published_at: datetime
     rights_basis: learning_packs.RightsBasis
+    objectives: list[Objective] = Field(default_factory=list, max_length=5)
     price_rial: int | None = None
     paid_access_days: int | None = None
 
@@ -159,6 +164,7 @@ def edit(request: HttpRequest, identity: UUID, payload: DraftIn) -> Status[None]
         identity,
         update_duration="free_access_days" in payload.model_fields_set,
         update_offer=bool({"price_rial", "paid_access_days"} & payload.model_fields_set),
+        update_objectives="objectives" in payload.model_fields_set,
     )
     return Status(204, None)
 
