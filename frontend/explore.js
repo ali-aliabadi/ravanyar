@@ -6,6 +6,7 @@ const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت" 
 const AUDIENCES = { general: "عمومی", professional: "متخصصان" };
 const LEVELS = { introductory: "مقدماتی", in_depth: "عمیق" };
 const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
+const REVIEW_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
 const PREFERENCES = "/me/explore-preferences";
 const PROGRESS = "/me/explore-progress";
 const QUESTIONS = [
@@ -25,6 +26,9 @@ const QUESTIONS = [
     answer: "سلامت روان بر کنار آمدن با فشارها، یادگیری، کار و ارتباط با دیگران اثر می‌گذارد. شرایط زندگی و پشتیبانی خانواده یا جامعه هم می‌توانند بر آن تأثیر بگذارند.",
   },
 ];
+
+export const resourceLabels = (item) => [TOPICS[item.topic], item.language, FORMATS[item.format],
+  AUDIENCES[item.audience], LEVELS[item.difficulty]].filter(Boolean).join("، ");
 
 export function resourceLink(resource, label) {
   return h("a", { class: "btn ghost small", href: resource.url, target: "_blank",
@@ -128,11 +132,12 @@ async function renderExplore(view) {
     }
     resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack", "data-resource": resource.id },
       h("div", {}, h("h2", {}, resource.title),
-        h("small", { class: "muted" }, [resource.publisher, resource.language, FORMATS[resource.format]].filter(Boolean).join("، ")),
-        h("div", {}, h("small", { class: "muted" }, [AUDIENCES[resource.audience], LEVELS[resource.difficulty]].filter(Boolean).join("، ")))),
+        h("small", { class: "muted" }, [resource.publisher, resourceLabels(resource)].filter(Boolean).join("، "))),
       resource.source_date && h("small", { class: "muted" },
         resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
         h("time", { datetime: resource.source_date }, SOURCE_DATE.format(new Date(resource.source_date)))),
+      resource.editorial_reviewed_at && h("small", { class: "muted" }, "بازبینی فهرست روان‌یار در ",
+        h("time", { datetime: resource.editorial_reviewed_at }, REVIEW_DATE.format(new Date(resource.editorial_reviewed_at)))),
       h("p", { class: "muted" }, resource.description),
       h("div", {}, resourceLink(resource, "باز کردن منبع")),
       reading && progressControls(resource))));

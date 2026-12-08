@@ -15,6 +15,7 @@ from core import (
     assessments,
     booking,
     care_goals,
+    editorial_resources,
     exercises,
     journal,
     learning_packs,
@@ -201,6 +202,7 @@ def delete_account(account: Account) -> None:
         workshops.forget(account)
         learning_packs.forget(account)
         mentoring_requests.forget(account)
+        editorial_resources.forget(account)
 
 
 def has_current_consent(account: Account) -> bool:

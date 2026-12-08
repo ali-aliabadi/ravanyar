@@ -40,6 +40,7 @@ from core.models.practice import (
     TherapistProfile,
 )
 from core.models.referral import Referral, ReferralStatus
+from core.models.resource_editorial_review import ResourceEditorialReview
 from core.models.session_feedback import SessionFeedback
 from core.models.workplace_program import WorkplaceProgram
 from core.models.workshop import Delivery, Workshop, WorkshopRegistration
@@ -80,6 +81,7 @@ __all__ = [
     "Referral",
     "ReferralStatus",
     "RejectReason",
+    "ResourceEditorialReview",
     "Review",
     "Role",
     "SessionAiConsent",

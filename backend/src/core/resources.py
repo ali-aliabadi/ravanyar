@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -60,6 +60,7 @@ class Resource:
     difficulty: Difficulty = Difficulty.INTRODUCTORY
     source_date: date | None = None
     date_kind: Literal["published", "reviewed"] | None = None
+    editorial_reviewed_at: datetime | None = None
 
 
 _WHO = "سازمان جهانی بهداشت"
