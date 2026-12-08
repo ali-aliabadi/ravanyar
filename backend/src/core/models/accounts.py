@@ -90,6 +90,7 @@ class Purpose(models.TextChoices):
     EXPLORE = "explore"
     PLANNER = "planner"
     RECORD_PROFILE = "record_profile"
+    CARE_GOAL = "care_goal"
     REFERRAL = "referral"
 
 

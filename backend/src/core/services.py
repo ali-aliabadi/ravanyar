@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core import (
     booking,
+    care_goals,
     exercises,
     journal,
     notes,
@@ -187,6 +188,7 @@ def delete_account(account: Account) -> None:
         session_consent.forget(account)
         journal.forget(account)
         exercises.forget(account)
+        care_goals.forget(account)
         planner.forget(account)
         referrals.forget(account)
 

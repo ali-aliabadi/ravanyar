@@ -78,7 +78,7 @@ def recent_sessions(therapist: Account) -> QuerySet[Booking]:
     )
 
 
-def _finished_session(therapist: Account, booking_id: UUID) -> Booking:
+def finished_session(therapist: Account, booking_id: UUID) -> Booking:
     booking = _sessions(therapist).select_related("slot", "client").filter(pk=booking_id).first()
     if booking is None:
         raise NotFoundError
@@ -95,7 +95,7 @@ def assign(
     resource_id: ResourceId | None = None,
     due_on: date | None = None,
 ) -> UUID:
-    booking = _finished_session(therapist, booking_id)
+    booking = finished_session(therapist, booking_id)
     validate_deadline(due_on)
     # Account deletion locks its account row before removing exercises.
     accounts = {
@@ -180,7 +180,7 @@ def deadlines(
 
 
 def therapist_page(therapist: Account, booking_id: UUID, number: int) -> tuple[list[Entry], int]:
-    booking = _finished_session(therapist, booking_id)
+    booking = finished_session(therapist, booking_id)
     return _page(therapist, booking.client, Exercise.objects.filter(booking=booking), number)
 
 

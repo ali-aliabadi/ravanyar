@@ -8,6 +8,7 @@ import { callOpen, renderCall } from "./call.js";
 import { renderPaymentReceipts } from "./payment-receipts.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
+import { careGoalsPanel } from "./care-goals.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -150,7 +151,7 @@ const bookingRow = (b, ...actions) => h("li", {},
 async function renderRecord(view) {
   const summaries = h("section", { class: "card" }, h("p", { role: "status" }, "در حال بارگذاری…"));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من")),
-    recordProfilePanel(), summaries, accessHistoryPanel());
+    recordProfilePanel(), careGoalsPanel(), summaries, accessHistoryPanel());
   const all = await api("GET", "/me/bookings");
   const confirmed = all.filter((b) => b.summary);
   summaries.replaceChildren(h("h2", {}, "خلاصه‌های تأییدشدهٔ جلسه‌ها"), confirmed.length
