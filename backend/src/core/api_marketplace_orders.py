@@ -16,7 +16,7 @@ from core.models import CatalogOrderDraft, CatalogOrderSandboxPayment, OrderPaym
 router = Router()
 
 
-class DraftIn(Schema):
+class MarketplaceOrderDraftIn(Schema):
     revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
 
@@ -52,7 +52,7 @@ class SandboxReceipt(Schema):
     reviewed_at: datetime | None
 
 
-class PaymentReview(Schema):
+class MarketplacePaymentReview(Schema):
     id: UUID
     verified_at: datetime
 
@@ -65,7 +65,9 @@ def list_dates(request: HttpRequest, response: HttpResponse) -> QuerySet[Catalog
 
 
 @router.post("/me/marketplace-orders", response={201: DraftId})
-def create(request: HttpRequest, response: HttpResponse, payload: DraftIn) -> Status[DraftId]:
+def create(
+    request: HttpRequest, response: HttpResponse, payload: MarketplaceOrderDraftIn
+) -> Status[DraftId]:
     response["Cache-Control"] = "no-store"
     identity = marketplace_orders.create(current(request).account, payload.revision)
     return Status(201, DraftId(id=identity))
@@ -112,7 +114,7 @@ def verify_sandbox(
     return marketplace_sandbox.receipt(current(request).account, identity, verify=True)
 
 
-@router.get("/admin/marketplace-payment-reviews", response=list[PaymentReview])
+@router.get("/admin/marketplace-payment-reviews", response=list[MarketplacePaymentReview])
 @paginate(PageNumberPagination, page_size=20)
 def payment_reviews(
     request: HttpRequest, response: HttpResponse

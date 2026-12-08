@@ -15,12 +15,12 @@ from core.models import BookingStatus, Checkout, CheckoutStatus
 router = Router()
 
 
-class StartIn(Schema):
+class AppointmentCheckoutIn(Schema):
     slot_id: UUID
     expected_amount: Annotated[int, Field(strict=True, gt=0)] | None = None
 
 
-class StartOut(Schema):
+class AppointmentCheckoutStarted(Schema):
     id: UUID
     amount: int
     payment_url: str
@@ -58,7 +58,7 @@ class ReceiptDetail(ReceiptSummary):
     booking_start_at: datetime | None
 
 
-class PaymentReview(Schema):
+class AppointmentPaymentReview(Schema):
     id: UUID
     amount: int
     verified_at: datetime
@@ -79,15 +79,17 @@ def live_return(
     return response
 
 
-@router.post("/bookings/checkouts", response={201: StartOut})
-def start(request: HttpRequest, response: HttpResponse, payload: StartIn) -> Status[StartOut]:
+@router.post("/bookings/checkouts", response={201: AppointmentCheckoutStarted})
+def start(
+    request: HttpRequest, response: HttpResponse, payload: AppointmentCheckoutIn
+) -> Status[AppointmentCheckoutStarted]:
     response["Cache-Control"] = "no-store"
     intent, authority = checkout.start(
         current(request).account, payload.slot_id, payload.expected_amount
     )
     return Status(
         201,
-        StartOut(
+        AppointmentCheckoutStarted(
             id=intent.pk,
             amount=intent.amount,
             payment_url=zarinpal.payment_url(
@@ -136,7 +138,9 @@ def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> 
     return ReceiptDetail(**summary.model_dump(), reference=reference, booking_start_at=start_at)
 
 
-@router.get("/admin/payment-reviews", response=list[PaymentReview], exclude_defaults=True)
+@router.get(
+    "/admin/payment-reviews", response=list[AppointmentPaymentReview], exclude_defaults=True
+)
 @paginate(PageNumberPagination, page_size=20)
 def payment_reviews(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
     response["Cache-Control"] = "no-store"

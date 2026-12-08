@@ -35,7 +35,7 @@ class Summary(Schema):
     expires_at: datetime
 
 
-class Receipt(Schema):
+class WorkshopPaymentReceipt(Schema):
     id: UUID
     status: CheckoutStatus
     amount: int
@@ -44,7 +44,7 @@ class Receipt(Schema):
     reviewed_at: datetime | None
 
 
-class PaymentReview(Schema):
+class WorkshopPaymentReview(Schema):
     id: UUID
     verified_at: datetime | None
 
@@ -70,7 +70,7 @@ def history(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkshopCh
     )
 
 
-@router.get("/me/workshop-checkouts/{identity}", response=Receipt)
+@router.get("/me/workshop-checkouts/{identity}", response=WorkshopPaymentReceipt)
 def receipt(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> workshop_checkout.Receipt:
@@ -78,7 +78,7 @@ def receipt(
     return workshop_checkout.receipt(current(request).account, identity)
 
 
-@router.post("/me/workshop-checkouts/{identity}/verify", response=Receipt)
+@router.post("/me/workshop-checkouts/{identity}/verify", response=WorkshopPaymentReceipt)
 def verify(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> workshop_checkout.Receipt:
@@ -86,7 +86,7 @@ def verify(
     return workshop_checkout.verify(current(request).account, identity)
 
 
-@router.get("/admin/workshop-payment-reviews", response=list[PaymentReview])
+@router.get("/admin/workshop-payment-reviews", response=list[WorkshopPaymentReview])
 @paginate(PageNumberPagination, page_size=20)
 def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkshopCheckout]:
     response["Cache-Control"] = "no-store"
