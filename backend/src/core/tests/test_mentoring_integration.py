@@ -36,7 +36,7 @@ def test_mentor_directory_requires_explicit_opt_in_and_approval(
     info = get(SETTINGS, approved).json()
     assert info == {"topics": ["case_study", "research_methods"]}
     (mentor,) = get(f"{DIRECTORY}?topic=case_study", client).json()["items"]
-    assert set(mentor) == {"display_name", "title", "mentor_topics"}
+    assert set(mentor) == {"id", "display_name", "title", "mentor_topics"}
     assert mentor["mentor_topics"] == info["topics"]
     assert get(f"{DIRECTORY}?topic=study_skills", client).json()["items"] == []
     profile = TherapistProfile.objects.get(status=Review.APPROVED)

@@ -36,9 +36,14 @@ class PublicProfileOut(Schema):
 
 
 class MentorOut(Schema):
+    id: UUID
     display_name: str
     title: str
     mentor_topics: list[MentoringTopic]
+
+    @staticmethod
+    def resolve_id(row: MentorListing) -> UUID:
+        return row.profile.account_id
 
     @staticmethod
     def resolve_display_name(row: MentorListing) -> str:
