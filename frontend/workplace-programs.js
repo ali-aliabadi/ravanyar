@@ -10,6 +10,38 @@ function activityList(entries, action) {
     action?.(item))));
 }
 
+function programFeedback(program, invitation) {
+  const section = h("section", { class: "stack", "aria-live": "polite" });
+  const title = h("h3", {}, "بازخورد اختیاری برنامه");
+  const confirmation = () => section.replaceChildren(title, h("p", {}, "بازخورد شما ثبت شد."));
+  if (program.feedback_submitted) {
+    confirmation();
+    return section;
+  }
+  const choice = h("select", { required: true },
+    h("option", { value: "" }, "انتخاب پاسخ"),
+    h("option", { value: "yes" }, "مفید بود"),
+    h("option", { value: "no" }, "مفید نبود"));
+  const save = h("button", { class: "btn ghost small", type: "submit" }, "ثبت بازخورد");
+  const form = h("form", { class: "stack" }, field("آیا برنامه برای شما مفید بود؟", choice,
+    "پاسخ به شمارش کلی برنامه اضافه می‌شود. انتخاب شما پس از ارسال نهایی است."),
+    h("div", {}, save));
+  section.append(title, form);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const helpful = choice.value === "yes";
+    if (!await confirmAction("ثبت بازخورد برنامه", "آیا می‌خواهید همین انتخاب به شمارش برنامه اضافه شود؟",
+      "ثبت بازخورد") || !section.isConnected) return;
+    await busy(save, async () => {
+      await api("POST", "/workplace-programs/feedback", {
+        code: invitation, version: program.feedback_version, helpful,
+      });
+      if (section.isConnected) confirmation();
+    });
+  });
+  return section;
+}
+
 export function renderWorkplaceGuide(view) {
   const code = h("input", { type: "text", dir: "ltr", maxlength: 64, minlength: 32,
     required: true, autocomplete: "off", spellcheck: "false" });
@@ -35,6 +67,7 @@ export function renderWorkplaceGuide(view) {
         h("p", { class: "learning-text", dir: "auto" }, program.overview),
         program.schedule?.length > 0 && h("section", { class: "stack" },
           h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule), calendar),
+        program.feedback_version && programFeedback(program, invitation),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
           h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))));
@@ -95,9 +128,12 @@ async function renderAdmin(view) {
   const issued = h("div", { "aria-live": "polite" });
   const title = h("input", { maxlength: 120, required: true, dir: "auto" });
   const overview = h("textarea", { rows: 4, maxlength: 1600, required: true, dir: "auto" });
+  const feedback = h("input", { type: "checkbox" });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ساخت کد دعوت");
   const form = h("form", { class: "stack" }, field("نام برنامه", title), field("معرفی آموزشی", overview,
-    "فقط متن آموزشی بنویسید. نام کارکنان، اطلاعات سازمانی محرمانه یا جزئیات پرونده‌ها را وارد نکنید."), h("div", {}, save));
+    "فقط متن آموزشی بنویسید. نام کارکنان، اطلاعات سازمانی محرمانه یا جزئیات پرونده‌ها را وارد نکنید."),
+    h("div", { class: "checks" }, h("label", {}, feedback, "دریافت بازخورد اختیاری دعوت‌شدگان")),
+    h("div", {}, save));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "برنامه‌های محل کار")),
     h("details", { class: "card" }, h("summary", {}, "برنامهٔ تازه"), form), issued, list);
   let latest = 0;
@@ -105,7 +141,7 @@ async function renderAdmin(view) {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const payload = { title: title.value.trim(), overview: overview.value.trim() };
+    const payload = { title: title.value.trim(), overview: overview.value.trim(), collect_feedback: feedback.checked };
     busy(save, async () => {
       const invite = await api("POST", ADMIN, payload);
       if (!form.isConnected) return;
@@ -137,6 +173,7 @@ async function renderAdmin(view) {
     return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, item.title),
       h("p", { class: "learning-text", dir: "auto" }, item.overview),
       h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire),
+      item.collects_feedback && h("small", {}, "بازخورد اختیاری برنامه"),
       !item.retired_at && scheduleEditor(item));
   }
 
