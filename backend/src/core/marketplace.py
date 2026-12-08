@@ -1,17 +1,21 @@
 """An administrator-maintained catalog of public product information."""
 
-from dataclasses import asdict, dataclass
+import json
+from dataclasses import asdict, dataclass, fields
+from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from core.crypto import blind_index
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, CatalogProduct, ProductKind, Role
 from core.verification import require_role
 
 SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
+type ReviewSource = Literal["website", "registry"]
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,8 @@ def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID
     product = _lock(identity)
     if product.published_at is not None:
         raise WrongStateError
+    if any(getattr(product, name) != value for name, value in fields.items()):
+        fields.update(provider_reviewed_at=None, provider_review_source="")
     CatalogProduct.objects.filter(pk=identity).update(**fields)
     return product.pk
 
@@ -65,3 +71,24 @@ def set_publication(admin: Account, identity: UUID, publish: bool) -> None:
     if (product.published_at is not None) != publish:
         product.published_at = timezone.now() if publish else None
         product.save(update_fields=["published_at"])
+
+
+def review_revision(product: CatalogProduct) -> str | None:
+    if product.kind not in SERVICE_KINDS:
+        return None
+    details = json.dumps([getattr(product, field.name) for field in fields(Details)])
+    return blind_index(f"service-listing-review:{product.pk}:{details}")
+
+
+@transaction.atomic
+def review(admin: Account, identity: UUID, revision: str, source: ReviewSource | None) -> None:
+    require_role(admin, Role.ADMIN)
+    product = _lock(identity)
+    current_revision = review_revision(product)
+    if current_revision is None:
+        raise NotFoundError
+    if current_revision != revision:
+        raise WrongStateError
+    product.provider_reviewed_at = timezone.now() if source is not None else None
+    product.provider_review_source = source or ""
+    product.save(update_fields=["provider_reviewed_at", "provider_review_source"])

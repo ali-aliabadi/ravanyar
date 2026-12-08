@@ -86,3 +86,60 @@ def test_service_directory_requires_a_safe_provider_link(sign_in: Callable[..., 
     assert actual["provider_url"] == "https://example.test/family"
     assert actual["title"] == details["title"]
     assert "client" not in actual
+
+
+def test_service_review_requires_a_current_listing_and_an_administrator(
+    sign_in: Callable[..., str],
+) -> None:
+    admin = sign_in(make_phone(773))
+    Account.objects.filter(phone_index=blind_index(make_phone(773))).update(role="admin")
+    client = sign_in(make_phone(774))
+    common = {"title": "خدمت نمونه", "description": "معرفی نمونه", "seller_name": "مرکز نمونه"}
+    details = common | {"kind": "family", "provider_url": "https://example.test/service"}
+    identity = post(ADMIN, admin, details).json()["id"]
+    item = f"{ADMIN}/{identity}"
+    review = f"{item}/provider-review"
+    public = "/api/professional-services"
+    app = Client()
+
+    def mark(token: str, revision: str, source: str | None) -> int:
+        return app.put(
+            review, {"revision": revision, "source": source}, JSON, **bearer(token)
+        ).status_code
+
+    (draft,) = get(ADMIN, admin).json()["items"]
+    key = draft["provider_review_revision"]
+    assert key and draft["provider_reviewed_at"] is None
+    assert mark(client, key, "registry") == 403
+    assert mark(admin, key, "unknown") == 422
+    assert mark(admin, key, "registry") == 204
+    assert post(f"{item}/publish", admin).status_code == 204
+    (listing,) = get(public, client).json()["items"]
+    assert listing["provider_reviewed_at"]
+    assert "provider_review_source" not in listing and "provider_review_revision" not in listing
+    assert app.delete(f"{item}/publish", **bearer(admin)).status_code == 204
+    assert app.put(item, details, JSON, **bearer(admin)).status_code == 204
+    assert get(ADMIN, admin).json()["items"][0]["provider_review_source"] == "registry"
+    assert (
+        app.put(
+            item, details | {"description": "اطلاعات بازبینی‌شده"}, JSON, **bearer(admin)
+        ).status_code
+        == 204
+    )
+    (newer,) = get(ADMIN, admin).json()["items"]
+    assert newer["provider_reviewed_at"] is None and newer["provider_review_revision"] != key
+    assert mark(admin, key, "registry") == 409
+    new_key = newer["provider_review_revision"]
+    assert mark(admin, new_key, "website") == 204
+    assert mark(admin, new_key, None) == 204
+    assert get(ADMIN, admin).json()["items"][0]["provider_reviewed_at"] is None
+    book = post(ADMIN, admin, common | {"kind": "book"}).json()["id"]
+    assert (
+        app.put(
+            f"{ADMIN}/{book}/provider-review",
+            {"revision": key, "source": "website"},
+            JSON,
+            **bearer(admin),
+        ).status_code
+        == 404
+    )
