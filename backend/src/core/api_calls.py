@@ -1,11 +1,12 @@
 """SPEC-0005: joining a session's call, and its AI summary. Thin views, as in `api.py`."""
 
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, StringConstraints
 
 from core import calls, notes, session_consent
 from core.auth import current
@@ -34,7 +35,7 @@ class NoteOut(Schema):
 
 
 class NoteIn(Schema):
-    summary: str = Field(min_length=1, max_length=8000)
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
 
 
 class ConsentState(Schema):
@@ -74,10 +75,20 @@ def join_call(request: HttpRequest, booking_id: UUID) -> CallOut:
 
 
 @router.get("/therapist/notes", response=list[NoteItemOut])
-def my_notes(request: HttpRequest) -> list[NoteItemOut]:
+def my_notes(request: HttpRequest, response: HttpResponse) -> list[NoteItemOut]:
+    response["Cache-Control"] = "no-store"
     return [
         NoteItemOut(booking_id=n.pk, start_at=n.booking.slot.start_at, status=n.status)
         for n in notes.list_for_therapist(current(request).account)
+    ]
+
+
+@router.get("/therapist/notes/manual", response=list[NoteItemOut])
+def available_manual(request: HttpRequest, response: HttpResponse) -> list[NoteItemOut]:
+    response["Cache-Control"] = "no-store"
+    return [
+        NoteItemOut(booking_id=b.pk, start_at=b.slot.start_at, status="manual")
+        for b in notes.available_for_manual(current(request).account)
     ]
 
 
@@ -93,7 +104,13 @@ def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) ->
 
 @router.put("/bookings/{booking_id}/note", response={204: None})
 def confirm_note(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
-    notes.confirm(current(request).account, booking_id, payload.summary.strip())
+    notes.confirm(current(request).account, booking_id, payload.summary)
+    return Status(204, None)
+
+
+@router.post("/bookings/{booking_id}/note/manual", response={204: None})
+def publish_manual(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
+    notes.publish_manual(current(request).account, booking_id, payload.summary)
     return Status(204, None)
 
 

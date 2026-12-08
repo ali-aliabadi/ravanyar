@@ -212,12 +212,15 @@ async function renderSlots(view, ctx) {
 // SPEC-0005: the AI draft is the therapist's to edit; the client sees only what they confirm.
 async function openNote(item, n, ctx) {
   const path = `/bookings/${encodeURIComponent(n.booking_id)}/note`;
-  const note = await api("GET", path);
+  const manual = n.status === "manual";
+  const note = manual ? { status: "manual", summary: "", transcript: "" } : await api("GET", path);
+  if (!item.isConnected) return;
   const text = h("textarea", { rows: 10, maxlength: 8000, "aria-label": "متن خلاصه" });
   text.value = note.summary;
   const save = h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
     if (!text.value.trim()) return toast("متن خلاصه خالی است.");
-    await api("PUT", path, { summary: text.value.trim() });
+    await api(manual ? "POST" : "PUT", manual ? `${path}/manual` : path, { summary: text.value.trim() });
+    if (!item.isConnected) return;
     await ctx.rerender();
     toast("خلاصه تأیید شد و مراجع آن را می‌بیند.", true);
   }) }, note.status === "confirmed" ? "ذخیرهٔ تغییرات" : "تأیید و ارسال به مراجع");
@@ -232,6 +235,7 @@ async function openNote(item, n, ctx) {
       });
     } }, "حذف پیش‌نویس");
   item.append(h("div", { class: "note stack" },
+    manual && h("p", { class: "muted" }, "با ثبت خلاصه، متن در پروندهٔ همین مراجع نمایش داده می‌شود."),
     note.status === "drafted" && h("p", { class: "muted" },
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
@@ -241,21 +245,23 @@ async function openNote(item, n, ctx) {
 }
 
 async function renderNotes(view, ctx) {
-  const list = await api("GET", "/therapist/notes");
+  const panel = h("section", { class: "card" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel);
+  const [notes, manual] = await Promise.all([api("GET", "/therapist/notes"), api("GET", "/therapist/notes/manual")]);
+  if (!panel.isConnected) return;
+  const list = [...notes, ...manual].sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
   const items = list.map((n) => {
     const item = h("li", { class: "wide" });
     const open = h("button", { class: "btn ghost small", type: "button",
-      onclick: (e) => busy(e.currentTarget, async () => { e.currentTarget.remove(); await openNote(item, n, ctx); }) },
-    "باز کردن");
+      onclick: () => busy(open, async () => { await openNote(item, n, ctx); open.remove(); }) },
+    n.status === "manual" ? "نوشتن خلاصه" : "باز کردن");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
-      n.status === "drafted" ? chip("در انتظار تأیید شما", "warn") : chip("تأیید شده", "ok")), open);
+      n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
+      n.status === "confirmed" && chip("تأیید شده", "ok")), open);
     return item;
   });
-  view.replaceChildren(
-    h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها"),
-      h("p", { class: "muted" }, "فقط جلسه‌هایی که شما و مراجع هر دو «خلاصهٔ هوشمند جلسه» را روشن کرده بودید.")),
-    h("div", { class: "card" }, items.length ? h("ul", { class: "docs" }, items)
-      : h("p", { class: "muted" }, "هنوز خلاصه‌ای نیست.")));
+  panel.replaceChildren(items.length ? h("ul", { class: "docs" }, items)
+    : h("p", { class: "muted" }, "هنوز خلاصه یا جلسهٔ پایان‌یافته‌ای برای ثبت خلاصه ندارید."));
 }
 
 export const tabs = [
