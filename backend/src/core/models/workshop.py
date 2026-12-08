@@ -22,6 +22,7 @@ class Workshop(models.Model):
     end_at = models.DateTimeField()
     capacity = models.PositiveIntegerField()
     group_size = models.PositiveSmallIntegerField(null=True)
+    price_rial = models.PositiveBigIntegerField(null=True)
     published_at = models.DateTimeField(null=True)
     instructions_ct = models.BinaryField(null=True)
     handout_ct = models.BinaryField(null=True)
@@ -37,6 +38,12 @@ class Workshop(models.Model):
                 condition=Q(group_size__isnull=True)
                 | (Q(group_size__gte=2, group_size__lte=8) & Q(group_size__lte=F("capacity"))),
                 name="workshop_valid_group_size",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(price_rial__isnull=True) | Q(price_rial__gte=1000, price_rial__lte=10**12)
+                ),
+                name="workshop_valid_price",
             ),
         )
 

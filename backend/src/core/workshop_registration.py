@@ -106,6 +106,8 @@ def reserve(client: Account, identity: UUID, version: str | None) -> None:
     seat = workshop.registrations.filter(client=client).first()
     if seat is not None and seat.cancelled_at is None:
         return
+    if workshop.price_rial is not None:
+        raise WrongStateError
     if version != PARTICIPATION_VERSION:
         raise OutdatedVersionError
     if workshop.registrations.filter(cancelled_at=None).count() >= workshop.capacity:

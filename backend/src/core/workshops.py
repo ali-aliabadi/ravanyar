@@ -24,6 +24,7 @@ class Details:
     end_at: datetime
     capacity: int
     group_size: int | None = None
+    price_rial: int | None = None
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,9 @@ def _valid_time(start: datetime, end: datetime) -> None:
 
 
 @transaction.atomic
-def save(owner: Account, details: Details, identity: UUID | None = None) -> UUID:
+def save(
+    owner: Account, details: Details, identity: UUID | None = None, *, keep_price: bool = False
+) -> UUID:
     _approved(owner)
     _valid_time(details.start_at, details.end_at)
     values = asdict(details)
@@ -108,6 +111,8 @@ def save(owner: Account, details: Details, identity: UUID | None = None) -> UUID
     workshop = _one(owner, identity)
     if workshop.published_at is not None or workshop.registrations.exists():
         raise WrongStateError
+    if keep_price:
+        values.pop("price_rial")
     Workshop.objects.filter(pk=identity).update(**values)
     return identity
 

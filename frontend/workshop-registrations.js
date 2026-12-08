@@ -26,12 +26,14 @@ export function registrationControls(item, refresh) {
     if (action.isConnected) await refresh();
   }));
   const vacancy = item.seats_remaining;
+  const priced = Boolean(item.price_rial);
   const calendar = registered && h("button", { type: "button", class: "btn ghost small",
     onclick: (event) => busy(event.currentTarget, () => download(`/workshops/${encodeURIComponent(id)}/calendar`, "workshop.ics")) }, "افزودن به تقویم");
   return h("div", { class: "row" }, registered && chip("رزرو شده", "ok"),
     !registered && vacancy === 0 && chip("ظرفیت تکمیل", "off"),
     !registered && vacancy > 0 && h("small", {}, `${fa(vacancy)} صندلی آزاد`),
-    (registered || vacancy > 0) && action, calendar);
+    !registered && priced && vacancy > 0 && chip("ثبت‌نام پولی فعلاً در دسترس نیست", "off"),
+    (registered || (!priced && vacancy > 0)) && action, calendar);
 }
 
 export async function renderWorkshopRegistrations(view) {

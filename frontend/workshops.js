@@ -29,12 +29,14 @@ async function renderWorkshops(view, ctx) {
   const end = h("input", { type: "datetime-local", required: true });
   const capacity = h("input", { type: "number", min: 1, max: 10000, required: true });
   const groupSize = h("input", { type: "number", min: 2, max: 8 });
+  const price = h("input", { type: "number", min: 1000, max: 1e12, step: 1 });
   const delivery = h("select", {}, Object.entries(DELIVERY).map(([value, label]) => h("option", { value }, label)));
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const newDraft = h("button", { type: "button", class: "btn ghost small" }, "پیش‌نویس تازه");
   const form = h("form", { class: "stack" }, field("نام کارگاه", title),
     field("توضیح عمومی کارگاه", description), field("شیوهٔ برگزاری", delivery),
     field("شروع (تهران)", start), field("پایان (تهران)", end), field("ظرفیت", capacity),
+    field("قیمت به ریال (اختیاری)", price, "برای ارائهٔ رایگان، قیمت را خالی بگذارید."),
     field("اندازهٔ گروه تمرین (اختیاری)", groupSize, "برای تمرین گروهی ۲ تا ۸ نفر انتخاب کنید."),
     h("div", { class: "row" }, save, newDraft));
   const label = h("summary", {}, "کارگاه تازه");
@@ -54,6 +56,7 @@ async function renderWorkshops(view, ctx) {
     end.value = item ? local(item.end_at) : "";
     capacity.value = item?.capacity ?? "";
     groupSize.value = item?.group_size ?? "";
+    price.value = item?.price_rial ?? "";
     label.textContent = item ? "ویرایش کارگاه" : "کارگاه تازه";
     editor.open = true;
     title.focus();
@@ -65,7 +68,8 @@ async function renderWorkshops(view, ctx) {
     const id = editing;
     const payload = { title: title.value.trim(), description: description.value.trim(), delivery: delivery.value,
       start_at: instant(start.value), end_at: instant(end.value), capacity: Number(capacity.value),
-      group_size: groupSize.value ? Number(groupSize.value) : null };
+      group_size: groupSize.value ? Number(groupSize.value) : null,
+      price_rial: price.value ? Number(price.value) : null };
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${OWN}/${encodeURIComponent(id)}` : OWN, payload);
       if (!listing.isConnected) return;
@@ -83,7 +87,7 @@ async function renderWorkshops(view, ctx) {
     const publish = h("button", { type: "button", class: "btn ghost small" }, action);
     publish.addEventListener("click", async () => {
       const ok = await confirmAction(action, published ? "کارگاه دیگر در فهرست مراجعان نمایش داده نمی‌شود."
-        : "عنوان، توضیح و زمان کارگاه برای مراجعان نمایش داده می‌شود.", action);
+        : "عنوان، توضیح، زمان و قیمت کارگاه برای مراجعان نمایش داده می‌شود.", action);
       if (!ok || !listing.isConnected) return;
       await busy(publish, async () => {
         await api(published ? "DELETE" : "POST", `${OWN}/${encodeURIComponent(item.id)}/publish`);
@@ -105,6 +109,7 @@ async function renderWorkshops(view, ctx) {
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
       h("p", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)} تا ${faDay(item.end_at)}، ساعت ${faTime(item.end_at)}`),
       h("div", { class: "row" }, chip(DELIVERY[item.delivery]), h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
+        chip(item.price_rial ? `${item.price_rial.toLocaleString("fa-IR")} ریال` : "رایگان"),
         item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(page)),
