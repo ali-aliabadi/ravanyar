@@ -1,0 +1,34 @@
+from uuid import uuid4
+
+from django.db import models
+from django.db.models import F, Q
+
+from core.models.accounts import Account
+
+
+class Delivery(models.TextChoices):
+    ONLINE = "online"
+    IN_PERSON = "in_person"
+
+
+class Workshop(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    organizer = models.ForeignKey(Account, on_delete=models.PROTECT)
+    title = models.CharField(max_length=120)
+    description = models.TextField(max_length=2000)
+    delivery = models.CharField(max_length=12, choices=Delivery.choices)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    capacity = models.PositiveIntegerField()
+    published_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = (
+            models.CheckConstraint(
+                condition=Q(end_at__gt=F("start_at"), capacity__gte=1, capacity__lte=10000),
+                name="workshop_valid_time_capacity",
+            ),
+        )
+
+    def __str__(self) -> str:
+        return str(self.pk)

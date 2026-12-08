@@ -83,3 +83,8 @@ class BadTimeError(ServiceError):
 
     status = 422
     code = "bad_time"
+
+
+class BadWorkshopTimeError(ServiceError):
+    status = 422
+    code = "bad_workshop_time"

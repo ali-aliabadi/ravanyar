@@ -1,0 +1,112 @@
+import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
+
+const PUBLIC = "/workshops";
+const OWN = "/therapist/workshops";
+const PAGE_SIZE = 20;
+const DELIVERY = { online: "آنلاین", in_person: "حضوری" };
+const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const local = (iso) => `${tehranDay(iso)}T${time.format(new Date(iso))}`;
+const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
+
+async function renderWorkshops(view, ctx) {
+  const own = ctx.me.role === "therapist";
+  const listing = h("section", { class: "stack", "aria-live": "polite" });
+  const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
+  const description = h("textarea", { rows: 4, maxlength: 2000, required: true, dir: "auto" });
+  const start = h("input", { type: "datetime-local", required: true });
+  const end = h("input", { type: "datetime-local", required: true });
+  const capacity = h("input", { type: "number", min: 1, max: 10000, required: true });
+  const delivery = h("select", {}, Object.entries(DELIVERY).map(([value, label]) => h("option", { value }, label)));
+  const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
+  const newDraft = h("button", { type: "button", class: "btn ghost small" }, "پیش‌نویس تازه");
+  const form = h("form", { class: "stack" }, field("نام کارگاه", title),
+    field("توضیح عمومی کارگاه", description), field("شیوهٔ برگزاری", delivery),
+    field("شروع (تهران)", start), field("پایان (تهران)", end), field("ظرفیت", capacity),
+    h("div", { class: "row" }, save, newDraft));
+  const label = h("summary", {}, "کارگاه تازه");
+  const editor = h("details", { class: "card", hidden: true }, label, form);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "کارگاه‌های آموزشی")), own && editor, listing);
+  let editing = "";
+  let request = 0;
+  let approved = false;
+
+  function setDraft(item) {
+    editing = item?.id ?? "";
+    title.value = item?.title ?? "";
+    description.value = item?.description ?? "";
+    delivery.value = item?.delivery ?? "online";
+    start.value = item ? local(item.start_at) : "";
+    end.value = item ? local(item.end_at) : "";
+    capacity.value = item?.capacity ?? "";
+    label.textContent = item ? "ویرایش کارگاه" : "کارگاه تازه";
+    editor.open = true;
+    title.focus();
+  }
+
+  newDraft.addEventListener("click", () => setDraft());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const id = editing;
+    const payload = { title: title.value.trim(), description: description.value.trim(), delivery: delivery.value,
+      start_at: instant(start.value), end_at: instant(end.value), capacity: Number(capacity.value) };
+    busy(save, async () => {
+      await api(id ? "PUT" : "POST", id ? `${OWN}/${encodeURIComponent(id)}` : OWN, payload);
+      if (!listing.isConnected) return;
+      setDraft();
+      editor.open = false;
+      label.focus();
+      await load(1);
+    });
+  });
+
+  function controls(item, page) {
+    const future = Date.parse(item.start_at) > Date.now();
+    const published = Boolean(item.published_at);
+    const action = published ? "برداشتن از فهرست" : "انتشار کارگاه";
+    const publish = h("button", { type: "button", class: "btn ghost small" }, action);
+    publish.addEventListener("click", async () => {
+      const ok = await confirmAction(action, published ? "کارگاه دیگر در فهرست مراجعان نمایش داده نمی‌شود."
+        : "عنوان، توضیح و زمان کارگاه برای مراجعان نمایش داده می‌شود.", action);
+      if (!ok || !listing.isConnected) return;
+      await busy(publish, async () => {
+        await api(published ? "DELETE" : "POST", `${OWN}/${encodeURIComponent(item.id)}/publish`);
+        if (listing.isConnected) await load(page);
+      });
+    });
+    return h("div", { class: "row" },
+      chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""),
+      approved && !published && h("button", { type: "button", class: "btn ghost small", onclick: () => setDraft(item) }, "ویرایش"),
+      (published || (approved && future)) && publish);
+  }
+
+  async function load(page) {
+    const latest = ++request;
+    const { items, count } = await api("GET", `${own ? OWN : PUBLIC}?page=${page}`);
+    if (latest !== request || !listing.isConnected) return;
+    const cards = items.map((item) => h("article", { class: "card stack" },
+      h("h2", { dir: "auto" }, item.title),
+      h("p", { class: "exercise-text", dir: "auto" }, item.description),
+      h("p", {}, `${faDay(item.start_at)}، ساعت ${faTime(item.start_at)} تا ${faDay(item.end_at)}، ساعت ${faTime(item.end_at)}`),
+      h("div", { class: "row" }, chip(DELIVERY[item.delivery]), h("small", {}, `ظرفیت ${fa(item.capacity)} نفر`),
+        item.organizer_name && h("small", {}, item.organizer_name)), own && controls(item, page)));
+    const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
+      onclick: (event) => busy(event.currentTarget, () => load(target)) }, text);
+    listing.replaceChildren(cards.length ? h("div", { class: "directory-grid" }, cards)
+      : h("p", { class: "muted" }, "هنوز کارگاهی در این فهرست نیست."),
+      h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
+        page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
+  }
+
+  if (own) {
+    const profile = await api("GET", "/therapist/profile");
+    if (!listing.isConnected) return;
+    approved = profile.status === "approved";
+    editor.hidden = !approved;
+    if (!approved) {
+      editor.replaceWith(h("p", { class: "muted" }, "پس از تأیید پروفایل می‌توانید کارگاه ثبت کنید."));
+    }
+  }
+  await load(1);
+}
+
+export const workshopsTab = { id: "workshops", label: "کارگاه‌ها", render: renderWorkshops };
