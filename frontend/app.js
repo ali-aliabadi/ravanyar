@@ -16,6 +16,7 @@ import { leaveRecordProfile } from "./record-profile.js";
 import { referralsTab } from "./referrals.js";
 import { tabs as therapistTabs } from "./therapist.js";
 import { workshopsTab } from "./workshops.js";
+import { marketplaceTab } from "./marketplace.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
 // from the API once versions change more than once.
@@ -58,9 +59,9 @@ const DOCS = {
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
 const TABS = {
-  client: [...clientTabs, referralsTab, exercisesTab, plannerTab, journalTab, exploreTab, workshopsTab, guide],
-  therapist: [...therapistTabs, referralsTab, exercisesTab, journalSharesTab, workshopsTab, guide],
-  admin: adminTabs,
+  client: [...clientTabs, referralsTab, exercisesTab, plannerTab, journalTab, exploreTab, workshopsTab, marketplaceTab, guide],
+  therapist: [...therapistTabs, referralsTab, exercisesTab, journalSharesTab, workshopsTab, marketplaceTab, guide],
+  admin: [...adminTabs, marketplaceTab],
 };
 const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
 
