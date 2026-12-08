@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, Field, StrictBool, StringConstraints, model_
 
 from core import workshop_attendance, workshop_feedback, workshop_registration, workshops, zarinpal
 from core.auth import current
-from core.models import Delivery, Workshop, WorkshopRegistration
+from core.models import Delivery, Workshop, WorkshopAudience, WorkshopRegistration
 
 router = Router()
 
@@ -32,6 +32,7 @@ class WorkshopIn(Schema):
         | None
     ) = None
     delivery: Delivery
+    audience: WorkshopAudience | None = None
     start_at: AwareDatetime
     end_at: AwareDatetime
     capacity: Annotated[int, Field(strict=True, ge=1, le=10000)]
@@ -51,6 +52,7 @@ class WorkshopId(Schema):
 
 class WorkshopOut(WorkshopIn, WorkshopId):
     objectives: list[str]
+    audience: WorkshopAudience
     organizer_name: str
     registered: bool
     seats_remaining: int
@@ -70,6 +72,7 @@ class WorkshopOut(WorkshopIn, WorkshopId):
 
 class OwnWorkshop(WorkshopIn, WorkshopId):
     objectives: list[str]
+    audience: WorkshopAudience
     published_at: datetime | None
 
 
@@ -189,9 +192,11 @@ def attendance_certificate(
 
 @router.get("/workshops", response=list[WorkshopOut])
 @paginate(PageNumberPagination, page_size=20)
-def browse(request: HttpRequest, response: HttpResponse) -> QuerySet[Workshop]:
+def browse(
+    request: HttpRequest, response: HttpResponse, audience: WorkshopAudience | None = None
+) -> QuerySet[Workshop]:
     response["Cache-Control"] = "no-store"
-    return workshops.public_rows(current(request).account)
+    return workshops.public_rows(current(request).account, audience)
 
 
 @router.get("/me/workshop-registrations", response=list[RegistrationOut])

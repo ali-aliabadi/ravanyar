@@ -50,7 +50,13 @@ from core.models.workplace_program import (
     WorkplaceFeedbackReceipt,
     WorkplaceProgram,
 )
-from core.models.workshop import Delivery, Workshop, WorkshopCheckout, WorkshopRegistration
+from core.models.workshop import (
+    Delivery,
+    Workshop,
+    WorkshopAudience,
+    WorkshopCheckout,
+    WorkshopRegistration,
+)
 
 __all__ = [
     "AccessLog",
@@ -109,6 +115,7 @@ __all__ = [
     "WorkplaceFeedbackReceipt",
     "WorkplaceProgram",
     "Workshop",
+    "WorkshopAudience",
     "WorkshopCheckout",
     "WorkshopRegistration",
 ]
