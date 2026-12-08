@@ -23,6 +23,7 @@ from core.models import (
     BookingStatus,
     NoteStatus,
     Purpose,
+    Review,
     Role,
     SessionNote,
 )
@@ -68,7 +69,7 @@ def append(booking_id: UUID, text: str) -> bool:
     """Add one piece of `[hh:mm:ss] speaker: text` lines. False when the note is gone (consent
     withdrawn) or no longer listening."""
     note = (
-        SessionNote.objects.select_for_update()
+        SessionNote.objects.select_for_update(of=("self",))
         .select_related("booking__client")
         .filter(pk=booking_id, status=NoteStatus.LISTENING)
         .first()
@@ -133,7 +134,10 @@ def _therapists(therapist: Account) -> QuerySet[SessionNote]:
 def list_for_therapist(therapist: Account) -> QuerySet[SessionNote]:
     """Drafted and confirmed notes, newest session first. No content: nothing is read."""
     return (
-        _therapists(therapist).filter(status__in=VISIBLE_NOTES).order_by("-booking__slot__start_at")
+        _therapists(therapist)
+        .filter(status__in=VISIBLE_NOTES)
+        .defer("transcript_ct", "summary_ct")
+        .order_by("-booking__slot__start_at")
     )
 
 
@@ -153,11 +157,56 @@ def confirm(therapist: Account, booking_id: UUID, summary: str) -> None:
         raise NotFoundError
     if note.status == NoteStatus.LISTENING:
         raise WrongStateError
-    client = note.booking.client
-    note.summary_ct = seal(client, _where(booking_id, "summary"), summary.encode())
+    _confirm_summary(note, note.booking.client, summary)
+
+
+def _confirm_summary(note: SessionNote, client: Account, summary: str) -> None:
+    note.summary_ct = seal(client, _where(note.pk, "summary"), summary.encode())
     note.transcript_ct = []
     note.status, note.confirmed_at = NoteStatus.CONFIRMED, timezone.now()
     note.save(update_fields=["summary_ct", "transcript_ct", "status", "confirmed_at"])
+
+
+def _manual_appointments(therapist: Account) -> QuerySet[Booking]:
+    require_role(therapist, Role.THERAPIST)
+    return Booking.objects.filter(
+        slot__therapist=therapist,
+        slot__therapist__is_active=True,
+        slot__therapist__therapist_profile__status=Review.APPROVED,
+        client__is_active=True,
+    ).select_related("slot")
+
+
+def available_for_manual(therapist: Account) -> QuerySet[Booking]:
+    return (
+        _manual_appointments(therapist)
+        .filter(status=BookingStatus.BOOKED, slot__start_at__lte=timezone.now() - CLOSES)
+        .exclude(note__status__in=VISIBLE_NOTES)
+        .order_by("-slot__start_at", "-id")[:30]
+    )
+
+
+@transaction.atomic
+def publish_manual(therapist: Account, booking_id: UUID, summary: str) -> None:
+    bookings = _manual_appointments(therapist).filter(pk=booking_id)
+    booking = bookings.first()
+    if booking is None:
+        raise NotFoundError
+    owners = {
+        account.pk: account
+        for account in Account.objects.select_for_update()
+        .filter(pk__in=[therapist.pk, booking.client_id], is_active=True)
+        .order_by("pk")
+    }
+    booking = bookings.first()
+    if booking is None or len(owners) != 2:
+        raise NotFoundError
+    if booking.status != BookingStatus.BOOKED or booking.slot.start_at > timezone.now() - CLOSES:
+        raise WrongStateError
+    note, _ = SessionNote.objects.select_for_update().get_or_create(booking=booking)
+    if note.status in VISIBLE_NOTES:
+        raise WrongStateError
+    _confirm_summary(note, owners[booking.client_id], summary)
 
 
 @transaction.atomic
