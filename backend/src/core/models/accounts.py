@@ -26,6 +26,7 @@ class Account(AbstractBaseUser):
     # SPEC-0004: an optional first name a client shows the therapist they book; data key.
     name_ct = models.BinaryField(null=True)
     explore_topics_ct = models.BinaryField(null=True)
+    reading_progress_ct = models.BinaryField(null=True)
     record_profile_ct = models.BinaryField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True)

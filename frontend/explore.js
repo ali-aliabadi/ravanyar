@@ -2,6 +2,7 @@ import { api, busy, field, h, toast } from "./lib.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
 const PREFERENCES = "/me/explore-preferences";
+const PROGRESS = "/me/explore-progress";
 
 export function resourceLink(resource, label) {
   return h("a", { class: "btn ghost small", href: resource.url, target: "_blank",
@@ -26,21 +27,57 @@ async function renderExplore(view) {
   const preferences = h("details", { class: "card" }, h("summary", {}, "تنظیم پیشنهادها"), form);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی")),
     preferences, h("div", { class: "card" }, field("موضوع", topic)), resources);
-  const [catalog, settings] = await Promise.all([api("GET", "/resources"), api("GET", PREFERENCES)]);
+  const [catalog, settings, reading] = await Promise.all([
+    api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
+  ]);
   if (!resources.isConnected) return;
   inputs.disabled = save.disabled = false;
   let saved = new Set(settings.topics);
+  const progress = new Map(Object.entries(reading?.items ?? {}));
+  const updating = new Set();
+
+  function progressControls(resource) {
+    const completed = progress.has(resource.id);
+    const toggle = h("button", { class: "btn ghost small", type: "button", "data-control": "read",
+      disabled: updating.has(resource.id), "aria-pressed": String(completed) },
+    completed ? "لغو ثبت مطالعه" : "مطالعه کردم");
+    const feedback = h("select", { "data-control": "feedback", disabled: updating.has(resource.id) },
+      h("option", { value: "" }, "بدون بازخورد"),
+      h("option", { value: "helpful" }, "مفید بود"),
+      h("option", { value: "not_helpful" }, "مفید نبود"));
+    feedback.value = progress.get(resource.id) ?? "";
+    async function update(control, complete, value) {
+      if (updating.has(resource.id)) return;
+      updating.add(resource.id);
+      try {
+        await api("PUT", `${PROGRESS}/${encodeURIComponent(resource.id)}`, { complete, feedback: value });
+        if (complete) progress.set(resource.id, value);
+        else progress.delete(resource.id);
+      } finally {
+        updating.delete(resource.id);
+        if (resources.isConnected) {
+          filter();
+          resources.querySelector(`[data-resource="${CSS.escape(resource.id)}"] [data-control="${control}"]`)?.focus();
+        }
+      }
+    }
+    toggle.addEventListener("click", () => busy(toggle, () => update("read", !completed, null)));
+    feedback.addEventListener("change", () => busy(feedback, () => update("feedback", true, feedback.value || null)));
+    return h("div", { class: "stack" }, h("div", {}, toggle),
+      completed && field("بازخورد خصوصی", feedback));
+  }
 
   function filter() {
     const matching = catalog.filter((resource) => {
       if (topic.value === "recommended") return saved.has(resource.topic);
       return topic.value === "all" || resource.topic === topic.value;
     });
-    resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack" },
+    resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack", "data-resource": resource.id },
       h("div", {}, h("h2", {}, resource.title),
         h("small", { class: "muted" }, `${resource.publisher}، ${resource.language}`)),
       h("p", { class: "muted" }, resource.description),
-      h("div", {}, resourceLink(resource, "باز کردن منبع")))));
+      h("div", {}, resourceLink(resource, "باز کردن منبع")),
+      reading && progressControls(resource))));
   }
 
   function applyPreferences() {
