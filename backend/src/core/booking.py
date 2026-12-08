@@ -198,7 +198,7 @@ def move(client: Account, booking_id: UUID, slot_id: UUID) -> Booking:
             old.status, old.cancelled_by = BookingStatus.MOVED, Party.CLIENT
             old.cancelled_at = timezone.now()
             old.save(update_fields=["status", "cancelled_by", "cancelled_at"])
-            transaction.on_commit(lambda: rooms.end_room(old.pk))
+            rooms.close_after_commit(old.pk)
             replacement = Booking.objects.create(slot=slot, client=client)
             Checkout.objects.filter(
                 client=client, booking=old, status=CheckoutStatus.BOOKED
@@ -212,7 +212,7 @@ def _cancel(booking: Booking, by: Party) -> None:
     booking.status, booking.cancelled_by = BookingStatus.CANCELLED, by
     booking.cancelled_at = timezone.now()
     booking.save(update_fields=["status", "cancelled_by", "cancelled_at"])
-    transaction.on_commit(lambda: rooms.end_room(booking.pk))  # SPEC-0005
+    rooms.close_after_commit(booking.pk)
 
 
 @transaction.atomic
@@ -299,11 +299,18 @@ def client_names(therapist: Account, slots: list[Slot]) -> dict[UUID, str]:
 def forget(account: Account) -> None:
     """Account deletion: future sessions on either side are cancelled, the slots withdrawn."""
     now = timezone.now()
-    Booking.objects.filter(
+    own = Booking.objects.filter(
         Q(client=account) | Q(slot__therapist=account),
         status=BookingStatus.BOOKED,
-        slot__start_at__gt=now,
-    ).update(status=BookingStatus.CANCELLED, cancelled_by=Party.SYSTEM, cancelled_at=now)
+    )
+    active = own.filter(slot__start_at__lte=now + OPENS, slot__start_at__gt=now - CLOSES)
+    for identity in (
+        active.select_for_update(of=("self",)).order_by("pk").values_list("pk", flat=True)
+    ):
+        rooms.close_after_commit(identity)
+    own.filter(slot__start_at__gt=now).update(
+        status=BookingStatus.CANCELLED, cancelled_by=Party.SYSTEM, cancelled_at=now
+    )
     Slot.objects.filter(therapist=account, withdrawn_at=None, start_at__gt=now).update(
         withdrawn_at=now
     )

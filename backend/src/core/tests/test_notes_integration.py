@@ -112,6 +112,7 @@ def test_gemini_assistant_requires_synthetic_test_accounts(
     agree(client, therapist)
     assert booking_consent(booking_id, client, True, AI["version"]).status_code == 200
     assert booking_consent(booking_id, therapist, True, AI["version"]).status_code == 200
+    assert notes.rooms_to_join() == []
     assert get(f"/api/bookings/{booking_id}/call", client).json()["assistant"] is True
     with monkeypatch.context() as demo:
         demo.setattr(settings, "TEST_PHONES", frozenset({make_phone(844)}))

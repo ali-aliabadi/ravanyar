@@ -9,7 +9,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from core import session_consent
@@ -26,6 +26,7 @@ from core.models import (
     Review,
     Role,
     SessionNote,
+    VideoRoom,
 )
 from core.verification import require_role
 
@@ -56,8 +57,10 @@ def assisted(booking: Booking) -> bool:
 def rooms_to_join() -> list[Booking]:
     """Booked sessions whose call is open, with both consents, and not already summarised."""
     now = timezone.now()
+    allocated = VideoRoom.objects.filter(pk=OuterRef("pk"), closed_at=None, closes_at__gt=now)
     open_now = (
         Booking.objects.filter(
+            Exists(allocated),
             status=BookingStatus.BOOKED,
             slot__start_at__lte=now + OPENS,
             slot__start_at__gt=now - CLOSES,

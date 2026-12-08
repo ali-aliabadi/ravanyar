@@ -10,15 +10,19 @@ import hmac
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.conf import settings
+from django.db import transaction
+from django.db.models.functions import Least
+from django.utils import timezone
 
-from core.errors import RoomUnavailableError
+from core.errors import RoomUnavailableError, WrongStateError
+from core.models import VideoRoom
 
 log = logging.getLogger(__name__)
 
@@ -103,3 +107,42 @@ def end_room(room: UUID) -> bool:
         return True
     log.warning("livekit delete room failed room=%s status=%s", room, status)
     return False
+
+
+@transaction.atomic
+def provision(room: UUID, closes: datetime) -> None:
+    scheduled, _ = VideoRoom.objects.select_for_update().get_or_create(
+        pk=room, defaults={"closes_at": closes}
+    )
+    if scheduled.closed_at is not None or scheduled.closes_at <= timezone.now():
+        raise WrongStateError
+    ensure_room(room)
+
+
+@transaction.atomic
+def close_when_due(room: UUID) -> None:
+    scheduled = VideoRoom.objects.select_for_update().filter(pk=room).first()
+    if scheduled is None:
+        end_room(room)
+        return
+    if scheduled.closed_at is not None or scheduled.closes_at > timezone.now():
+        return
+    if end_room(room):
+        scheduled.closed_at = timezone.now()
+        scheduled.save(update_fields=["closed_at"])
+
+
+def close_after_commit(room: UUID) -> None:
+    VideoRoom.objects.filter(pk=room, closed_at=None).update(
+        closes_at=Least("closes_at", timezone.now())
+    )
+    transaction.on_commit(lambda: close_when_due(room))
+
+
+def close_overdue() -> None:
+    """Retry outstanding control requests and remove older closed records."""
+    now = timezone.now()
+    due = VideoRoom.objects.filter(closed_at=None, closes_at__lte=now)
+    for identity in list(due.order_by("closes_at", "pk").values_list("pk", flat=True)[:50]):
+        close_when_due(identity)
+    VideoRoom.objects.filter(closed_at__lt=now - timedelta(days=1)).delete()

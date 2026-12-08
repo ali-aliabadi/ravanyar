@@ -9,8 +9,9 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
+from core import rooms
 from core.errors import RoomUnavailableError
-from core.models import Account, Review, Slot, TherapistProfile
+from core.models import Account, Review, Slot, TherapistProfile, VideoRoom
 from core.tests.conftest import bearer, make_phone
 
 pytestmark = [
@@ -103,3 +104,51 @@ def test_cancel_and_move_end_the_room(
     with django_capture_on_commit_callbacks(execute=True):
         post(f"/api/bookings/{moved['id']}/cancel", client)
     assert [str(b) for b in ended] == [booking_id, moved["id"]]
+
+
+def test_due_room_closure_retries_and_prevents_reprovisioning(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, booking_id = session(sign_in, 1153, timedelta(minutes=5))
+    path = f"/api/bookings/{booking_id}/call"
+    assert get(path, client).status_code == 200
+    ended = iter((False, True))
+    attempts: list[UUID] = []
+
+    def end(room: UUID) -> bool:
+        attempts.append(room)
+        return next(ended)
+
+    monkeypatch.setattr(rooms, "end_room", end)
+    rooms.close_overdue()
+    assert attempts == []
+    VideoRoom.objects.filter(pk=booking_id).update(closes_at=timezone.now())
+    rooms.close_overdue()
+    assert VideoRoom.objects.get(pk=booking_id).closed_at is None
+    rooms.close_overdue()
+    assert VideoRoom.objects.get(pk=booking_id).closed_at is not None
+    rooms.close_overdue()
+    assert attempts == [UUID(booking_id)] * 2
+    assert get(path, client).status_code == 409
+
+
+def test_erasing_a_participant_closes_their_open_room(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    therapist, client, identity = session(sign_in, 1155, timedelta(minutes=-1))
+    path = f"/api/bookings/{identity}/call"
+    assert get(path, therapist).status_code == 200
+    ended: list[UUID] = []
+
+    def end(room: UUID) -> bool:
+        ended.append(room)
+        return True
+
+    monkeypatch.setattr(rooms, "end_room", end)
+    with django_capture_on_commit_callbacks(execute=True):
+        assert Client().delete("/api/me", **bearer(client)).status_code == 204
+    assert ended == [UUID(identity)]
+    assert get(path, therapist).status_code == 409
+    assert VideoRoom.objects.get(pk=identity).closed_at is not None
