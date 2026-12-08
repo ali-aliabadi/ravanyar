@@ -1,6 +1,6 @@
 // SPEC-0005: a booked session's call, on our own LiveKit server. The LiveKit client is
 // vendored (ADR 0007) and loaded only here. Nothing about the call is logged or stored.
-import { api, chip, h, toast } from "./lib.js";
+import { api, busy, chip, h, toast } from "./lib.js";
 
 const LIB = "vendor/livekit-client-2.24.1.umd.js";
 const OPENS_MS = 10 * 60_000; // the call opens 10 minutes before the start
@@ -12,13 +12,16 @@ export const callOpen = (startAt) => {
   return Date.now() >= start - OPENS_MS && Date.now() < start + CLOSES_MS;
 };
 
-let room = null;
+let activeRoom = null;
+let callAttempt = null;
 let closeTimer = 0;
 
 export function leaveCall() {
+  callAttempt?.abort();
+  callAttempt = null;
   clearTimeout(closeTimer);
-  if (room) room.disconnect();
-  room = null;
+  activeRoom?.disconnect();
+  activeRoom = null;
 }
 
 function loadLib() {
@@ -31,12 +34,56 @@ function loadLib() {
   });
 }
 
-export async function renderCall(view, bookingId, backHash) {
+function deviceCheck(kind, label, signal) {
+  const result = h("small", { class: "muted", role: "status" });
+  const button = h("button", { class: "btn ghost", type: "button" }, `تست ${label}`);
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    result.textContent = "در حال بررسی دسترسی…";
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ [kind]: true });
+      stream.getTracks().forEach((track) => track.stop());
+      if (!signal.aborted) result.textContent = `دسترسی به ${label} برقرار شد.`;
+    } catch {
+      if (!signal.aborted) result.textContent = `دسترسی به ${label} ممکن نشد. اجازهٔ مرورگر و اتصال دستگاه را بررسی کنید.`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return h("div", {}, button, result);
+}
+
+export function renderCall(view, bookingId, backHash) {
   leaveCall();
-  const call = await api("GET", `/bookings/${encodeURIComponent(bookingId)}/call`);
+  callAttempt = new AbortController();
+  const { signal } = callAttempt;
+  const title = h("h1", { tabindex: -1 }, "آمادگی برای جلسهٔ آنلاین");
+  const join = h("button", { class: "btn primary", type: "button" }, "ورود به جلسه");
+  join.addEventListener("click", () => busy(join, async () => {
+    try {
+      const call = await api("GET", `/bookings/${encodeURIComponent(bookingId)}/call`);
+      if (!signal.aborted) await connectCall(view, call, backHash, signal);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }));
+  view.replaceChildren(
+    h("div", { class: "hero" }, title),
+    h("section", { class: "card stack" },
+      h("p", { class: "muted" },
+        "می‌توانید پیش از ورود، دسترسی دوربین و میکروفون را بررسی کنید. این بررسی اختیاری است و صدا یا تصویر ارسال نمی‌شود."),
+      h("div", { class: "stack" }, deviceCheck("video", "دوربین", signal), deviceCheck("audio", "میکروفون", signal)),
+      h("div", { class: "row" }, join, h("a", { class: "btn ghost", href: `#${backHash}` }, "بازگشت"))),
+  );
+  title.focus({ preventScroll: true });
+}
+
+async function connectCall(view, call, backHash, signal) {
   const LK = await loadLib();
+  if (signal.aborted) return;
   const other = call.role === "client" ? "درمانگر" : "مراجع";
-  const status = h("p", { class: "muted", role: "status" }, "در حال اتصال…");
+  const title = h("h1", { tabindex: -1 }, "جلسهٔ آنلاین");
+  const status = h("p", { class: "muted", role: "status" }, "متصل");
   const waiting = h("p", { class: "muted waiting" }, `منتظر ورود ${other}…`);
   const remote = h("div", { class: "video remote", "aria-label": `تصویر ${other}` }, waiting);
   const local = h("div", { class: "video local", "aria-label": "تصویر شما" });
@@ -47,14 +94,8 @@ export async function renderCall(view, bookingId, backHash) {
   const mic = h("button", { class: "btn ghost", type: "button" }, "بی‌صدا کردن");
   const cam = h("button", { class: "btn ghost", type: "button" }, "خاموش کردن دوربین");
   const leave = h("button", { class: "btn danger", type: "button" }, "خروج از جلسه");
-  view.replaceChildren(
-    h("div", { class: "hero" }, h("h1", {}, "جلسهٔ آنلاین"), status),
-    helper, unblock,
-    h("div", { class: "stage" }, remote, local),
-    h("div", { class: "row" }, mic, cam, leave),
-  );
-
-  room = new LK.Room({ adaptiveStream: true, dynacast: true });
+  const room = new LK.Room({ adaptiveStream: true, dynacast: true });
+  activeRoom = room;
   const people = () => [...room.remoteParticipants.values()];
   const refresh = () => {
     helper.hidden = !people().some((p) => p.identity === "assistant");
@@ -71,7 +112,9 @@ export async function renderCall(view, bookingId, backHash) {
   room.on(LK.RoomEvent.ParticipantDisconnected, refresh);
   room.on(LK.RoomEvent.Reconnecting, () => { status.textContent = "اتصال قطع شد، در حال اتصال دوباره…"; });
   room.on(LK.RoomEvent.Reconnected, () => { status.textContent = "متصل"; });
-  room.on(LK.RoomEvent.Disconnected, () => { status.textContent = "از جلسه خارج شدید."; });
+  room.on(LK.RoomEvent.Disconnected, () => {
+    if (!signal.aborted) status.textContent = "از جلسه خارج شدید.";
+  });
   room.on(LK.RoomEvent.AudioPlaybackStatusChanged, () => { unblock.hidden = room.canPlaybackAudio; });
   room.on(LK.RoomEvent.LocalTrackPublished, (pub) => {
     if (pub.kind === "video") local.replaceChildren(pub.track.attach());
@@ -79,15 +122,37 @@ export async function renderCall(view, bookingId, backHash) {
   unblock.addEventListener("click", () => room.startAudio());
 
   const wss = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/livekit`;
-  await room.connect(wss, call.token);
-  status.textContent = "متصل";
+  try {
+    await room.connect(wss, call.token);
+  } catch (error) {
+    if (activeRoom === room) activeRoom = null;
+    await room.disconnect();
+    throw error;
+  }
+  if (signal.aborted) {
+    await room.disconnect();
+    return;
+  }
+  view.replaceChildren(
+    h("div", { class: "hero" }, title, status),
+    helper, unblock,
+    h("div", { class: "stage" }, remote, local),
+    h("div", { class: "row" }, mic, cam, leave),
+  );
+  title.focus({ preventScroll: true });
   refresh();
+  leave.addEventListener("click", () => { leaveCall(); location.hash = backHash; });
+  closeTimer = setTimeout(() => { leaveCall(); status.textContent = "زمان جلسه تمام شد."; },
+    new Date(call.closes_at).getTime() - Date.now());
   try {
     await room.localParticipant.enableCameraAndMicrophone();
   } catch {
+    if (signal.aborted) return;
     // No camera, or it was refused: an audio-only session.
     await room.localParticipant.setMicrophoneEnabled(true)
-      .catch(() => toast("به میکروفون دسترسی داده نشد. از تنظیمات مرورگر اجازه دهید."));
+      .catch(() => {
+        if (!signal.aborted) toast("به میکروفون دسترسی داده نشد. از تنظیمات مرورگر اجازه دهید.");
+      });
   }
 
   mic.addEventListener("click", async () => {
@@ -101,7 +166,4 @@ export async function renderCall(view, bookingId, backHash) {
     if (!on) local.replaceChildren();
     cam.textContent = room.localParticipant.isCameraEnabled ? "خاموش کردن دوربین" : "روشن کردن دوربین";
   });
-  leave.addEventListener("click", () => { leaveCall(); location.hash = backHash; });
-  closeTimer = setTimeout(() => { leaveCall(); status.textContent = "زمان جلسه تمام شد."; },
-    new Date(call.closes_at).getTime() - Date.now());
 }
