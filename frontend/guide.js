@@ -4,6 +4,7 @@ import { h } from "./lib.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
 import { renderResearchReadings } from "./research-readings.js";
 import { renderStudyCases } from "./study-cases.js";
+import { renderWorkplaceGuide } from "./workplace-programs.js";
 
 const GUIDES = {
   client: {
@@ -48,13 +49,15 @@ export const guide = {
     if (location.hash === "#guide/mentors") return renderAcademicMentors(view, me.role);
     if (location.hash === "#guide/mentoring-requests") return renderMentoringRequests(view, me.role);
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
+    if (location.hash === "#guide/workplace" && me.role === "client") return renderWorkplaceGuide(view);
     const { title, steps } = GUIDES[me.role];
     view.replaceChildren(
       h("div", { class: "hero" }, h("h1", {}, title),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
           h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
-          h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"))),
+          h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"),
+          me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),
       introduction(me.role),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),

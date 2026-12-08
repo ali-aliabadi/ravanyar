@@ -41,6 +41,7 @@ from core.models.practice import (
 )
 from core.models.referral import Referral, ReferralStatus
 from core.models.session_feedback import SessionFeedback
+from core.models.workplace_program import WorkplaceProgram
 from core.models.workshop import Delivery, Workshop, WorkshopRegistration
 
 __all__ = [
@@ -88,6 +89,7 @@ __all__ = [
     "Slot",
     "Specialty",
     "TherapistProfile",
+    "WorkplaceProgram",
     "Workshop",
     "WorkshopRegistration",
 ]
