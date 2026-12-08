@@ -5,6 +5,7 @@ import { h } from "./lib.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
 import { renderResearchReadings } from "./research-readings.js";
 import { renderStudyCases } from "./study-cases.js";
+import { renderTeamworkActivity } from "./teamwork-activity.js";
 import { renderTrustedContact } from "./trusted-contact.js";
 import { renderWorkplaceGuide } from "./workplace-programs.js";
 
@@ -53,6 +54,7 @@ export const guide = {
       return renderMentoringRequests(view, me.role);
     }
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
+    if (location.hash === "#guide/teamwork") return renderTeamworkActivity(view);
     if (location.hash === "#guide/child-centres") return renderChildCentreTraining(view);
     if (location.hash === "#guide/workplace" && me.role === "client") return renderWorkplaceGuide(view);
     if (location.hash === "#guide/trusted-contact" && me.role === "client") return renderTrustedContact(view);
@@ -63,6 +65,7 @@ export const guide = {
           h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
           h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
           h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"),
+          h("a", { class: "btn ghost small", href: "#guide/teamwork" }, "تمرین همکاری"),
           h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "تمرین کارکنان مراکز کودک"),
           me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),
       introduction(me.role),
