@@ -17,6 +17,14 @@ export function workshopHandout(path, edit = false) {
   });
 }
 
+export function workshopBreakoutExercise(path, edit = false) {
+  return workshopText(path, {
+    edit, label: "تمرین گروه کوچک", fieldLabel: "متن تمرین گروهی", limit: 2000,
+    hint: "این متن فقط برای افراد دارای گروه و رزرو فعال نمایش داده می‌شود.",
+    empty: "هنوز تمرین گروهی ثبت نشده است.", saveLabel: "ذخیرهٔ تمرین گروهی", saved: "تمرین گروهی ذخیره شد.",
+  });
+}
+
 export function workshopFollowUp(path) {
   return workshopText(path, { label: "تمرین پس از کارگاه", empty: "هنوز تمرینی ثبت نشده است.", followUp: true });
 }

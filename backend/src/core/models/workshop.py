@@ -25,6 +25,7 @@ class Workshop(models.Model):
     published_at = models.DateTimeField(null=True)
     instructions_ct = models.BinaryField(null=True)
     handout_ct = models.BinaryField(null=True)
+    breakout_ct = models.BinaryField(null=True)
 
     class Meta:
         constraints = (

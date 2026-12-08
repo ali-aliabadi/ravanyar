@@ -54,6 +54,7 @@ def history(owner: Account) -> QuerySet[WorkshopRegistration]:
         .defer(
             "workshop__instructions_ct",
             "workshop__handout_ct",
+            "workshop__breakout_ct",
             "code_ct",
             "code_index",
             "feedback_ct",
