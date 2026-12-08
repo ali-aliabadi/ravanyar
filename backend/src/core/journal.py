@@ -1,15 +1,19 @@
 """Client-only encrypted text and voice journal entries."""
 
+from datetime import date, time
 from enum import StrEnum
-from uuid import UUID
+from typing import Literal
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
+from django.utils import timezone
 
 from core.access import Grant, authorize, seal, unseal
+from core.calendar_files import Frequency, private_event
 from core.crypto import aad, blind_index
-from core.errors import AccessDeniedError, BadAudioError, NotFoundError
+from core.errors import AccessDeniedError, BadAudioError, NotFoundError, WrongStateError
 from core.models import (
     Account,
     JournalAudioFormat,
@@ -19,6 +23,7 @@ from core.models import (
     Purpose,
     Role,
 )
+from core.planner_dates import at_tehran_time, validate_deadline
 from core.verification import require_role
 
 AUDIO_LIMIT = 2 * 1024 * 1024
@@ -29,6 +34,28 @@ class Category(StrEnum):
     RELATIONSHIPS = "relationships"
     SLEEP = "sleep"
     OTHER = "other"
+
+
+type ReminderFrequency = Literal["daily", "weekly"]
+
+
+def reminder(owner: Account, start_on: date, at: time, frequency: ReminderFrequency) -> str:
+    require_role(owner, Role.CLIENT)
+    validate_deadline(start_on)
+    start = at_tehran_time(start_on, at)
+    now = timezone.now()
+    if start <= now:
+        raise WrongStateError
+    recurrence: tuple[Frequency, int] = ("DAILY", 28) if frequency == "daily" else ("WEEKLY", 8)
+    return private_event(
+        uid=f"{uuid4()}@reminder.invalid",
+        summary="Personal reminder",
+        product="Personal Calendar",
+        created=now,
+        start=start,
+        reminder_minutes=0,
+        recurrence=recurrence,
+    )
 
 
 def voice_uploads(owner: Account) -> bool:
