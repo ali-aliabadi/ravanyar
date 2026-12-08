@@ -88,6 +88,7 @@ class Purpose(models.TextChoices):
     CREDENTIALS = "credentials"
     BOOKING = "booking"  # SPEC-0004: a therapist reads the first name of a client booked with them
     APPOINTMENT_SUPPORT = "appointment_support"
+    MENTOR_FEEDBACK = "mentor_feedback"
     LEARNING_PURCHASE = "learning_purchase"
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder
     SESSION_NOTE = "session_note"  # SPEC-0005: a therapist reads a session's transcript or draft

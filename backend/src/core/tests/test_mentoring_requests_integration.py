@@ -361,3 +361,43 @@ def test_ended_academic_session_keeps_history_and_releases_new_request(
     history = {row["id"]: row for row in get(LEARNER, learner).json()["items"]}
     assert history[first] == past and history[second]["status"] == "pending"
     assert get(f"/api/mentoring-requests/{first}/call", learner).status_code == 409
+
+
+def test_academic_feedback_is_encrypted_and_shared_only_with_the_learner(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mentor = therapist(sign_in, 940)
+    outsider = therapist(sign_in, 941)
+    learner = sign_in(make_phone(942))
+    app = Client()
+    assert (
+        app.put(
+            "/api/therapist/mentoring",
+            {"topics": ["case_study"]},
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    listed = get("/api/academic-mentors", learner).json()["items"][0]["id"]
+    identity = post(LEARNER, learner, {"mentor_id": listed, "topic": "case_study"}).json()["id"]
+    assert post(f"{MENTOR}/{identity}/reply", mentor, {"accepted": True}).status_code == 204
+    start = timezone.now().replace(microsecond=0)
+    MentorRequest.objects.filter(pk=identity).update(proposed_start=start, confirmed_at=start)
+    path = f"/api/mentoring-requests/{identity}/feedback"
+    data = {"next_step": "practice"}
+    assert app.put(path, data, "application/json", **bearer(mentor)).status_code == 409
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=30))
+    assert get(path, outsider).status_code == 404
+    assert app.put(path, data, "application/json", **bearer(learner)).status_code == 403
+    assert app.put(path, data, "application/json", **bearer(outsider)).status_code == 404
+    assert get(path, learner).json()["next_step"] is None
+    assert app.put(path, data, "application/json", **bearer(mentor)).status_code == 204
+    receipt = get(path, learner)
+    assert receipt["Cache-Control"] == "no-store"
+    assert receipt.json()["next_step"] == "practice" and receipt.json()["published_at"]
+    row = MentorRequest.objects.get(pk=identity)
+    assert row.feedback_ct is not None and b"practice" not in bytes(row.feedback_ct)
+    assert app.delete(path, **bearer(learner)).status_code == 403
+    assert app.delete(path, **bearer(mentor)).status_code == 204
+    assert get(path, learner).json()["next_step"] is None

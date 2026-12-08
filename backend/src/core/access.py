@@ -22,6 +22,7 @@ from core.models import (
     Decision,
     Exercise,
     JournalShare,
+    MentorRequest,
     Purpose,
     Referral,
     ReferralStatus,
@@ -192,6 +193,19 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
         )
     if actor.pk == subject.pk:
         return True
+    if purpose == Purpose.MENTOR_FEEDBACK:
+        return (
+            actor.role == Role.THERAPIST
+            and resource is not None
+            and MentorRequest.objects.filter(
+                pk=resource,
+                learner=subject,
+                learner__is_active=True,
+                mentor=actor,
+                mentor__is_active=True,
+                mentor__therapist_profile__status=Review.APPROVED,
+            ).exists()
+        )
     if purpose == Purpose.CREDENTIALS:  # SPEC-0003: an admin reviews a therapist's documents
         return actor.role == Role.ADMIN and subject.role == Role.THERAPIST
     if purpose == Purpose.BOOKING:  # SPEC-0004: only while the client is booked with them
