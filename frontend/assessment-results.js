@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
+import { instrumentPicker } from "./assessment-instruments.js";
 
 const CLIENT = "/me/record/assessments";
 const CLINICIAN = "/therapist/assessments";
@@ -47,7 +48,12 @@ export async function renderAssessmentEditor(view, booking) {
   date.value = assessment?.assessed_on ?? tehranDay(start_at);
   result.value = assessment?.result ?? "";
   remove.hidden = !assessment;
-  const form = h("form", { class: "stack" }, field("نام ابزار ارزیابی", instrument),
+  const picker = instrumentPicker(({ name, edition }) => {
+    instrument.value = name;
+    version.value = edition;
+    instrument.focus();
+  });
+  const form = h("form", { class: "stack" }, picker, field("نام ابزار ارزیابی", instrument),
     field("نسخهٔ ابزار (اختیاری)", version), field("تاریخ انجام ارزیابی", date), field("نتیجه به قلم درمانگر", result),
     h("div", { class: "row" }, save, remove));
   panel.replaceChildren(h("p", {}, `جلسهٔ ${faDay(start_at)}، ساعت ${faTime(start_at)}`),

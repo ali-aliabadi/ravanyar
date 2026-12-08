@@ -2,6 +2,7 @@
 import { api, busy, chip, download, faDate, h, specialtyNames, toast, toman } from "./lib.js";
 import { KINDS, REASONS, STATUS } from "./therapist.js";
 import { paymentReviewTab } from "./payment-review.js";
+import { instrumentsAdminTab } from "./assessment-instruments.js";
 
 let filter = "submitted";
 
@@ -51,4 +52,5 @@ async function renderQueue(view, ctx) {
   );
 }
 
-export const tabs = [{ id: "review", label: "بررسی درمانگران", render: renderQueue }, paymentReviewTab];
+export const tabs = [{ id: "review", label: "بررسی درمانگران", render: renderQueue },
+  paymentReviewTab, instrumentsAdminTab];
