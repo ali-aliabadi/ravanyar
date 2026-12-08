@@ -12,6 +12,7 @@ import { guide } from "./guide.js";
 import { journalTab, leaveJournal } from "./journal.js";
 import { journalSharesTab } from "./journal-sharing.js";
 import { plannerTab } from "./planner.js";
+import { leaveRecordProfile } from "./record-profile.js";
 import { tabs as therapistTabs } from "./therapist.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
@@ -92,6 +93,7 @@ async function route() {
   if (!me) return;
   leaveCall(); // any navigation ends a call; the call screen starts its own again
   leaveJournal();
+  leaveRecordProfile();
   const tab = renderTabs();
   const view = $("screen-view");
   if (tab === ACCOUNT) {
@@ -115,6 +117,7 @@ async function route() {
 function signedOut() {
   leaveCall();
   leaveJournal();
+  leaveRecordProfile();
   $("screen-view").replaceChildren();
   store.del("token");
   me = null;
@@ -254,8 +257,9 @@ async function withdraw(doc, btn) {
 
 document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveJournal);
+  window.addEventListener("pagehide", leaveRecordProfile);
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && location.hash === "#journal") route();
+    if (event.persisted && ["#journal", "#record"].includes(location.hash)) route();
   });
   const checkout = new URLSearchParams(location.search).get("checkout");
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {

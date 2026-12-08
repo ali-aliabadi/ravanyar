@@ -6,6 +6,7 @@ import {
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { renderPaymentReceipts } from "./payment-receipts.js";
+import { recordProfilePanel } from "./record-profile.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -147,11 +148,11 @@ const bookingRow = (b, ...actions) => h("li", {},
 
 async function renderRecord(view) {
   const summaries = h("section", { class: "card" }, h("p", { role: "status" }, "در حال بارگذاری…"));
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من"),
-    h("p", { class: "muted" }, "خلاصه‌های تأییدشدهٔ جلسات شما در این بخش نمایش داده می‌شوند.")), summaries);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من")),
+    recordProfilePanel(), summaries);
   const all = await api("GET", "/me/bookings");
   const confirmed = all.filter((b) => b.summary);
-  summaries.replaceChildren(confirmed.length
+  summaries.replaceChildren(h("h2", {}, "خلاصه‌های تأییدشدهٔ جلسه‌ها"), confirmed.length
     ? h("ul", { class: "docs" }, confirmed.map((b) => bookingRow(b, summaryButton(b))))
     : h("p", { class: "muted" }, "هنوز خلاصهٔ تأییدشده‌ای ندارید."));
 }
