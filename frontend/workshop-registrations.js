@@ -6,6 +6,8 @@ import { WORKSHOP_CHECKOUTS, workshopCheckoutButton } from "./workshop-checkout.
 import { workshopRosterChoice } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
 import { workshopAgenda } from "./workshop-agenda.js";
+import { studyCaseLink } from "./study-cases.js";
+import { researchReadingLink } from "./research-readings.js";
 
 const PAGE_SIZE = 20;
 export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
@@ -63,6 +65,8 @@ export async function renderWorkshopRegistrations(view) {
         DELIVERY[item.delivery] && chip(DELIVERY[item.delivery])),
         item.status === "reserved" && Date.parse(item.start_at) > Date.now()
           ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
+        (item.study_case || item.research_reading) && h("div", { class: "row" },
+          studyCaseLink(item.study_case), researchReadingLink(item.research_reading)),
         item.participation_at && h("small", { class: "muted" }, "پذیرش قواعد در ",
           h("time", { datetime: item.participation_at }, faDateTime(item.participation_at))),
         item.status === "reserved" && workshopRosterChoice(item.workshop_id),

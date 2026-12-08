@@ -121,10 +121,24 @@ class RegistrationOut(Schema):
     participation_at: datetime | None
     group_number: int | None
     price_rial: int | None
+    study_case: StudyCase | None
+    research_reading: WorkshopReading | None
 
     @staticmethod
     def resolve_price_rial(row: WorkshopRegistration) -> int | None:
         return row.workshop.price_rial
+
+    @staticmethod
+    def resolve_study_case(row: WorkshopRegistration) -> str | None:
+        if workshop_registration.state(row) != workshop_registration.State.RESERVED:
+            return None
+        return row.workshop.study_case or None
+
+    @staticmethod
+    def resolve_research_reading(row: WorkshopRegistration) -> str | None:
+        if workshop_registration.state(row) != workshop_registration.State.RESERVED:
+            return None
+        return row.workshop.research_reading or None
 
     @staticmethod
     def resolve_title(row: WorkshopRegistration) -> str:

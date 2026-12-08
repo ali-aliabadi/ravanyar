@@ -27,6 +27,11 @@ const READINGS = [
 
 export const READING_TITLES = Object.fromEntries(READINGS.map(({ id, title }) => [id, title]));
 
+export function researchReadingLink(id) {
+  return id && h("a", { class: "btn ghost small", href: `#guide/research/${encodeURIComponent(id)}` },
+    READING_TITLES[id]);
+}
+
 function reading(item, selected) {
   return h("details", { class: "card", open: item.id === selected }, h("summary", {}, item.title), h("div", { class: "stack" },
     h("h2", { dir: "ltr", lang: "en" }, item.original),

@@ -25,6 +25,11 @@ const CASES = [
 
 export const STUDY_CASE_TITLES = Object.fromEntries(CASES.map(({ id, title }) => [id, title]));
 
+export function studyCaseLink(id) {
+  return id && h("a", { class: "btn ghost small", href: `#guide/cases/${encodeURIComponent(id)}` },
+    STUDY_CASE_TITLES[id]);
+}
+
 export function renderStudyCases(view, selected, learner) {
   const entries = CASES.map((item) => {
     const questions = h("ol", { class: "steps stack" }, item.questions.map((question) => h("li", {}, question)));
