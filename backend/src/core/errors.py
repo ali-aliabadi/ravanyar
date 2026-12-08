@@ -73,6 +73,11 @@ class BadAudioError(ServiceError):
     code = "bad_audio"
 
 
+class BadDeadlineError(ServiceError):
+    status = 422
+    code = "bad_deadline"
+
+
 class BadTimeError(ServiceError):
     """A slot in the past, beyond the booking horizon, or overlapping another (SPEC-0004)."""
 

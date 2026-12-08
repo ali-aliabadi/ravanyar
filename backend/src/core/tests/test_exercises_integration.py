@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.test import Client
@@ -91,3 +91,42 @@ def test_therapist_can_only_assign_catalog_resources_to_own_client(
     assert get(path, therapist).json()["items"][0]["resource"] == resource
     assert get(path, therapist).json()["items"][0]["complete"] is True
     assert get("/api/me/exercises", sign_in(make_phone(973))).json()["items"] == []
+
+
+def test_exercise_deadlines_use_tehran_days(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, booking_id = session(sign_in, 978, timedelta(hours=-2))
+    day = timezone.now().date() + timedelta(days=1)
+    clock = datetime(day.year, day.month, day.day, 21, tzinfo=UTC)
+    today = day + timedelta(days=1)
+    monkeypatch.setattr("core.exercises.timezone.now", lambda: clock)
+    path = f"/api/therapist/exercises/{booking_id}"
+    for rejected in (today - timedelta(days=1), today + timedelta(days=61)):
+        response = post(path, therapist, {"text": TEXT, "due_on": rejected.isoformat()})
+        assert response.status_code == 422 and response.json() == {"detail": "bad_deadline"}
+
+    assigned = post(path, therapist, {"text": TEXT, "due_on": today.isoformat()})
+    assert assigned.status_code == 201
+    entry_id = assigned.json()["id"]
+    stored = Exercise.objects.get(pk=entry_id)
+    assert today.isoformat().encode() not in bytes(stored.payload_ct)
+    result = get("/api/me/exercises", client).json()["items"][0]
+    assert result["due_on"] == today.isoformat() and result["overdue"] is False
+    undated = post(path, therapist, {"text": TEXT})
+    assert undated.status_code == 201
+    legacy = next(
+        item
+        for item in get("/api/me/exercises", client).json()["items"]
+        if item["id"] == undated.json()["id"]
+    )
+    assert legacy["due_on"] is None and legacy["overdue"] is False
+
+    clock += timedelta(days=1)
+    url = f"/api/me/exercises/{entry_id}"
+    for completed in (True, False):
+        assert Client().put(url, {"complete": completed}, JSON, **bearer(client)).status_code == 204
+        readback = next(
+            item for item in get(path, therapist).json()["items"] if item["id"] == entry_id
+        )
+        assert readback["due_on"] == today.isoformat() and readback["overdue"] is not completed

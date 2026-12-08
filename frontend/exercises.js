@@ -1,10 +1,13 @@
-import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
+import { api, busy, chip, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
 import { resourceLink } from "./explore.js";
 
 const MINE = "/me/exercises";
 const ASSIGNED = "/therapist/exercises";
 const PAGE_SIZE = 20; // matches the server paginator
 const sessionLabel = (date) => `${faDay(date)}، ساعت ${faTime(date)}`;
+const dayLabel = (date) => faDay(tehranIso(date, "12:00"));
+const DAY_MS = 86_400_000;
+const DEADLINE_HORIZON = 60; // matches exercises.py
 
 async function renderExercises(view, { me }) {
   const therapist = me.role === "therapist";
@@ -27,7 +30,10 @@ async function renderExercises(view, { me }) {
       }));
       return h("li", {}, h("div", { class: "note stack" },
         h("div", { class: "row" }, h("small", { class: "muted" }, sessionLabel(item.session_at)),
-          chip(item.complete ? "انجام‌شده" : "در انتظار انجام", item.complete ? "ok" : "")),
+          item.complete ? chip("انجام‌شده", "ok") : item.overdue
+            ? chip("مهلت گذشته", "warn") : chip("در انتظار انجام")),
+        item.due_on && h("div", {},
+          h("time", { datetime: item.due_on }, `مهلت انجام: ${dayLabel(item.due_on)}`)),
         item.text && h("p", { class: "exercise-text", dir: "auto" }, item.text),
         item.resource && h("div", {},
           resourceLink(item.resource, item.resource.title),
@@ -62,15 +68,22 @@ async function renderExercises(view, { me }) {
   const text = h("textarea", { rows: 4, dir: "auto", required: true, maxlength: 2000 });
   const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
     catalog.map((item) => h("option", { value: item.id }, item.title)));
+  const now = Date.now();
+  const due = h("select", { name: "due_on" }, h("option", { value: "" }, "بدون مهلت"),
+    Array.from({ length: DEADLINE_HORIZON + 1 }, (_, days) => {
+      const date = tehranDay(now + days * DAY_MS);
+      return h("option", { value: date }, dayLabel(date));
+    }));
   resource.addEventListener("change", () => { text.required = !resource.value; });
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
   const form = h("form", { class: "stack" }, field("متن تمرین", text),
-    field("منبع آموزشی", resource), h("div", {}, send));
+    field("منبع آموزشی", resource), field("روز پایان مهلت (تهران)", due), h("div", {}, send));
   const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", () => {
     choose();
     text.value = "";
     resource.value = "";
+    due.value = "";
     text.required = true;
     list.replaceChildren();
     busy(select, () => loadPage(1));
@@ -79,13 +92,15 @@ async function renderExercises(view, { me }) {
     event.preventDefault();
     const value = text.value.trim();
     const resourceId = resource.value;
+    const deadline = due.value;
     if (!value && !resourceId) return;
     const target = path;
     busy(send, async () => {
-      await api("POST", target, { text: value, resource_id: resourceId || null });
+      await api("POST", target, { text: value, resource_id: resourceId || null, due_on: deadline || null });
       if (path !== target || !panel.isConnected) return;
       if (text.value.trim() === value) text.value = "";
       if (resource.value === resourceId) resource.value = "";
+      if (due.value === deadline) due.value = "";
       text.required = !resource.value;
       await loadPage(1);
     });
