@@ -23,6 +23,8 @@ function product(item, controls) {
     target: "_blank", rel: "noopener noreferrer" }, "وب‌سایت ارائه‌دهنده")),
   item.provider_reviewed_at && h("small", { class: "muted" },
     "بازبینی اطلاعات فهرست در ", h("time", { datetime: item.provider_reviewed_at }, faDate(item.provider_reviewed_at))),
+  item.quality_reviewed_at && h("small", { class: "muted" },
+    "بازبینی کیفیت معرفی محصول در ", h("time", { datetime: item.quality_reviewed_at }, faDate(item.quality_reviewed_at))),
   controls);
 }
 
@@ -101,6 +103,19 @@ function providerReview(item, refresh) {
   return h("details", {}, h("summary", {}, "بازبینی اطلاعات ارائه‌دهنده"), form);
 }
 
+function qualityReview(item, refresh) {
+  const reviewed = Boolean(item.quality_reviewed_at);
+  const path = `${ADMIN}/${encodeURIComponent(item.id)}/quality-review`;
+  const control = h("button", { type: "button", class: "btn ghost small",
+    onclick: () => busy(control, async () => {
+      await api("PUT", path, { revision: item.quality_review_revision, reviewed: !reviewed });
+      if (control.isConnected) await refresh();
+    }) }, reviewed ? "حذف بازبینی کیفیت" : "ثبت بازبینی کیفیت");
+  return h("details", {}, h("summary", {}, "بازبینی کیفیت معرفی محصول"),
+    h("p", {}, "پیش از ثبت، صحت اطلاعات، روشنی توضیحات و هدف آموزشی محصول را بررسی کنید."),
+    control);
+}
+
 async function renderAdministration(view) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
@@ -165,6 +180,7 @@ async function renderAdministration(view) {
       chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""),
       !published && h("button", { type: "button", class: "btn ghost small", onclick: () => draft(item) }, "ویرایش"), toggle),
     item.provider_review_revision && providerReview(item, () => refresh(page)),
+    item.quality_review_revision && qualityReview(item, () => refresh(page)),
     item.provider_report_count > 0 && h("div", { class: "row" },
       chip(`${fa(item.provider_report_count)} گزارش`, "warn"), h("button", { type: "button", class: "btn ghost small",
         onclick: async (event) => {

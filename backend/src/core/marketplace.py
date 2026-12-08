@@ -62,7 +62,9 @@ def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID
     if product.published_at is not None:
         raise WrongStateError
     if any(getattr(product, name) != value for name, value in fields.items()):
-        fields.update(provider_reviewed_at=None, provider_review_source="")
+        fields.update(
+            provider_reviewed_at=None, provider_review_source="", quality_reviewed_at=None
+        )
         product.provider_reports.all().delete()
     CatalogProduct.objects.filter(pk=identity).update(**fields)
     return product.pk
@@ -77,11 +79,35 @@ def set_publication(admin: Account, identity: UUID, publish: bool) -> None:
         product.save(update_fields=["published_at"])
 
 
+def _revision(product: CatalogProduct, scope: str) -> str:
+    details = json.dumps([getattr(product, field.name) for field in fields(Details)])
+    return blind_index(f"{scope}:{product.pk}:{details}")
+
+
 def review_revision(product: CatalogProduct) -> str | None:
     if product.kind not in SERVICE_KINDS:
         return None
-    details = json.dumps([getattr(product, field.name) for field in fields(Details)])
-    return blind_index(f"service-listing-review:{product.pk}:{details}")
+    return _revision(product, "service-listing-review")
+
+
+def quality_review_revision(product: CatalogProduct) -> str | None:
+    if product.kind in SERVICE_KINDS:
+        return None
+    return _revision(product, "catalog-quality-review")
+
+
+@transaction.atomic
+def review_quality(admin: Account, identity: UUID, revision: str, reviewed: bool) -> None:
+    require_role(admin, Role.ADMIN)
+    product = _lock(identity)
+    current_revision = quality_review_revision(product)
+    if current_revision is None:
+        raise NotFoundError
+    if current_revision != revision:
+        raise WrongStateError
+    if (product.quality_reviewed_at is not None) != reviewed:
+        product.quality_reviewed_at = timezone.now() if reviewed else None
+        product.save(update_fields=["quality_reviewed_at"])
 
 
 @transaction.atomic

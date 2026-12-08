@@ -39,7 +39,7 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     assert post(publish, client).status_code == 403
     assert post(publish, admin).status_code == 204
     (default,) = get(PUBLIC, client).json()["items"]
-    assert default == fields | {"id": identity}
+    assert default == fields | {"id": identity, "quality_reviewed_at": None}
     assert get(f"{PUBLIC}?kind=course", client).json()["items"] == []
     assert get(f"{PUBLIC}?kind=book", client).json()["count"] == 1
     app = Client()
@@ -53,6 +53,59 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     )
     assert post(publish, admin).status_code == 204
     assert get(PUBLIC, client).json()["items"][0]["sponsored"] is False
+
+
+def test_quality_review_is_independent_of_sponsorship_and_bound_to_details(
+    sign_in: Callable[..., str],
+) -> None:
+    admin = sign_in(make_phone(939))
+    Account.objects.filter(phone_index=blind_index(make_phone(939))).update(role="admin")
+    client = sign_in(make_phone(940))
+    fields = {
+        "title": "کتاب نمونه",
+        "description": "معرفی محصول نمونه",
+        "seller_name": "ناشر نمونه",
+        "kind": "book",
+        "sponsored": True,
+    }
+    identity = post(ADMIN, admin, fields).json()["id"]
+    item = f"{ADMIN}/{identity}"
+    publish = f"{item}/publish"
+    app = Client()
+
+    def mark(token: str, revision: str, reviewed: bool) -> int:
+        return app.put(
+            f"{item}/quality-review",
+            {"revision": revision, "reviewed": reviewed},
+            JSON,
+            **bearer(token),
+        ).status_code
+
+    (draft,) = get(ADMIN, admin).json()["items"]
+    revision = draft["quality_review_revision"]
+    assert mark(client, revision, True) == 403
+    assert mark(admin, revision, True) == 204
+    assert get(PUBLIC, client).json()["count"] == 0
+    assert post(publish, admin).status_code == 204
+    (public,) = get(PUBLIC, client).json()["items"]
+    assert public["quality_reviewed_at"] and public["sponsored"] is True
+    assert "quality_review_revision" not in public
+    assert mark(admin, revision, True) == 204
+    assert get(PUBLIC, client).json()["items"][0] == public
+
+    assert app.delete(publish, **bearer(admin)).status_code == 204
+    assert app.put(item, fields, JSON, **bearer(admin)).status_code == 204
+    (unchanged,) = get(ADMIN, admin).json()["items"]
+    assert unchanged["quality_reviewed_at"] == public["quality_reviewed_at"]
+    assert app.put(item, fields | {"price_rial": 20000}, JSON, **bearer(admin)).status_code == 204
+    (edited,) = get(ADMIN, admin).json()["items"]
+    assert edited["quality_reviewed_at"] is None
+    assert mark(admin, revision, True) == 409
+    new_revision = edited["quality_review_revision"]
+    assert mark(admin, new_revision, True) == 204
+    assert post(publish, admin).status_code == 204
+    assert mark(admin, new_revision, False) == 204
+    assert get(PUBLIC, client).json()["items"][0]["quality_reviewed_at"] is None
 
 
 def test_service_directory_requires_a_safe_provider_link(sign_in: Callable[..., str]) -> None:
@@ -86,6 +139,18 @@ def test_service_directory_requires_a_safe_provider_link(sign_in: Callable[..., 
     assert actual["provider_url"] == "https://example.test/family"
     assert actual["title"] == details["title"]
     assert "client" not in actual
+    assert "quality_reviewed_at" not in actual
+    assert (
+        Client()
+        .put(
+            f"{ADMIN}/{identity}/quality-review",
+            {"revision": "0" * 64, "reviewed": True},
+            JSON,
+            **bearer(admin),
+        )
+        .status_code
+        == 404
+    )
 
 
 def test_service_review_requires_a_current_listing_and_an_administrator(
