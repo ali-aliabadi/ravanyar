@@ -10,8 +10,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.access import active_workshop_seats
+from core.calendar_files import CalendarSlot, private_schedule
+from core.crypto import blind_index
 from core.errors import NotFoundError, WrongStateError
-from core.models import Account, Role, Workshop
+from core.models import Account, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
 from core.workshops import _approved, _one, _own_approved
 
@@ -52,7 +54,7 @@ def organizer(owner: Account, identity: UUID) -> list[Scheduled]:
     return _schedule(_own_approved(owner, identity))
 
 
-def attendee(client: Account, identity: UUID) -> list[Scheduled]:
+def _attendee_seat(client: Account, identity: UUID) -> WorkshopRegistration:
     require_role(client, Role.CLIENT)
     seat = (
         active_workshop_seats(client)
@@ -63,7 +65,30 @@ def attendee(client: Account, identity: UUID) -> list[Scheduled]:
     )
     if seat is None:
         raise NotFoundError
-    return _schedule(seat.workshop)
+    return seat
+
+
+def attendee(client: Account, identity: UUID) -> list[Scheduled]:
+    return _schedule(_attendee_seat(client, identity).workshop)
+
+
+def calendar(client: Account, identity: UUID, minutes_before: int) -> str:
+    seat = _attendee_seat(client, identity)
+    now = timezone.now()
+    upcoming = [stage for stage in _schedule(seat.workshop) if stage.start_at > now]
+    if not upcoming:
+        raise WrongStateError
+    slots = []
+    for stage in upcoming:
+        index = blind_index(f"workshop-stage-calendar:{seat.pk}:{stage.minutes_after_start}")
+        slots.append(CalendarSlot(f"{index[:32]}@calendar.invalid", stage.start_at))
+    return private_schedule(
+        product="Workshop Calendar",
+        summary="Workshop schedule",
+        created=now,
+        slots=slots,
+        reminder_minutes=minutes_before,
+    )
 
 
 def week(client: Account, start: datetime, end: datetime) -> tuple[list[datetime], list[Scheduled]]:
