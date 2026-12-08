@@ -12,6 +12,7 @@ from core import referrals
 from core.access import (
     OPINION_SHARE_VERSION,
     REFERRAL_VERSION,
+    SECOND_OPINION_QUESTION_VERSION,
     SECOND_OPINION_VERSION,
     WRITTEN_OPINION_VERSION,
 )
@@ -278,3 +279,58 @@ def test_referral_access_term_is_fixed_by_the_first_approval(
     assert get(endpoint, recipient).status_code == 404
     referrals.expire()
     assert Referral.objects.get(pk=identity).snapshot_ct is None
+
+
+def test_second_opinion_can_share_only_the_question_and_still_receive_a_reply(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, recipient, original_note, payload = referral_parties(sign_in, 945)
+    question = "برای مثال ساختگی چه منبع آموزشی پیشنهاد می‌کنید؟"
+    app = Client()
+    narrow = {"version": SECOND_OPINION_QUESTION_VERSION, "days": 3}
+    general = post(PATH, sender, payload).json()["id"]
+    routine = f"{PATH}/{general}/consent"
+    assert app.put(routine, narrow, JSON, **bearer(owner)).status_code == 422
+    assert app.delete(routine, **bearer(owner)).status_code == 204
+    identity = post(PATH, sender, payload | {"consultation_question": question}).json()["id"]
+    path = f"{PATH}/{identity}"
+    consent = f"{path}/consent"
+    preview = get(path, owner).json()
+    assert preview["question_only_version"] == narrow["version"] and preview["summary"] == SUMMARY
+    assert get(path, recipient).status_code == 404
+    assert app.put(consent, narrow, JSON, **bearer(owner)).status_code == 204
+    assert app.put(consent, narrow, JSON, **bearer(owner)).status_code == 204
+    assert (
+        app.put(consent, {"version": SECOND_OPINION_VERSION}, JSON, **bearer(owner)).status_code
+        == 422
+    )
+    stored = Referral.objects.get(pk=identity)
+    assert stored.snapshot_ct is None and stored.question_ct is not None
+    shared = get(path, recipient)
+    assert shared["Cache-Control"] == "no-store"
+    assert shared.json()["summary"] is None and shared.json()["consultation_question"] == question
+    assert get(original_note, owner).json()["summary"] == SUMMARY
+    assert (
+        app.put(f"{path}/response", {"decision": "accept"}, JSON, **bearer(recipient)).status_code
+        == 204
+    )
+    opinion = f"{path}/written-opinion"
+    assert (
+        app.put(
+            f"{opinion}/consent", {"version": WRITTEN_OPINION_VERSION}, JSON, **bearer(owner)
+        ).status_code
+        == 204
+    )
+    reply = {"text": "نظر نوشتاری ساختگی"}
+    assert post(opinion, recipient, reply).status_code == 204
+    assert get(opinion, owner).json()["text"] == reply["text"]
+    assert (
+        app.put(
+            f"{opinion}/share", {"version": OPINION_SHARE_VERSION}, JSON, **bearer(owner)
+        ).status_code
+        == 204
+    )
+    assert get(opinion, sender).json()["text"] == reply["text"]
+    assert app.delete(consent, **bearer(owner)).status_code == 204
+    assert get(path, recipient).status_code == 404
+    assert get(opinion, sender).status_code == 404
