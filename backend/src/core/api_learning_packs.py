@@ -1,0 +1,87 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from django.db.models import QuerySet
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
+from pydantic import StringConstraints
+
+from core import learning_packs
+from core.auth import current
+from core.models import LearningPack
+
+router = Router()
+
+
+class PackOverview(Schema):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1600)
+    ]
+    instructor: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    outline: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class DraftIn(PackOverview):
+    lesson_text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)
+    ]
+
+
+class PackId(Schema):
+    id: UUID
+
+
+class PackSummary(PackOverview, PackId):
+    published_at: datetime | None
+
+
+@router.get("/learning-packs", response=list[PackSummary])
+@paginate(PageNumberPagination, page_size=20)
+def browse(request: HttpRequest) -> QuerySet[LearningPack]:
+    return learning_packs.catalog()
+
+
+@router.get("/admin/learning-packs", response=list[PackSummary])
+@paginate(PageNumberPagination, page_size=20)
+def list_for_editing(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack]:
+    response["Cache-Control"] = "no-store"
+    return learning_packs.editorial(current(request).account)
+
+
+@router.get("/admin/learning-packs/{identity}", response=DraftIn)
+def draft(request: HttpRequest, identity: UUID, response: HttpResponse) -> LearningPack:
+    response["Cache-Control"] = "no-store"
+    return learning_packs.read_draft(current(request).account, identity)
+
+
+@router.post("/admin/learning-packs", response={201: PackId})
+def create(request: HttpRequest, payload: DraftIn) -> Status[PackId]:
+    identity = learning_packs.save(
+        current(request).account, learning_packs.Content(**payload.model_dump())
+    )
+    return Status(201, PackId(id=identity))
+
+
+@router.put("/admin/learning-packs/{identity}", response={204: None})
+def edit(request: HttpRequest, identity: UUID, payload: DraftIn) -> Status[None]:
+    learning_packs.save(
+        current(request).account, learning_packs.Content(**payload.model_dump()), identity
+    )
+    return Status(204, None)
+
+
+@router.post("/admin/learning-packs/{identity}/publish", response={204: None})
+def publish(request: HttpRequest, identity: UUID) -> Status[None]:
+    learning_packs.set_published(current(request).account, identity, True)
+    return Status(204, None)
+
+
+@router.delete("/admin/learning-packs/{identity}/publish", response={204: None})
+def withdraw(request: HttpRequest, identity: UUID) -> Status[None]:
+    learning_packs.set_published(current(request).account, identity, False)
+    return Status(204, None)
