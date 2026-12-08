@@ -33,6 +33,7 @@ async function renderExercises(view, { me }) {
         item.due_on && h("div", {},
           h("time", { datetime: item.due_on }, `مهلت انجام: ${dayLabel(item.due_on)}`)),
         item.text && h("p", { class: "exercise-text", dir: "auto" }, item.text),
+        !item.text && !item.resource && h("p", { class: "muted" }, "منبع تمرین در دسترس نیست."),
         item.resource && h("div", {},
           resourceLink(item.resource, item.resource.title),
           h("small", { class: "muted" }, ` ${item.resource.publisher}، ${item.resource.language}`)),
