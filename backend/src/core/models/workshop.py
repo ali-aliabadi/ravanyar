@@ -40,6 +40,9 @@ class WorkshopRegistration(models.Model):
     client = models.ForeignKey(Account, on_delete=models.PROTECT)
     registered_at = models.DateTimeField(auto_now_add=True)
     cancelled_at = models.DateTimeField(null=True)
+    attended_at = models.DateTimeField(null=True)
+    code_ct = models.BinaryField(null=True)
+    code_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
 
     class Meta:
         constraints = (

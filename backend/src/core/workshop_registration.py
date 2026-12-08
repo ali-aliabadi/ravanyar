@@ -39,7 +39,7 @@ def history(owner: Account) -> QuerySet[WorkshopRegistration]:
     return (
         WorkshopRegistration.objects.filter(client=owner, client__is_active=True)
         .select_related("workshop__organizer__therapist_profile")
-        .defer("workshop__instructions_ct")
+        .defer("workshop__instructions_ct", "code_ct", "code_index")
         .order_by("-registered_at", "-id")
     )
 

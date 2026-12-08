@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from core import workshop_registration, workshops
+from core import workshop_attendance, workshop_registration, workshops
 from core.auth import current
 from core.models import Delivery, Workshop, WorkshopRegistration
 
@@ -50,6 +50,7 @@ class RegistrationOut(Schema):
     start_at: datetime
     end_at: datetime
     status: workshop_registration.State
+    attended_at: datetime | None
 
     @staticmethod
     def resolve_title(row: WorkshopRegistration) -> str:
@@ -70,6 +71,10 @@ class RegistrationOut(Schema):
 
 class Instructions(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class AttendanceCode(Schema):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Fa-f0-9]{16}$")]
 
 
 @router.get("/workshops", response=list[WorkshopOut])
@@ -117,6 +122,20 @@ def own_instructions(request: HttpRequest, response: HttpResponse, identity: UUI
 @router.put("/therapist/workshops/{identity}/instructions", response={204: None})
 def write_instructions(request: HttpRequest, identity: UUID, payload: Instructions) -> Status[None]:
     workshops.write_instructions(current(request).account, identity, payload.text)
+    return Status(204, None)
+
+
+@router.post("/workshops/{identity}/attendance-code", response=AttendanceCode)
+def attendance_code(request: HttpRequest, response: HttpResponse, identity: UUID) -> AttendanceCode:
+    response["Cache-Control"] = "no-store"
+    return AttendanceCode(code=workshop_attendance.issue(current(request).account, identity))
+
+
+@router.post("/therapist/workshops/{identity}/attendance", response={204: None})
+def confirm_attendance(
+    request: HttpRequest, identity: UUID, payload: AttendanceCode
+) -> Status[None]:
+    workshop_attendance.mark(current(request).account, identity, payload.code.upper())
     return Status(204, None)
 
 
