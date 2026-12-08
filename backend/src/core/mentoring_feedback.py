@@ -10,9 +10,9 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import mentoring_requests
-from core.access import authorize, seal, unseal
-from core.crypto import aad
-from core.errors import NotFoundError, WrongStateError
+from core.access import Grant, authorize, seal, unseal
+from core.crypto import aad, blind_index
+from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
 from core.models import Account, MentorRequest, Purpose, Review, Role
 from core.verification import require_role
 
@@ -23,10 +23,18 @@ class NextStep(StrEnum):
     OBJECTIVE_MET = "objective_met"
 
 
+class Progress(StrEnum):
+    STARTED = "started"
+    DONE = "done"
+    NEED_HELP = "need_help"
+
+
 @dataclass(frozen=True)
 class Feedback:
     next_step: NextStep | None = None
     published_at: datetime | None = None
+    revision: str | None = None
+    progress: Progress | None = None
 
 
 def _scoped(actor: Account) -> QuerySet[MentorRequest]:
@@ -50,13 +58,40 @@ def _location(row: MentorRequest) -> bytes:
     return aad("core_mentorrequest", "feedback", row.pk)
 
 
+def _revision(row: MentorRequest) -> str | None:
+    if row.feedback_ct is None:
+        return None
+    return blind_index(f"academic-progress:{row.pk}:{bytes(row.feedback_ct).hex()}")
+
+
+def _progress_location(row: MentorRequest, revision: str) -> bytes:
+    return aad("core_mentorrequest", f"learner_progress:{revision}", row.pk)
+
+
+def _next_step(row: MentorRequest, grant: Grant) -> NextStep | None:
+    if row.feedback_ct is None:
+        return None
+    plain = unseal(grant, row.learner, _location(row), bytes(row.feedback_ct)).decode()
+    return NextStep(plain)
+
+
 def read(actor: Account, identity: UUID) -> Feedback:
     row = _session(_scoped(actor).filter(pk=identity).first())
     if row.feedback_ct is None:
         return Feedback()
     grant = authorize(actor, row.learner, Purpose.MENTOR_FEEDBACK, resource=row.pk)
-    plain = unseal(grant, row.learner, _location(row), bytes(row.feedback_ct)).decode()
-    return Feedback(NextStep(plain), row.feedback_published_at)
+    revision = _revision(row) if actor.role == Role.CLIENT else None
+    progress = None
+    if revision is not None and row.learner_progress_ct is not None:
+        progress = Progress(
+            unseal(
+                grant,
+                row.learner,
+                _progress_location(row, revision),
+                bytes(row.learner_progress_ct),
+            ).decode()
+        )
+    return Feedback(_next_step(row, grant), row.feedback_published_at, revision, progress)
 
 
 @transaction.atomic
@@ -73,10 +108,29 @@ def write(actor: Account, identity: UUID, next_step: NextStep | None) -> None:
     if len(active) != 2:
         raise NotFoundError
     row = _session(scoped.select_for_update(of=("self",)).first())
+    if row.feedback_ct is not None and next_step is not None:
+        grant = authorize(actor, row.learner, Purpose.MENTOR_FEEDBACK, resource=row.pk)
+        if _next_step(row, grant) == next_step:
+            return
     row.feedback_ct = (
         seal(active[row.learner_id], _location(row), next_step.value.encode())
         if next_step
         else None
     )
     row.feedback_published_at = timezone.now() if next_step else None
-    row.save(update_fields=["feedback_ct", "feedback_published_at"])
+    row.learner_progress_ct = None
+    row.save(update_fields=["feedback_ct", "feedback_published_at", "learner_progress_ct"])
+
+
+@transaction.atomic
+def set_progress(actor: Account, identity: UUID, revision: str, progress: Progress | None) -> None:
+    require_role(actor, Role.CLIENT)
+    row = _session(_scoped(actor).select_for_update(of=("self",)).filter(pk=identity).first())
+    if _revision(row) != revision:
+        raise OutdatedVersionError
+    row.learner_progress_ct = (
+        seal(row.learner, _progress_location(row, revision), progress.value.encode())
+        if progress is not None
+        else None
+    )
+    row.save(update_fields=["learner_progress_ct"])

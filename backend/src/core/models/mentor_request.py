@@ -27,6 +27,7 @@ class MentorRequest(models.Model):
     confirmed_at = models.DateTimeField(null=True)
     feedback_ct = models.BinaryField(null=True)
     feedback_published_at = models.DateTimeField(null=True)
+    learner_progress_ct = models.BinaryField(null=True)
 
     class Meta:
         constraints = (

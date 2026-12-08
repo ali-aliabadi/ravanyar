@@ -1,11 +1,12 @@
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import AwareDatetime, StrictBool
+from pydantic import AwareDatetime, StrictBool, StringConstraints
 
 from core import mentoring_feedback, mentoring_requests
 from core.api_calls import CallOut
@@ -39,6 +40,13 @@ class FeedbackIn(Schema):
 class FeedbackOut(Schema):
     next_step: mentoring_feedback.NextStep | None
     published_at: datetime | None
+    revision: str | None
+    progress: mentoring_feedback.Progress | None
+
+
+class ProgressIn(Schema):
+    revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    progress: mentoring_feedback.Progress | None
 
 
 class RequestId(Schema):
@@ -103,6 +111,14 @@ def publish_feedback(request: HttpRequest, identity: UUID, payload: FeedbackIn) 
 @router.delete("/mentoring-requests/{identity}/feedback", response={204: None})
 def remove_feedback(request: HttpRequest, identity: UUID) -> Status[None]:
     mentoring_feedback.write(current(request).account, identity, None)
+    return Status(204, None)
+
+
+@router.put("/mentoring-requests/{identity}/feedback/progress", response={204: None})
+def update_progress(request: HttpRequest, identity: UUID, payload: ProgressIn) -> Status[None]:
+    mentoring_feedback.set_progress(
+        current(request).account, identity, payload.revision, payload.progress
+    )
     return Status(204, None)
 
 
