@@ -1,6 +1,6 @@
 import { chip, field, h } from "./lib.js";
 
-const THEMES = { relationships: "روابط", grief: "سوگ", emotion: "هیجان" };
+const THEMES = { relationships: "روابط", grief: "سوگ", emotion: "هیجان", setbacks: "رویارویی با ناکامی" };
 const WORKS = [
   {
     title: "هدیهٔ مغان", creator: "او. هنری", theme: "relationships", format: "داستان کوتاه",
@@ -17,6 +17,16 @@ const WORKS = [
     reading: "خطوط چرخان آسمان در کنار شکل‌های ساکن روستا قرار گرفته‌اند. برای یک بیننده این تضاد می‌تواند آرام‌بخش باشد و برای دیگری حس حرکت یا ناآرامی ایجاد کند. نگاه کنید کدام بخش تصویر نخست توجه شما را جلب می‌کند.",
     source: "موزهٔ هنر مدرن نیویورک", url: "https://www.moma.org/collection/works/79802",
   },
+  {
+    title: "یک هفته", creator: "باستر کیتون و ادی کلاین، ۱۹۲۰", theme: "setbacks", format: "فیلم کوتاه",
+    reading: "یک زوج جوان می‌خواهند با قطعه‌های آماده خانه بسازند، اما نتیجه با نقشهٔ اولیه فرق دارد. فیلم از راه کمدی نشان می‌دهد هر تلاش چه فرصت تازه‌ای می‌سازد و چه زمانی تغییر نقشه به ادامهٔ کار کمک می‌کند.",
+    prompts: [
+      "در کدام صحنه یکی از شخصیت‌ها پس از یک مانع روشش را تغییر می‌دهد؟ چه حرکتی این تغییر را نشان می‌دهد؟",
+      "اگر این دو پیش از ادامهٔ کار مکث می‌کردند، چه گزینه‌های دیگری پیش رویشان بود؟",
+    ],
+    source: "دورهٔ آزاد ام‌آی‌تی",
+    url: "https://ocw.mit.edu/courses/21l-011-the-film-experience-fall-2013/pages/films-readings/public-domain-films/",
+  },
 ];
 
 export function renderArts(view) {
@@ -28,6 +38,8 @@ export function renderArts(view) {
     collection.replaceChildren(...selected.map((work) => h("article", { class: "card stack" },
       h("div", {}, h("h2", {}, work.title), h("small", { class: "muted" }, `${work.creator}، ${work.format}`)),
       h("div", {}, chip(THEMES[work.theme])), h("p", {}, work.reading),
+      work.prompts && h("details", {}, h("summary", {}, "پرسش‌های گفت‌وگو"),
+        h("ul", {}, work.prompts.map((prompt) => h("li", {}, prompt)))),
       h("div", {}, h("a", { class: "btn ghost small", href: work.url, target: "_blank",
         rel: "noopener noreferrer" }, `دیدن اثر در ${work.source}`)))));
   }
