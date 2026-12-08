@@ -173,6 +173,7 @@ def delete_account(account: Account) -> None:
             phone_ct=None,
             name_ct=None,
             explore_topics_ct=None,
+            reading_progress_ct=None,
             record_profile_ct=None,
             phone_index=None,
             is_active=False,
