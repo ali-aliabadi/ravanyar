@@ -73,7 +73,9 @@ export async function renderOrderReceipt(view, identity, sandbox, fromGateway) {
     if (!panel.isConnected) return;
     const check = h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(true)) }, "بررسی دوبارهٔ پرداخت");
-    panel.replaceChildren(h("p", { role: "status" }, STATUS[result.status]),
+    const label = result.status === "review" && result.reviewed_at
+      ? "بررسی پرداخت آزمایشی ثبت شد" : STATUS[result.status];
+    panel.replaceChildren(h("p", { role: "status" }, label),
       h("p", {}, `مبلغ آزمایشی ${priceLabel(result.amount)}`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
       h("div", { class: "row" }, sandbox && result.status === "pending" && check,

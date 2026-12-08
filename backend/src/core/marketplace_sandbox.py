@@ -7,6 +7,8 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import QuerySet
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core import marketplace, marketplace_orders, zarinpal
@@ -28,6 +30,7 @@ class Receipt:
     status: OrderPaymentStatus
     reference: str | None
     expires_at: datetime
+    reviewed_at: datetime | None
 
 
 def _location(payment: CatalogOrderSandboxPayment, field: str) -> bytes:
@@ -174,5 +177,37 @@ def receipt(client: Account, identity: UUID, *, verify: bool = False) -> Receipt
         _read(client, row, "reference", bytes(row.reference_ct)) if row.reference_ct else None
     )
     return Receipt(
-        row.pk, row.draft_id, amount, OrderPaymentStatus(row.status), reference, row.expires_at
+        row.pk,
+        row.draft_id,
+        amount,
+        OrderPaymentStatus(row.status),
+        reference,
+        row.expires_at,
+        row.reviewed_at,
     )
+
+
+def _unmatched() -> QuerySet[CatalogOrderSandboxPayment]:
+    return CatalogOrderSandboxPayment.objects.filter(
+        status=OrderPaymentStatus.REVIEW, verified_at__isnull=False
+    )
+
+
+def review_queue(admin: Account) -> QuerySet[CatalogOrderSandboxPayment]:
+    require_role(admin, Role.ADMIN)
+    return (
+        _unmatched()
+        .filter(reviewed_at=None)
+        .only("id", "verified_at")
+        .order_by("verified_at", "id")
+    )
+
+
+def acknowledge(admin: Account, identity: UUID) -> None:
+    require_role(admin, Role.ADMIN)
+    if (
+        not _unmatched()
+        .filter(pk=identity)
+        .update(reviewed_at=Coalesce("reviewed_at", timezone.now()))
+    ):
+        raise NotFoundError

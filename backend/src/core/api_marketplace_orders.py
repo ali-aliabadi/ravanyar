@@ -11,7 +11,7 @@ from pydantic import StringConstraints
 from core import marketplace_orders, marketplace_sandbox, zarinpal
 from core.api_marketplace import CartQuoteLine
 from core.auth import current
-from core.models import CatalogOrderDraft, OrderPaymentStatus
+from core.models import CatalogOrderDraft, CatalogOrderSandboxPayment, OrderPaymentStatus
 
 router = Router()
 
@@ -49,6 +49,12 @@ class SandboxReceipt(Schema):
     status: OrderPaymentStatus
     reference: str | None
     expires_at: datetime
+    reviewed_at: datetime | None
+
+
+class PaymentReview(Schema):
+    id: UUID
+    verified_at: datetime
 
 
 @router.get("/me/marketplace-orders", response=list[DraftDate])
@@ -104,3 +110,21 @@ def verify_sandbox(
 ) -> marketplace_sandbox.Receipt:
     response["Cache-Control"] = "no-store"
     return marketplace_sandbox.receipt(current(request).account, identity, verify=True)
+
+
+@router.get("/admin/marketplace-payment-reviews", response=list[PaymentReview])
+@paginate(PageNumberPagination, page_size=20)
+def payment_reviews(
+    request: HttpRequest, response: HttpResponse
+) -> QuerySet[CatalogOrderSandboxPayment]:
+    response["Cache-Control"] = "no-store"
+    return marketplace_sandbox.review_queue(current(request).account)
+
+
+@router.post("/admin/marketplace-payment-reviews/{identity}", response={204: None})
+def acknowledge_payment(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_sandbox.acknowledge(current(request).account, identity)
+    return Status(204, None)

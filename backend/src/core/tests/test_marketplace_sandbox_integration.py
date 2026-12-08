@@ -7,8 +7,9 @@ from django.test import Client, override_settings
 from django.utils import timezone
 
 from core import zarinpal
+from core.crypto import blind_index
 from core.errors import PaymentUnavailableError
-from core.models import CatalogOrderDraft, CatalogOrderSandboxPayment, CatalogProduct
+from core.models import Account, CatalogOrderDraft, CatalogOrderSandboxPayment, CatalogProduct
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -130,3 +131,43 @@ def test_marketplace_sandbox_retries_failed_issuance_and_reviews_invalid_offer(
     response = post(f"{PAYMENTS}/{row.pk}/verify", buyer)
     assert response.json()["status"] == "review"
     assert response.json()["reference"] == REFERENCE
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=CALLBACK
+)
+def test_marketplace_payment_review_is_metadata_only_and_retriable(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer = sign_in(make_phone(975))
+    admin_phone = make_phone(976)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    product = CatalogProduct.objects.create(
+        title="کتاب ساختگی", kind="book", price_rial=PRICE, published_at=timezone.now()
+    )
+    draft = draft_for(buyer, product)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_: REFERENCE)
+    identity = post(f"{DRAFTS}/{draft}/sandbox", buyer).json()["id"]
+    path = f"{PAYMENTS}/{identity}"
+    queue = "/api/admin/marketplace-payment-reviews"
+    assert get(queue, buyer).status_code == 403
+    assert get(queue, admin).json()["items"] == []
+    assert post(f"{queue}/{identity}", admin).status_code == 404
+    CatalogProduct.objects.filter(pk=product.pk).update(published_at=None)
+    receipt = post(f"{path}/verify", buyer).json()
+    assert receipt["status"] == "review" and receipt["reviewed_at"] is None
+    assert get(path, admin).status_code == 403
+    response = get(queue, admin)
+    assert response["Cache-Control"] == "no-store"
+    (review,) = response.json()["items"]
+    assert set(review) == {"id", "verified_at"} and review["id"] == identity
+    assert post(f"{queue}/{identity}", buyer).status_code == 403
+    assert post(f"{queue}/{identity}", admin).status_code == 204
+    after = get(path, buyer).json()
+    assert after["status"] == "review" and after["reviewed_at"]
+    assert after == receipt | {"reviewed_at": after["reviewed_at"]}
+    assert post(f"{queue}/{identity}", admin).status_code == 204
+    assert get(path, buyer).json() == after
+    assert get(queue, admin).json()["items"] == []

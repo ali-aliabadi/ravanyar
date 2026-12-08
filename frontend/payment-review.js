@@ -5,6 +5,7 @@ const SECTIONS = [
   ["", "نوبت‌ها", APPOINTMENTS],
   ["/packs", "بسته‌های آموزشی", "/admin/learning-pack-payment-reviews"],
   ["/workshops", "کارگاه‌ها", "/admin/workshop-payment-reviews"],
+  ["/marketplace", "فروشگاه", "/admin/marketplace-payment-reviews"],
 ];
 const PAGE_SIZE = 20;
 
