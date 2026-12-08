@@ -36,7 +36,13 @@ class GeminiError(Exception):
     """Unreachable, refused, rate-limited, or no text in the answer. Carries no content."""
 
 
+def enabled() -> bool:
+    return settings.PRELAUNCH and bool(settings.GEMINI_API_KEY)
+
+
 def _generate(parts: list[dict[str, Any]]) -> str:
+    if not enabled():
+        raise GeminiError
     body = json.dumps({"contents": [{"role": "user", "parts": parts}]}).encode()
     request = urllib.request.Request(  # noqa: S310  # fixed https URL
         URL.format(model=settings.GEMINI_MODEL),

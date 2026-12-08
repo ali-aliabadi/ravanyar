@@ -42,6 +42,7 @@ def test_livekit_token() -> None:
 
 
 def test_transcribe_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "PRELAUNCH", True)
     sent: dict[str, Any] = {}
 
     class Answer(io.BytesIO):
@@ -65,6 +66,17 @@ def test_transcribe_request(monkeypatch: pytest.MonkeyPatch) -> None:
     assert parts[0] == {"text": gemini.TRANSCRIBE}  # a fixed instruction, nothing about anyone
     assert parts[1]["inline_data"] == {"mime_type": "audio/wav", "data": "UklGRg=="}
     assert len(parts) == 2
+
+
+def test_gemini_refuses_live_clinical_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "PRELAUNCH", False)
+
+    def fail(*args: object, **kwargs: object) -> None:
+        pytest.fail("Gemini must not start an HTTP request outside pre-launch")
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+    with pytest.raises(gemini.GeminiError):
+        gemini.transcribe(b"RIFF")
 
 
 def test_lines_move_to_the_session_clock() -> None:

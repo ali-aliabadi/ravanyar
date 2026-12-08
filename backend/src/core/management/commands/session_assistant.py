@@ -19,7 +19,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from livekit import rtc
 
-from core import assistant, notes, rooms
+from core import assistant, gemini, notes, rooms
 from core.booking import CLOSES
 
 log = logging.getLogger(__name__)
@@ -100,6 +100,6 @@ class Command(BaseCommand):
     help = "Join consented session calls, take notes through Gemini, and draft summaries."
 
     def handle(self, *args: Any, **options: Any) -> None:
-        if not settings.GEMINI_API_KEY:
-            self.stdout.write("GEMINI_API_KEY is empty: the assistant joins no call")
+        if not gemini.enabled():
+            self.stdout.write("Gemini is disabled outside configured pre-launch tests")
         asyncio.run(run())

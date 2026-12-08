@@ -58,10 +58,13 @@ merchant ID stable while testing outstanding checkouts.
   falls back to TCP 7881 or TURN.
 - **The relay must not reach internal services.** LiveKit's TURN relays only to call
   participants, but check from outside that 7880 and Postgres are not reachable.
-- **Gemini launch gate:** on the free tier of Google AI Studio, Google may use submitted
-  content to improve its products. Before a real person uses the AI summary,
-  `GEMINI_API_KEY` must come from a billing-enabled (paid) project. The Gemini API does not
-  serve Iran: the assistant must run on a server outside Iran.
+- **Gemini test mode:** The existing adapter is limited to pre-launch sessions where both
+  participants use allowlisted test accounts and have given consent for that session.
+  Use invented audio with no real clinical information. Gemini’s terms restrict clinical
+  practice and the regions in which applications can be made available. A compatible provider
+  is required before offering automated summaries during real appointments.
+  [Gemini terms](https://ai.google.dev/gemini-api/terms) ·
+  [Supported regions](https://ai.google.dev/gemini-api/docs/available-regions)
 
 ## Automatic deploys
 

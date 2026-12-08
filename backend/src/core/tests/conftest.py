@@ -47,7 +47,8 @@ def sign_in(sent_codes: dict[str, str]) -> Callable[..., str]:
         client = client or Client()
         sent = client.post("/api/auth/code", {"phone": phone}, "application/json")
         assert sent.status_code == 202
-        body = {"phone": phone, "code": sent_codes[phone], "role": role, **CURRENT}
+        code = settings.TEST_CODE if phone in settings.TEST_PHONES else sent_codes[phone]
+        body = {"phone": phone, "code": code, "role": role, **CURRENT}
         response = client.post("/api/auth/verify", body, "application/json")
         assert response.status_code == 200, response.content
         token: str = response.json()["token"]

@@ -7,7 +7,6 @@ never logged. The therapist confirms a draft before the client sees it (§1.7).
 from datetime import timedelta
 from uuid import UUID
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
@@ -40,7 +39,7 @@ def _where(booking_id: UUID, column: str) -> bytes:
 
 def assisted(booking: Booking) -> bool:
     """The assistant may listen if both participants agreed to this booking."""
-    return bool(settings.GEMINI_API_KEY) and (
+    return session_consent.synthetic_booking(booking) and (
         booking.status == BookingStatus.BOOKED and session_consent.both_enabled(booking)
     )
 
