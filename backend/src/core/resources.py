@@ -2,7 +2,9 @@
 
 import json
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
+from typing import Literal
 
 from django.db import transaction
 
@@ -17,6 +19,7 @@ class ResourceId(StrEnum):
     STRESS_GUIDE_FA = "stress-guide-fa"
     STRESS_QUESTIONS = "stress-questions"
     SLEEP_GUIDE = "sleep-guide"
+    SLEEP_AUDIO = "sleep-audio"
     MENTAL_HEALTH = "mental-health"
 
 
@@ -24,6 +27,12 @@ class Topic(StrEnum):
     STRESS = "stress"
     SLEEP = "sleep"
     WELLBEING = "wellbeing"
+
+
+class Format(StrEnum):
+    ARTICLE = "article"
+    GUIDE = "guide"
+    AUDIO = "audio"
 
 
 @dataclass(frozen=True)
@@ -35,9 +44,13 @@ class Resource:
     language: str
     description: str
     url: str
+    format: Format
+    source_date: date | None = None
+    date_kind: Literal["published", "reviewed"] | None = None
 
 
 _WHO = "سازمان جهانی بهداشت"
+_NHS = "خدمات ملی سلامت بریتانیا"
 CATALOG: dict[str, Resource] = {
     item.id: item
     for item in (
@@ -49,6 +62,7 @@ CATALOG: dict[str, Resource] = {
             language="فارسی",
             description="نسخهٔ فارسی راهنمای مصور سازمان جهانی بهداشت دربارهٔ کنار آمدن با استرس.",
             url="https://who.canto.global/b/Q3UT3",
+            format=Format.GUIDE,
         ),
         Resource(
             id=ResourceId.STRESS_QUESTIONS,
@@ -58,15 +72,19 @@ CATALOG: dict[str, Resource] = {
             language="انگلیسی",
             description="پاسخ‌های سازمان جهانی بهداشت به پرسش‌های رایج دربارهٔ استرس در زندگی روزمره.",
             url="https://www.who.int/news-room/questions-and-answers/item/stress",
+            format=Format.ARTICLE,
+            source_date=date(2026, 3, 30),
+            date_kind="published",
         ),
         Resource(
             id=ResourceId.SLEEP_GUIDE,
             topic=Topic.SLEEP,
             title="آشنایی با مشکلات خواب",
-            publisher="خدمات ملی سلامت بریتانیا",
+            publisher=_NHS,
             language="انگلیسی",
             description="راهنمای عمومی دربارهٔ خواب و عوامل رایج دشواری در خوابیدن.",
             url="https://www.nhs.uk/every-mind-matters/mental-health-issues/sleep/",
+            format=Format.GUIDE,
         ),
         Resource(
             id=ResourceId.MENTAL_HEALTH,
@@ -76,6 +94,21 @@ CATALOG: dict[str, Resource] = {
             language="انگلیسی",
             description="مروری بر سلامت روان، عوامل مؤثر بر آن و نقش خدمات اجتماعی و بهداشتی.",
             url="https://www.who.int/news-room/fact-sheets/detail/mental-health-strengthening-our-response",
+            format=Format.ARTICLE,
+            source_date=date(2026, 9, 11),
+            date_kind="published",
+        ),
+        Resource(
+            id=ResourceId.SLEEP_AUDIO,
+            topic=Topic.SLEEP,
+            title="راهنمای صوتی مشکلات خواب",
+            publisher=_NHS,
+            language="انگلیسی",
+            description="فایل صوتی Sleep problems در مجموعهٔ راهنماهای صوتی NHS.",
+            url="https://www.nhs.uk/mental-health/self-help/guides-tools-and-activities/mental-wellbeing-audio-guides/",
+            format=Format.AUDIO,
+            source_date=date(2024, 3, 2),
+            date_kind="reviewed",
         ),
     )
 }

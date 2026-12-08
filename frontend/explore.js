@@ -1,6 +1,8 @@
 import { api, busy, field, h, toast } from "./lib.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
+const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت" };
+const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
 const PREFERENCES = "/me/explore-preferences";
 const PROGRESS = "/me/explore-progress";
 
@@ -12,6 +14,8 @@ export function resourceLink(resource, label) {
 async function renderExplore(view) {
   const topic = h("select", {}, h("option", { value: "all" }, "همهٔ موضوع‌ها"),
     Object.entries(TOPICS).map(([value, label]) => h("option", { value }, label)));
+  const format = h("select", {}, h("option", { value: "all" }, "همهٔ قالب‌ها"),
+    Object.entries(FORMATS).map(([value, label]) => h("option", { value }, label)));
   const recommended = h("option", { value: "recommended" }, "موضوع‌های انتخابی شما");
   const resources = h("section", { class: "directory-grid", "aria-label": "منابع آموزشی", "aria-live": "polite" });
   const choices = Object.entries(TOPICS).map(([value, label]) => {
@@ -26,7 +30,7 @@ async function renderExplore(view) {
   const form = h("form", { class: "stack" }, inputs, h("div", { class: "row" }, save, clear));
   const preferences = h("details", { class: "card" }, h("summary", {}, "تنظیم پیشنهادها"), form);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی")),
-    preferences, h("div", { class: "card" }, field("موضوع", topic)), resources);
+    preferences, h("div", { class: "card stack" }, field("موضوع", topic), field("قالب", format)), resources);
   const [catalog, settings, reading] = await Promise.all([
     api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
   ]);
@@ -40,7 +44,9 @@ async function renderExplore(view) {
     const completed = progress.has(resource.id);
     const toggle = h("button", { class: "btn ghost small", type: "button", "data-control": "read",
       disabled: updating.has(resource.id), "aria-pressed": String(completed) },
-    completed ? "لغو ثبت مطالعه" : "مطالعه کردم");
+    resource.format === "audio"
+      ? (completed ? "لغو ثبت شنیدن" : "گوش دادم")
+      : (completed ? "لغو ثبت مطالعه" : "مطالعه کردم"));
     const feedback = h("select", { "data-control": "feedback", disabled: updating.has(resource.id) },
       h("option", { value: "" }, "بدون بازخورد"),
       h("option", { value: "helpful" }, "مفید بود"),
@@ -69,12 +75,20 @@ async function renderExplore(view) {
 
   function filter() {
     const matching = catalog.filter((resource) => {
+      if (format.value !== "all" && format.value !== resource.format) return false;
       if (topic.value === "recommended") return saved.has(resource.topic);
       return topic.value === "all" || resource.topic === topic.value;
     });
+    if (!matching.length) {
+      resources.replaceChildren(h("p", { class: "muted" }, "منبعی با این موضوع و قالب پیدا نشد."));
+      return;
+    }
     resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack", "data-resource": resource.id },
       h("div", {}, h("h2", {}, resource.title),
-        h("small", { class: "muted" }, `${resource.publisher}، ${resource.language}`)),
+        h("small", { class: "muted" }, [resource.publisher, resource.language, FORMATS[resource.format]].filter(Boolean).join("، "))),
+      resource.source_date && h("small", { class: "muted" },
+        resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
+        h("time", { datetime: resource.source_date }, SOURCE_DATE.format(new Date(resource.source_date)))),
       h("p", { class: "muted" }, resource.description),
       h("div", {}, resourceLink(resource, "باز کردن منبع")),
       reading && progressControls(resource))));
@@ -107,6 +121,7 @@ async function renderExplore(view) {
   }
 
   topic.addEventListener("change", filter);
+  format.addEventListener("change", filter);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     busy(save, () => persist(choices.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value)));
