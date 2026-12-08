@@ -24,8 +24,13 @@ class TaskIn(Schema):
     due_on: date | None = None
 
 
+class CreateTaskIn(TaskIn):
+    weeks: Annotated[int, Field(strict=True, ge=1, le=8)] = 1
+
+
 class TaskOut(TaskIn, TaskId):
     complete: bool
+    series_id: UUID | None
 
 
 class TaskPage(Schema):
@@ -47,10 +52,10 @@ def tasks(
 
 
 @router.post("/me/planner/tasks", response={201: TaskId})
-def create(request: HttpRequest, response: HttpResponse, payload: TaskIn) -> Status[TaskId]:
+def create(request: HttpRequest, response: HttpResponse, payload: CreateTaskIn) -> Status[TaskId]:
     response["Cache-Control"] = "no-store"
     identity = planner.create(
-        current(request).account, payload.title, payload.priority, payload.due_on
+        current(request).account, payload.title, payload.priority, payload.due_on, payload.weeks
     )
     return Status(201, TaskId(id=identity))
 
@@ -77,4 +82,11 @@ def complete(
 def delete(request: HttpRequest, response: HttpResponse, task_id: UUID) -> Status[None]:
     response["Cache-Control"] = "no-store"
     planner.delete(current(request).account, task_id)
+    return Status(204, None)
+
+
+@router.delete("/me/planner/series/{series_id}", response={204: None})
+def stop_series(request: HttpRequest, response: HttpResponse, series_id: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    planner.stop_series(current(request).account, series_id)
     return Status(204, None)

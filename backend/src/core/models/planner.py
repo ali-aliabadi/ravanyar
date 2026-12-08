@@ -11,9 +11,13 @@ class PersonalTask(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     payload_ct = models.BinaryField()
     day_index = models.CharField(max_length=64, null=True)  # noqa: DJ001
+    series_id = models.UUIDField(null=True)
 
     class Meta:
-        indexes = (models.Index(fields=["owner", "day_index"]),)
+        indexes = (
+            models.Index(fields=["owner", "day_index"]),
+            models.Index(fields=["owner", "series_id"]),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)

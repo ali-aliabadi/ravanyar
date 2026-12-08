@@ -2,10 +2,10 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 from typing import TypedDict
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -13,9 +13,9 @@ from django.db.models import Case, QuerySet, When
 
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad, blind_index
-from core.errors import NotFoundError
+from core.errors import IncompleteError, NotFoundError
 from core.models import Account, PersonalTask, Purpose, Role
-from core.planner_dates import validate_deadline
+from core.planner_dates import tehran_today, validate_deadline
 from core.verification import require_role
 
 
@@ -38,6 +38,7 @@ class Entry:
     priority: Priority
     due_on: str | None
     complete: bool
+    series_id: UUID | None
 
 
 def _location(task: PersonalTask) -> bytes:
@@ -82,7 +83,9 @@ def page(owner: Account, number: int, week: date | None) -> tuple[list[Entry], i
     if not selected:
         return [], pagination.count
     grant = authorize(owner, owner, Purpose.PLANNER)
-    return [Entry(task.pk, **_unseal(grant, owner, task)) for task in selected], pagination.count
+    return [
+        Entry(task.pk, series_id=task.series_id, **_unseal(grant, owner, task)) for task in selected
+    ], pagination.count
 
 
 def _set_details(
@@ -108,16 +111,29 @@ def _set_details(
 
 
 @transaction.atomic
-def create(owner: Account, title: str, priority: Priority, due_on: date | None) -> UUID:
+def create(
+    owner: Account, title: str, priority: Priority, due_on: date | None, weeks: int = 1
+) -> UUID:
     require_role(owner, Role.CLIENT)
     validate_deadline(due_on)
+    days: list[date | None] = [due_on]
+    series_id = None
+    if weeks > 1:
+        if due_on is None:
+            raise IncompleteError
+        validate_deadline(due_on + timedelta(weeks=weeks - 1))
+        days = [due_on + timedelta(weeks=offset) for offset in range(weeks)]
+        series_id = uuid4()
     client = Account.objects.select_for_update().filter(pk=owner.pk, is_active=True).first()
     if client is None:
         raise NotFoundError
-    task = PersonalTask(owner=client)
-    _set_details(client, task, title, priority, due_on, False)
-    task.save(force_insert=True)
-    return task.pk
+    tasks = []
+    for day in days:
+        task = PersonalTask(owner=client, series_id=series_id)
+        _set_details(client, task, title, priority, day, False)
+        tasks.append(task)
+    PersonalTask.objects.bulk_create(tasks)
+    return tasks[0].pk
 
 
 def _lock(owner: Account, task_id: UUID) -> tuple[PersonalTask, Payload]:
@@ -158,6 +174,22 @@ def delete(owner: Account, task_id: UUID) -> None:
     removed, _ = _owned(owner).filter(pk=task_id).delete()
     if not removed:
         raise NotFoundError
+
+
+@transaction.atomic
+def stop_series(owner: Account, series_id: UUID) -> None:
+    rows = _owned(owner).filter(series_id=series_id)
+    ordered = list(rows.select_for_update(of=("self",)).order_by("id"))
+    if not ordered:
+        raise NotFoundError
+    grant = authorize(owner, owner, Purpose.PLANNER)
+    today = tehran_today().isoformat()
+    removable = []
+    for task in ordered:
+        payload = _unseal(grant, owner, task)
+        if payload["due_on"] is not None and payload["due_on"] >= today and not payload["complete"]:
+            removable.append(task.pk)
+    rows.filter(pk__in=removable).delete()
 
 
 def forget(owner: Account) -> None:
