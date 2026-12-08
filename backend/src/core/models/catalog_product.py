@@ -26,6 +26,7 @@ class CatalogProduct(models.Model):
     provider_url = models.URLField(max_length=2048, blank=True)
     provider_reviewed_at = models.DateTimeField(null=True)
     provider_review_source = models.CharField(max_length=12, blank=True, default="")
+    quality_reviewed_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
 

@@ -47,10 +47,10 @@ class CatalogIn(ProductIn):
 
 
 class ProductOut(ProductIn, ProductId):
-    pass
+    quality_reviewed_at: datetime | None
 
 
-class ServiceOut(ProductOut):
+class ServiceOut(ProductIn, ProductId):
     provider_url: str
     provider_reviewed_at: datetime | None
     provider_listing_revision: str | None
@@ -65,8 +65,11 @@ class AdminProduct(ServiceOut):
     provider_review_source: str
     provider_review_revision: str | None
     provider_report_count: int
+    quality_reviewed_at: datetime | None
+    quality_review_revision: str | None
 
     resolve_provider_review_revision = staticmethod(marketplace.review_revision)
+    resolve_quality_review_revision = staticmethod(marketplace.quality_review_revision)
 
 
 class ListingRevision(Schema):
@@ -75,6 +78,10 @@ class ListingRevision(Schema):
 
 class ProviderReviewIn(ListingRevision):
     source: marketplace.ReviewSource | None
+
+
+class QualityReviewIn(ListingRevision):
+    reviewed: StrictBool
 
 
 class ReportState(ListingRevision):
@@ -152,6 +159,14 @@ def review_provider(
     request: HttpRequest, identity: UUID, payload: ProviderReviewIn
 ) -> Status[None]:
     marketplace.review(current(request).account, identity, payload.revision, payload.source)
+    return Status(204, None)
+
+
+@router.put("/admin/marketplace/{identity}/quality-review", response={204: None})
+def review_quality(request: HttpRequest, identity: UUID, payload: QualityReviewIn) -> Status[None]:
+    marketplace.review_quality(
+        current(request).account, identity, payload.revision, payload.reviewed
+    )
     return Status(204, None)
 
 
