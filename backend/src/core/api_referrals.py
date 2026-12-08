@@ -41,6 +41,7 @@ class ReferralDetail(ReferralEntry):
     summary: str | None
     consultation_question: str | None
     consent_version: str | None
+    written_opinion_shared: bool
 
 
 class ReferralPage(Schema):
@@ -62,6 +63,8 @@ class OpinionOut(Schema):
     can_publish: bool
     published_at: datetime | None
     text: str | None
+    share_version: str | None
+    shared: bool
 
 
 class OpinionIn(Schema):
@@ -96,6 +99,7 @@ def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> Refe
         summary=item.summary,
         consultation_question=item.consultation_question,
         consent_version=item.consent_version,
+        written_opinion_shared=item.written_opinion_shared,
     )
 
 
@@ -145,4 +149,16 @@ def revoke_opinion(request: HttpRequest, identity: UUID) -> Status[None]:
 @router.post("/me/referrals/{identity}/written-opinion", response={204: None})
 def publish_opinion(request: HttpRequest, identity: UUID, payload: OpinionIn) -> Status[None]:
     opinions.publish(current(request).account, identity, payload.text)
+    return Status(204, None)
+
+
+@router.put("/me/referrals/{identity}/written-opinion/share", response={204: None})
+def share_opinion(request: HttpRequest, identity: UUID, payload: Approval) -> Status[None]:
+    opinions.share(current(request).account, identity, payload.version)
+    return Status(204, None)
+
+
+@router.delete("/me/referrals/{identity}/written-opinion/share", response={204: None})
+def withdraw_shared_opinion(request: HttpRequest, identity: UUID) -> Status[None]:
+    opinions.stop_sharing(current(request).account, identity)
     return Status(204, None)

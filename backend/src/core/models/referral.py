@@ -33,6 +33,8 @@ class Referral(models.Model):
     opinion_published_at = models.DateTimeField(null=True)
     opinion_consent_at = models.DateTimeField(null=True)
     opinion_consent_version = models.CharField(max_length=32, blank=True)
+    opinion_shared_at = models.DateTimeField(null=True)
+    opinion_share_version = models.CharField(max_length=32, blank=True)
 
     class Meta:
         constraints = (

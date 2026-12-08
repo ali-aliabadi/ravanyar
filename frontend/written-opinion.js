@@ -1,6 +1,6 @@
 import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
 
-export function writtenOpinion(referral, client) {
+export function writtenOpinion(referral, client, sender) {
   const path = `${referral}/written-opinion`;
   const summary = h("summary", {}, "پاسخ کتبی نظر دوم");
   const content = h("div", { class: "stack", "aria-live": "polite" });
@@ -24,13 +24,31 @@ export function writtenOpinion(referral, client) {
       content.replaceChildren(receipt,
         state.text && h("p", { class: "transcript", dir: "auto" }, state.text),
         state.permitted && !state.text && h("p", {}, "در انتظار پاسخ کتبی متخصص."),
+        state.share_version && shareConsent(path, state, sender, load),
         clientConsent(path, state, load));
+    } else if (state.text) {
+      content.replaceChildren(receipt, h("p", { class: "transcript", dir: "auto" }, state.text));
     } else {
       content.replaceChildren(receipt, state.can_publish ? specialistForm(path, load)
         : h("p", {}, receipt ? "پاسخ به مراجع فرستاده شد." : "در انتظار رضایت مراجع برای دریافت پاسخ کتبی."));
     }
   }
   return panel;
+}
+
+function shareConsent(path, state, sender, refresh) {
+  const label = state.shared ? "پس گرفتن اشتراک پاسخ" : "اشتراک پاسخ با درمانگر فرستنده";
+  return h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
+    const button = event.currentTarget;
+    const message = state.shared ? "دسترسی درمانگر بسته می‌شود. پاسخ همچنان برای شما قابل مشاهده است."
+      : `${sender || "درمانگر فرستنده"} می‌تواند همین پاسخ را تا پایان مهلت این درخواست بخواند.`;
+    if (!await confirmAction(label, message, label) || !button.isConnected) return;
+    await busy(button, async () => {
+      await api(state.shared ? "DELETE" : "PUT", `${path}/share`,
+        state.shared ? undefined : { version: state.share_version });
+      if (button.isConnected) await refresh();
+    });
+  } }, label);
 }
 
 function clientConsent(path, state, refresh) {
