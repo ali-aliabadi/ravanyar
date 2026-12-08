@@ -23,6 +23,13 @@ AI = {"document": "session_ai", "version": settings.OPTIONAL_CONSENTS["session_a
 SAID = "[00:02] حالم بهتر است"  # an invented line
 
 
+@pytest.fixture(autouse=True)
+def allowlisted_test_phones(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "PRELAUNCH", True)
+    monkeypatch.setattr(settings, "TEST_PHONES", frozenset(make_phone(n) for n in range(820, 894)))
+    monkeypatch.setattr(settings, "TEST_CODE", "234567")
+
+
 def agree(*tokens: str) -> None:
     for token in tokens:
         assert post("/api/me/consents", token, AI).status_code == 201
@@ -92,6 +99,23 @@ def test_assistant_joins_only_with_both_consents(sign_in: Callable[..., str]) ->
     outsider = sign_in(make_phone(887))
     assert get(f"/api/bookings/{booking_id}/ai-consent", outsider).status_code == 404
     assert booking_consent(booking_id, outsider, False).status_code == 404
+
+
+def test_gemini_assistant_requires_synthetic_test_accounts(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, booking_id = session(sign_in, 844, timedelta(minutes=5))
+    agree(client, therapist)
+    assert booking_consent(booking_id, client, True, AI["version"]).status_code == 200
+    assert booking_consent(booking_id, therapist, True, AI["version"]).status_code == 200
+    assert get(f"/api/bookings/{booking_id}/call", client).json()["assistant"] is True
+    with monkeypatch.context() as demo:
+        demo.setattr(settings, "TEST_PHONES", frozenset({make_phone(844)}))
+        assert notes.rooms_to_join() == []
+        assert get(f"/api/bookings/{booking_id}/call", client).json()["assistant"] is False
+    monkeypatch.setattr(settings, "PRELAUNCH", False)
+    assert notes.rooms_to_join() == []
+    assert get(f"/api/bookings/{booking_id}/call", client).json()["assistant"] is False
 
 
 def test_booking_withdrawal_erases_the_note_and_prevents_restart(

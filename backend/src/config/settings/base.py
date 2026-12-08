@@ -53,7 +53,7 @@ AUTH_USER_MODEL = "core.Account"
 CONSENT_VERSIONS = {"terms": "terms-draft-0", "privacy": "privacy-draft-0"}
 # SPEC-0005: consents a person may give or not; no route requires them.
 OPTIONAL_CONSENTS = {
-    "session_ai": "session-ai-draft-1",
+    "session_ai": "session-ai-draft-2",
     "appointment_sms": "appointment-sms-draft-1",
 }
 

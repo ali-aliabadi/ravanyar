@@ -8,7 +8,9 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from core import gemini
 from core.booking import CLOSES, participant
+from core.crypto import blind_index
 from core.errors import AccessDeniedError, OutdatedVersionError, WrongStateError
 from core.models import (
     Account,
@@ -40,6 +42,13 @@ def account_enabled(account: Account) -> bool:
     ).exists()
 
 
+def synthetic_booking(booking: Booking) -> bool:
+    if not gemini.enabled():
+        return False
+    test_indexes = {blind_index(phone) for phone in settings.TEST_PHONES}
+    return {booking.client.phone_index, booking.slot.therapist.phone_index} <= test_indexes
+
+
 def both_enabled(booking: Booking) -> bool:
     parties = [booking.client, booking.slot.therapist]
     ids = [account.pk for account in parties]
@@ -62,7 +71,9 @@ def _state(booking: Booking, account: Account) -> State:
     return State(
         version=version,
         active=eligible and own.filter(version=version, withdrawn_at=None).exists(),
-        can_enable=eligible and not own.filter(withdrawn_at__isnull=False).exists(),
+        can_enable=eligible
+        and synthetic_booking(booking)
+        and not own.filter(withdrawn_at__isnull=False).exists(),
     )
 
 
