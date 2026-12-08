@@ -11,7 +11,14 @@ from django.utils import timezone
 
 from core.crypto import blind_index
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
-from core.models import Account, LearningPack, LearningPackAccess, LearningPackEdition, Role
+from core.models import (
+    Account,
+    LearningPack,
+    LearningPackAccess,
+    LearningPackEdition,
+    LearningPackPurchase,
+    Role,
+)
 from core.verification import require_role
 
 type RightsBasis = Literal["", "original", "permission"]
@@ -42,8 +49,12 @@ class Lesson:
 
 
 def catalog() -> QuerySet[LearningPack]:
+    priced_lesson = LearningPackEdition.objects.filter(
+        pack_id=OuterRef("pk"), number=OuterRef("edition"), price_rial__isnull=False
+    ).exclude(lesson_snapshot="")
     return (
         LearningPack.objects.filter(published_at__isnull=False)
+        .annotate(has_priced_lesson=Exists(priced_lesson))
         .defer("lesson_text")
         .order_by("-published_at", "-id")
     )
@@ -110,6 +121,8 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             rights_basis=pack.rights_basis,
             price_rial=pack.price_rial,
             paid_access_days=pack.paid_access_days,
+            lesson_title=pack.title if pack.price_rial is not None else "",
+            lesson_snapshot=pack.lesson_text if pack.price_rial is not None else "",
         )
     pack.save(update_fields=["published_at", "edition"])
 
@@ -190,3 +203,4 @@ def release(account: Account, identity: UUID) -> None:
 
 def forget(account: Account) -> None:
     LearningPackAccess.objects.filter(account=account).delete()
+    LearningPackPurchase.objects.filter(client=account).delete()

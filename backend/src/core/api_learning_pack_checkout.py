@@ -1,0 +1,92 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from django.db.models import QuerySet
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
+from pydantic import Field
+
+from core import learning_pack_checkout, zarinpal
+from core.auth import current
+from core.models import LearningPackPurchase, PackPurchaseStatus
+
+router = Router()
+
+
+class StartIn(Schema):
+    pack_id: UUID
+    edition: Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+
+
+class StartOut(Schema):
+    id: UUID
+    amount: int
+    payment_url: str
+
+
+class PurchaseSummary(Schema):
+    id: UUID
+    status: PackPurchaseStatus
+    created_at: datetime
+    access_until: datetime | None
+
+
+class Receipt(Schema):
+    id: UUID
+    status: PackPurchaseStatus
+    amount: int
+    edition: int
+    reference: str | None
+    access_until: datetime | None
+
+
+class Lesson(Schema):
+    title: str
+    text: str
+    edition: int
+
+
+@router.post("/me/learning-pack-purchases", response={201: StartOut})
+def start(request: HttpRequest, response: HttpResponse, payload: StartIn) -> Status[StartOut]:
+    response["Cache-Control"] = "no-store"
+    identity, amount, authority = learning_pack_checkout.start(
+        current(request).account, payload.pack_id, payload.edition
+    )
+    return Status(
+        201, StartOut(id=identity, amount=amount, payment_url=zarinpal.payment_url(authority))
+    )
+
+
+@router.get("/me/learning-pack-purchases", response=list[PurchaseSummary])
+@paginate(PageNumberPagination, page_size=20)
+def history(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_checkout.history(current(request).account).only(
+        "id", "status", "created_at", "access_until"
+    )
+
+
+@router.get("/me/learning-pack-purchases/{identity}", response=Receipt)
+def receipt(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> learning_pack_checkout.Receipt:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_checkout.receipt(current(request).account, identity)
+
+
+@router.post("/me/learning-pack-purchases/{identity}/verify", response=Receipt)
+def verify(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> learning_pack_checkout.Receipt:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_checkout.verify(current(request).account, identity)
+
+
+@router.get("/me/learning-pack-purchases/{identity}/lesson", response=Lesson)
+def lesson(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> learning_pack_checkout.Lesson:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_checkout.lesson(current(request).account, identity)

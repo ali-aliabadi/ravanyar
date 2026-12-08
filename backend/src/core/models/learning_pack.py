@@ -71,6 +71,8 @@ class LearningPackEdition(models.Model):
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     price_rial = models.PositiveBigIntegerField(null=True)
     paid_access_days = models.PositiveSmallIntegerField(null=True)
+    lesson_title = models.CharField(max_length=120, blank=True, default="")
+    lesson_snapshot = models.TextField(max_length=12000, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

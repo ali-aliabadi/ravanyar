@@ -58,6 +58,16 @@ export class ApiError extends Error {
   constructor(status, detail) { super(String(status)); this.status = status; this.detail = detail; }
 }
 
+export function sandboxPaymentDestination(value) {
+  const destination = new URL(value);
+  if (destination.origin !== "https://sandbox.zarinpal.com"
+      || !/^\/pg\/StartPay\/S[A-Za-z0-9]{35}$/.test(destination.pathname)
+      || destination.search || destination.hash || destination.username || destination.password) {
+    throw new Error("Invalid sandbox payment destination");
+  }
+  return destination.href;
+}
+
 // body: a plain object (sent as JSON) or FormData (sent as multipart).
 export async function api(method, path, body, { raw = false } = {}) {
   const headers = { Accept: "application/json" };

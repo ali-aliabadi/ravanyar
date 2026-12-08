@@ -54,6 +54,11 @@ class PackId(Schema):
 class PackSummary(PackOverview, PackId):
     published_at: datetime | None
     edition: int
+    sandbox_checkout_available: bool = False
+
+    @staticmethod
+    def resolve_sandbox_checkout_available(pack: LearningPack) -> bool:
+        return bool(getattr(pack, "has_priced_lesson", False) and zarinpal.enabled())
 
 
 class EditorialPackSummary(PackSummary):

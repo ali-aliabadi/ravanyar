@@ -303,17 +303,24 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", () => {
     const hash = location.hash;
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
-        || hash === "#record/assessments" || hash === "#guide/trusted-contact") {
+        || hash === "#record/assessments" || hash === "#guide/trusted-contact"
+        || hash.startsWith("#marketplace/learning-packs/purchases")) {
       $("screen-view").replaceChildren();
     }
   });
   window.addEventListener("pageshow", (event) => {
     const tab = location.hash.split("/")[0];
     if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab)
-        || location.hash.startsWith("#notes/assessment/") || location.hash === "#guide/trusted-contact")) route();
+        || location.hash.startsWith("#notes/assessment/") || location.hash === "#guide/trusted-contact"
+        || location.hash.startsWith("#marketplace/learning-packs/purchases"))) route();
   });
-  const checkout = new URLSearchParams(location.search).get("checkout");
-  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(checkout ?? "")) {
+  const query = new URLSearchParams(location.search);
+  const checkout = query.get("checkout");
+  const learning = query.get("learning_checkout");
+  const identity = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  if (identity.test(learning ?? "")) {
+    history.replaceState(null, "", `${location.pathname}#marketplace/learning-packs/purchases/${learning}/return`);
+  } else if (identity.test(checkout ?? "")) {
     history.replaceState(null, "", `${location.pathname}#bookings/checkout/${checkout}`);
   }
   $("urgent-help").addEventListener("click", () => $("urgent-help-dialog").showModal());

@@ -1,0 +1,139 @@
+from collections.abc import Callable
+from datetime import timedelta
+
+import pytest
+from django.test import Client, override_settings
+from django.utils import timezone
+
+from core.crypto import blind_index
+from core.models import Account, LearningPackPurchase, Role
+from core.tests.conftest import bearer, make_phone
+from core.tests.test_call_integration import get, post
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+ADMIN = "/api/admin/learning-packs"
+PURCHASES = "/api/me/learning-pack-purchases"
+MERCHANT = "00000000-0000-0000-0000-000000000107"
+RETURN = "https://ravanyar.example/"
+AUTHORITY = "S" + "r" * 35
+REFERENCE = "670123"
+PRICE = 250000
+LESSON = "این متن ساختگی نسخهٔ نخست است."
+
+
+def offer(sign_in: Callable[..., str]) -> tuple[str, str, str, str, dict[str, object]]:
+    admin_phone = make_phone(865)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    client, other = (sign_in(make_phone(number)) for number in (866, 867))
+    draft: dict[str, object] = {
+        "rights_basis": "original",
+        "title": "بستهٔ آزمایشی",
+        "description": "معرفی ساختگی",
+        "instructor": "مدرس نمونه",
+        "outline": "سرفصل نمونه",
+        "lesson_text": LESSON,
+        "price_rial": PRICE,
+        "paid_access_days": 4,
+    }
+    identity = post(ADMIN, admin, draft).json()["id"]
+    assert post(f"{ADMIN}/{identity}/publish", admin).status_code == 204
+    return admin, client, other, identity, draft
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, client, other, pack, draft = offer(sign_in)
+    requests: list[tuple[int, str]] = []
+    checks: list[tuple[int, str]] = []
+
+    def request(amount: int, callback: str) -> str:
+        requests.append((amount, callback))
+        return AUTHORITY
+
+    def verify(amount: int, authority: str) -> str | None:
+        checks.append((amount, authority))
+        return REFERENCE if len(checks) > 1 else None
+
+    monkeypatch.setattr("core.zarinpal.request_payment", request)
+    monkeypatch.setattr("core.zarinpal.verify_payment", verify)
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        assert (
+            get("/api/learning-packs", client).json()["items"][0]["sandbox_checkout_available"]
+            is False
+        )
+        assert post(PURCHASES, client, {"pack_id": pack, "edition": 1}).status_code == 409
+    assert (
+        get("/api/learning-packs", client).json()["items"][0]["sandbox_checkout_available"] is True
+    )
+    assert post(PURCHASES, client, {"pack_id": pack, "edition": 2}).status_code == 409
+    response = post(PURCHASES, client, {"pack_id": pack, "edition": 1, "amount": 1})
+    assert response.status_code == 201 and response["Cache-Control"] == "no-store"
+    intent = response.json()
+    assert intent["amount"] == PRICE
+    identity = intent["id"]
+    assert requests == [(PRICE, f"{RETURN}?learning_checkout={identity}")]
+    assert post(PURCHASES, client, {"pack_id": pack, "edition": 1}).json() == intent
+    path = f"{PURCHASES}/{identity}"
+    assert get(path, other).status_code == 404
+    assert post(f"{path}/verify", other).status_code == 404
+    assert get(f"{path}/lesson", client).status_code == 404
+    assert post(f"{path}/verify", client, {"reference": "invented"}).json()["status"] == "pending"
+    assert get(f"{path}/lesson", client).status_code == 404
+    verified = post(f"{path}/verify", client).json()
+    assert verified["status"] == "granted" and verified["reference"] == REFERENCE
+    assert post(f"{path}/verify", client).json() == verified
+    assert post(PURCHASES, client, {"pack_id": pack, "edition": 1}).status_code == 409
+    assert checks == [(PRICE, AUTHORITY), (PRICE, AUTHORITY)]
+    assert get(PURCHASES, other).json()["items"] == []
+    row = LearningPackPurchase.objects.get(pk=identity)
+    assert pack.encode() not in bytes(row.offer_ct)
+    assert row.reference_ct is not None and REFERENCE.encode() not in bytes(row.reference_ct)
+    assert LESSON not in get(path, client).content.decode()
+    assert get(f"{path}/lesson", client).json()["text"] == LESSON
+    assert get(f"{path}/lesson", other).status_code == 404
+
+    editorial = f"{ADMIN}/{pack}"
+    app = Client()
+    assert app.delete(f"{editorial}/publish", **bearer(admin)).status_code == 204
+    assert (
+        app.put(
+            editorial,
+            draft | {"lesson_text": "نسخهٔ ساختگی دوم"},
+            "application/json",
+            **bearer(admin),
+        ).status_code
+        == 204
+    )
+    assert post(f"{editorial}/publish", admin).status_code == 204
+    assert get(f"{path}/lesson", client).json()["text"] == LESSON
+    end = row.access_until
+    assert end is not None
+    assert row.verified_at is not None and end == row.verified_at + timedelta(days=4)
+    monkeypatch.setattr(timezone, "now", lambda: end)
+    assert get(f"{path}/lesson", client).status_code == 404
+    assert get(path, client).json()["reference"] == REFERENCE
+    assert app.delete("/api/me", **bearer(client)).status_code == 204
+    assert not LearningPackPurchase.objects.exists()
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
+def test_checkout_keeps_the_reference_when_the_published_offer_is_withdrawn(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, client, _, pack, _ = offer(sign_in)
+    monkeypatch.setattr("core.zarinpal.request_payment", lambda amount, callback: AUTHORITY)
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: REFERENCE)
+    identity = post(PURCHASES, client, {"pack_id": pack, "edition": 1}).json()["id"]
+    assert Client().delete(f"{ADMIN}/{pack}/publish", **bearer(admin)).status_code == 204
+    path = f"{PURCHASES}/{identity}"
+    result = post(f"{path}/verify", client).json()
+    assert result["status"] == "review" and result["reference"] == REFERENCE
+    assert result["access_until"] is None
+    assert get(f"{path}/lesson", client).status_code == 404

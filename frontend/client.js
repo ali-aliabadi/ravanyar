@@ -3,6 +3,7 @@
 // The search text says what someone needs help with: it stays in memory, never in the URL.
 import {
   SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDay, faTime, h, specialtyNames, toast, toman,
+  sandboxPaymentDestination,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
@@ -49,13 +50,7 @@ async function startSandboxCheckout(button, profile, slot) {
     if (!button.isConnected) return;
     if (intent.amount !== profile.fee_rial && !await confirmAction(title,
       `هزینهٔ فعلی ${amount(intent.amount)} است. هیچ پولی جابه‌جا نمی‌شود.`, next)) return;
-    const destination = new URL(intent.payment_url);
-    if (destination.origin !== "https://sandbox.zarinpal.com"
-      || !/^\/pg\/StartPay\/S[A-Za-z0-9]{35}$/.test(destination.pathname)
-      || destination.search || destination.hash || destination.username || destination.password) {
-      throw new Error("Invalid sandbox payment destination");
-    }
-    location.assign(destination.href);
+    location.assign(sandboxPaymentDestination(intent.payment_url));
   });
 }
 

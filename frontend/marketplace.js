@@ -201,8 +201,8 @@ async function renderAdministration(view) {
   await load(1);
 }
 
-export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me }) {
+export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me, paymentSandbox }) {
   const admin = me.role === "admin";
-  if (location.hash.split("/")[1] === "learning-packs") return renderLearningPacks(view, admin);
+  if (location.hash.split("/")[1] === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
   return admin ? renderAdministration(view) : renderCatalog(view);
 } };
