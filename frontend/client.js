@@ -11,7 +11,7 @@ import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { renderClientAssessments } from "./assessment-results.js";
-import { renderSessionFeedback } from "./session-feedback.js";
+import { renderFeedbackShare, renderSessionFeedback } from "./session-feedback.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -198,6 +198,7 @@ async function renderBookings(view, ctx) {
   if (sub === "receipts") return renderPaymentReceipts(view, bookingId);
   if (sub === "pending-payments") return renderPendingPayments(view, ctx.paymentSandbox);
   if (sub === "feedback" && bookingId) return renderSessionFeedback(view, bookingId);
+  if (sub === "feedback-share" && bookingId) return renderFeedbackShare(view, bookingId);
   if (sub === "attendance" && bookingId) return renderSessionAttendance(view, bookingId, false);
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();

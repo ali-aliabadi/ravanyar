@@ -5,6 +5,7 @@ const PAGE_SIZE = 20;
 const SUBJECTS = {
   session_note: "خلاصه یا پیش‌نویس جلسه",
   session_attendance: "وضعیت برگزاری جلسه",
+  shared_session_feedback: "امتیاز به‌اشتراک‌گذاشته‌شدهٔ جلسه",
   exercise: "تمرین بین جلسات",
   journal_share: "یادداشت به‌اشتراک‌گذاشته‌شده",
   referral: "خلاصهٔ ارجاع",

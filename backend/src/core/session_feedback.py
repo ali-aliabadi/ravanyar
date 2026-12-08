@@ -1,19 +1,45 @@
 """Private experience ratings for a client's finished bookings."""
 
 import json
+from dataclasses import dataclass
+from hashlib import sha256
 from uuid import UUID
 
 from django.db import transaction
 from django.utils import timezone
 
 from core import booking
-from core.access import authorize, seal, unseal
+from core.access import (
+    SESSION_FEEDBACK_SHARE_VERSION,
+    Grant,
+    authorize,
+    seal,
+    shared_session_feedback,
+    unseal,
+)
 from core.crypto import aad
-from core.errors import NotFoundError, WrongStateError
-from core.models import Account, Booking, BookingStatus, Purpose, Role, SessionFeedback
+from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
+from core.models import (
+    Account,
+    Booking,
+    BookingStatus,
+    Purpose,
+    Review,
+    Role,
+    SessionFeedback,
+    TherapistProfile,
+)
 from core.verification import require_role
 
 Ratings = dict[str, int | None]
+
+
+@dataclass(frozen=True)
+class Share:
+    ratings: Ratings
+    revision: str | None
+    active: bool
+    can_share: bool
 
 
 def available(session: Booking) -> bool:
@@ -35,18 +61,21 @@ def _location(identity: UUID) -> bytes:
     return aad("core_sessionfeedback", "score", identity)
 
 
-def _ratings(client: Account, row: SessionFeedback) -> Ratings:
-    grant = authorize(client, client, Purpose.SESSION_FEEDBACK)
+def _ratings(grant: Grant, client: Account, row: SessionFeedback) -> Ratings:
     stored: Ratings | int = json.loads(
         unseal(grant, client, _location(row.booking_id), bytes(row.score_ct))
     )
     return {"score": stored} if isinstance(stored, int) else stored
 
 
+def _own_ratings(client: Account, row: SessionFeedback) -> Ratings:
+    return _ratings(authorize(client, client, Purpose.SESSION_FEEDBACK), client, row)
+
+
 def read(client: Account, identity: UUID) -> Ratings:
     session = _finished(client, identity)
     feedback = SessionFeedback.objects.filter(booking=session).first()
-    return {"score": None} if feedback is None else _ratings(session.client, feedback)
+    return {"score": None} if feedback is None else _own_ratings(session.client, feedback)
 
 
 def _active_owner(client: Account) -> Account:
@@ -61,16 +90,20 @@ def write(client: Account, identity: UUID, scores: Ratings) -> None:
     session = _finished(client, identity)
     owner = _active_owner(client)
     existing = SessionFeedback.objects.filter(booking=session).first()
-    values = _ratings(owner, existing) if existing is not None else {}
+    previous = _own_ratings(owner, existing) if existing is not None else {}
+    values = previous.copy()
     for name, score in scores.items():
         if score is None:
             values.pop(name, None)
         else:
             values[name] = score
-    SessionFeedback.objects.update_or_create(
-        booking=session,
-        defaults={"score_ct": seal(owner, _location(identity), json.dumps(values).encode())},
-    )
+    if existing is not None and previous == values:
+        return
+    row = existing if existing is not None else SessionFeedback(booking=session)
+    row.score_ct = seal(owner, _location(identity), json.dumps(values).encode())
+    if row.shared_at is not None and row.share_withdrawn_at is None:
+        row.share_withdrawn_at = timezone.now()
+    row.save()
 
 
 @transaction.atomic
@@ -80,5 +113,90 @@ def remove(client: Account, identity: UUID) -> None:
     SessionFeedback.objects.filter(booking=session).delete()
 
 
-def forget(client: Account) -> None:
-    SessionFeedback.objects.filter(booking__client=client).delete()
+def _approved(session: Booking) -> bool:
+    return TherapistProfile.objects.filter(
+        account_id=session.slot.therapist_id,
+        account__is_active=True,
+        account__role=Role.THERAPIST,
+        status=Review.APPROVED,
+    ).exists()
+
+
+def _revision(row: SessionFeedback) -> str:
+    digest = sha256(bytes(row.score_ct))
+    if row.share_withdrawn_at is not None:
+        digest.update(row.share_withdrawn_at.isoformat().encode())
+    return digest.hexdigest()
+
+
+def _is_shared(row: SessionFeedback) -> bool:
+    return (
+        row.share_version == SESSION_FEEDBACK_SHARE_VERSION
+        and row.shared_at is not None
+        and row.share_withdrawn_at is None
+    )
+
+
+def share_state(client: Account, identity: UUID) -> Share:
+    session = _finished(client, identity)
+    row = SessionFeedback.objects.filter(booking=session).first()
+    if row is None:
+        return Share({"score": None}, None, False, False)
+    return Share(
+        _own_ratings(session.client, row), _revision(row), _is_shared(row), _approved(session)
+    )
+
+
+@transaction.atomic
+def share(client: Account, identity: UUID, version: str, revision: str) -> None:
+    session = _finished(client, identity)
+    active = list(
+        Account.objects.select_for_update()
+        .filter(pk__in=[client.pk, session.slot.therapist_id], is_active=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    row = SessionFeedback.objects.select_for_update().filter(booking=session).first()
+    if len(active) != 2 or row is None or not _approved(session):
+        raise WrongStateError
+    if version != SESSION_FEEDBACK_SHARE_VERSION:
+        raise OutdatedVersionError
+    if _is_shared(row):
+        return
+    if revision != _revision(row):
+        raise OutdatedVersionError
+    row.share_version = version
+    row.shared_at = timezone.now()
+    row.share_withdrawn_at = None
+    row.save(update_fields=["share_version", "shared_at", "share_withdrawn_at"])
+
+
+@transaction.atomic
+def withdraw(client: Account, identity: UUID) -> None:
+    session = _finished(client, identity)
+    _active_owner(client)
+    SessionFeedback.objects.filter(
+        booking=session, shared_at__isnull=False, share_withdrawn_at=None
+    ).update(share_withdrawn_at=timezone.now())
+
+
+def for_therapist(therapist: Account, identity: UUID) -> Ratings:
+    require_role(therapist, Role.THERAPIST)
+    row = (
+        shared_session_feedback(therapist)
+        .select_related("booking__client", "booking__slot")
+        .filter(pk=identity)
+        .first()
+    )
+    if row is None or not available(row.booking):
+        raise NotFoundError
+    owner = row.booking.client
+    grant = authorize(therapist, owner, Purpose.SHARED_SESSION_FEEDBACK, resource=identity)
+    return _ratings(grant, owner, row)
+
+
+def forget(account: Account) -> None:
+    SessionFeedback.objects.filter(booking__client=account).delete()
+    SessionFeedback.objects.filter(
+        booking__slot__therapist=account, shared_at__isnull=False, share_withdrawn_at=None
+    ).update(share_withdrawn_at=timezone.now())

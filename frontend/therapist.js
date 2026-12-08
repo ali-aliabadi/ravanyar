@@ -10,6 +10,7 @@ import { careGoalsPanel } from "./care-goals.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
 import { renderSessionAttendance } from "./session-attendance.js";
+import { renderSharedFeedback } from "./session-feedback.js";
 
 export const STATUS = {
   draft: ["پیش‌نویس", ""],
@@ -263,6 +264,7 @@ async function renderNotes(view, ctx) {
   const [, sub, booking] = location.hash.split("/");
   if (sub === "assessment" && booking) return renderAssessmentEditor(view, booking);
   if (sub === "attendance" && booking) return renderSessionAttendance(view, booking, true);
+  if (sub === "feedback" && booking) return renderSharedFeedback(view, booking);
   const panel = h("section", { class: "card" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel,
     careGoalsPanel({ therapist: true }));
@@ -281,9 +283,12 @@ async function renderNotes(view, ctx) {
     const attendance = closed && h("a", {
       class: "btn ghost small", href: `#notes/attendance/${encodeURIComponent(n.booking_id)}`,
     }, "وضعیت برگزاری");
+    const feedback = closed && h("a", {
+      class: "btn ghost small", href: `#notes/feedback/${encodeURIComponent(n.booking_id)}`,
+    }, "امتیاز مشترک");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
       n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
-      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment, attendance);
+      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment, attendance, feedback);
     return item;
   });
   panel.replaceChildren(items.length ? h("ul", { class: "docs" }, items)
