@@ -78,6 +78,10 @@ class Instructions(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
+class Handout(Schema):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
 class AttendanceCode(Schema):
     code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Fa-f0-9]{16}$")]
 
@@ -172,6 +176,24 @@ def own_instructions(request: HttpRequest, response: HttpResponse, identity: UUI
 @router.put("/therapist/workshops/{identity}/instructions", response={204: None})
 def write_instructions(request: HttpRequest, identity: UUID, payload: Instructions) -> Status[None]:
     workshops.write_instructions(current(request).account, identity, payload.text)
+    return Status(204, None)
+
+
+@router.get("/workshops/{identity}/handout", response=Handout)
+def attendee_handout(request: HttpRequest, response: HttpResponse, identity: UUID) -> Handout:
+    response["Cache-Control"] = "no-store"
+    return Handout(text=workshops.attendee_handout(current(request).account, identity))
+
+
+@router.get("/therapist/workshops/{identity}/handout", response=Handout)
+def own_handout(request: HttpRequest, response: HttpResponse, identity: UUID) -> Handout:
+    response["Cache-Control"] = "no-store"
+    return Handout(text=workshops.own_handout(current(request).account, identity))
+
+
+@router.put("/therapist/workshops/{identity}/handout", response={204: None})
+def write_handout(request: HttpRequest, identity: UUID, payload: Handout) -> Status[None]:
+    workshops.write_handout(current(request).account, identity, payload.text)
     return Status(204, None)
 
 

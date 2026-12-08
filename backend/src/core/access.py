@@ -8,7 +8,7 @@ rules to `authorize` and nowhere else.
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import F, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.utils import timezone
 
 from core.crypto import aad, decrypt, encrypt, unwrap
@@ -79,16 +79,26 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
     )
 
 
-def active_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
+def _published_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return WorkshopRegistration.objects.filter(
         client=client,
         client__role=Role.CLIENT,
         client__is_active=True,
         cancelled_at=None,
         workshop__published_at__isnull=False,
-        workshop__end_at__gt=timezone.now(),
         workshop__organizer__is_active=True,
         workshop__organizer__therapist_profile__status=Review.APPROVED,
+    )
+
+
+def active_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
+    return _published_workshop_seats(client).filter(workshop__end_at__gt=timezone.now())
+
+
+def handout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
+    return _published_workshop_seats(client).filter(
+        Q(workshop__end_at__gt=timezone.now()) | Q(attended_at__isnull=False),
+        workshop__organizer__role=Role.THERAPIST,
     )
 
 
@@ -134,6 +144,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
         return (
             resource is not None
             and active_workshop_seats(actor)
+            .filter(workshop_id=resource, workshop__organizer=subject)
+            .exists()
+        )
+    if purpose == Purpose.WORKSHOP_HANDOUT:
+        return (
+            resource is not None
+            and handout_workshop_seats(actor)
             .filter(workshop_id=resource, workshop__organizer=subject)
             .exists()
         )

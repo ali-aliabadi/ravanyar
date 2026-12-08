@@ -249,3 +249,41 @@ def test_workshop_rating_requires_completed_attendance_and_stays_private(
     assert save({"score": 5}) == 204
     assert app.delete("/api/me", **bearer(client)).status_code == 204
     assert not WorkshopRegistration.objects.filter(pk=seat.pk).exists()
+
+
+def test_workshop_handouts_stay_private_before_and_after_attendance(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, identity = published(sign_in, 682)
+    other_organizer, _ = published(sign_in, 683)
+    client, stranger = (sign_in(make_phone(number)) for number in (684, 685))
+    private = f"{LIST}/{identity}/handout"
+    editor = f"{OWN}/{identity}/handout"
+    reservation = f"{LIST}/{identity}/registration"
+    handout = {"text": "تمرین آموزشی ساختگی\nبخش دوم برگهٔ تمرین"}
+    app = Client()
+    assert (
+        app.put(editor, handout, "application/json", **bearer(other_organizer)).status_code == 404
+    )
+    assert app.put(editor, handout, "application/json", **bearer(organizer)).status_code == 204
+    workshop = Workshop.objects.get(pk=identity)
+    assert handout["text"].encode() not in bytes(workshop.handout_ct or b"")
+    assert get(private, client).status_code == 404
+    assert post(reservation, client).status_code == 204
+    assert get(private, stranger).status_code == 404
+    response = get(private, client)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json() == handout
+    assert handout["text"] not in str(get(LIST, client).json())
+    assert app.delete(reservation, **bearer(client)).status_code == 204
+    assert get(private, client).status_code == 404
+    assert post(reservation, client).status_code == 204
+    monkeypatch.setattr(timezone, "now", lambda: workshop.end_at + timedelta(minutes=1))
+    assert get(private, client).status_code == 404
+    WorkshopRegistration.objects.filter(workshop=workshop).update(attended_at=workshop.start_at)
+    assert get(private, client).json() == handout
+    assert app.delete(f"{OWN}/{identity}/publish", **bearer(organizer)).status_code == 204
+    assert get(private, client).status_code == 404
+    assert get(editor, organizer).json() == handout
+    assert app.delete("/api/me", **bearer(organizer)).status_code == 204
+    assert Workshop.objects.get(pk=identity).handout_ct is None

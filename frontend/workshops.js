@@ -1,6 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
 import { DELIVERY, registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
-import { workshopInstructions } from "./workshop-instructions.js";
+import { workshopHandout, workshopInstructions } from "./workshop-instructions.js";
 import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 import { workshopCertificate } from "./workshop-certificate.js";
 import { privateRating } from "./private-rating.js";
@@ -107,6 +107,7 @@ async function renderWorkshops(view, ctx) {
         && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, {
           edit: true, hybrid: item.delivery === "hybrid",
         }),
+      own && approved && workshopHandout(`${OWN}/${encodeURIComponent(item.id)}/handout`, true),
       own && approved && item.published_at && workshopRunning(item) && attendanceForm(item.id)));
     const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, text);
