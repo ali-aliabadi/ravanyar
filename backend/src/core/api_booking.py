@@ -6,9 +6,10 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, StringConstraints
 
 from core import booking, booking_calendar, session_attendance, session_feedback
+from core.access import SESSION_FEEDBACK_SHARE_VERSION
 from core.auth import current
 from core.models import Booking, BookingStatus, Slot
 
@@ -72,6 +73,19 @@ class FeedbackIn(FeedbackCriteria):
 
 class FeedbackOut(FeedbackCriteria):
     score: int | None
+
+
+class FeedbackShareIn(Schema):
+    version: Annotated[str, StringConstraints(max_length=32)]
+    revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class FeedbackShare(Schema):
+    ratings: FeedbackOut
+    version: str
+    revision: str | None
+    active: bool
+    can_share: bool
 
 
 class Attendance(Schema):
@@ -159,6 +173,47 @@ def remove_feedback(request: HttpRequest, response: HttpResponse, booking_id: UU
     response["Cache-Control"] = "no-store"
     session_feedback.remove(current(request).account, booking_id)
     return Status(204, None)
+
+
+@router.get("/me/bookings/{booking_id}/feedback/share", response=FeedbackShare, exclude_unset=True)
+def feedback_share(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> FeedbackShare:
+    response["Cache-Control"] = "no-store"
+    state = session_feedback.share_state(current(request).account, booking_id)
+    return FeedbackShare(
+        ratings=FeedbackOut.model_validate(state.ratings),
+        version=SESSION_FEEDBACK_SHARE_VERSION,
+        revision=state.revision,
+        active=state.active,
+        can_share=state.can_share,
+    )
+
+
+@router.put("/me/bookings/{booking_id}/feedback/share", response={204: None})
+def share_feedback(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: FeedbackShareIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_feedback.share(current(request).account, booking_id, payload.version, payload.revision)
+    return Status(204, None)
+
+
+@router.delete("/me/bookings/{booking_id}/feedback/share", response={204: None})
+def withdraw_feedback_share(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_feedback.withdraw(current(request).account, booking_id)
+    return Status(204, None)
+
+
+@router.get(
+    "/therapist/bookings/{booking_id}/shared-feedback", response=FeedbackOut, exclude_unset=True
+)
+def shared_feedback(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> FeedbackOut:
+    response["Cache-Control"] = "no-store"
+    return FeedbackOut.model_validate(
+        session_feedback.for_therapist(current(request).account, booking_id)
+    )
 
 
 @router.get("/me/bookings/{booking_id}/calendar")

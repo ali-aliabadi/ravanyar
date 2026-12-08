@@ -73,3 +73,43 @@ def test_session_feedback_accepts_optional_dimensions_and_legacy_data(
     )
     assert get(path, client).json() == {"score": 4, "punctuality": 4, "communication": 5}
     assert b"punctuality" not in bytes(SessionFeedback.objects.get(booking=booking).score_ct)
+
+
+def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, identity = session(sign_in, 852, timedelta(hours=-2))
+    other = sign_in(make_phone(854), role="therapist")
+    path = f"/api/me/bookings/{identity}/feedback"
+    share = f"{path}/share"
+    recipient = f"/api/therapist/bookings/{identity}/shared-feedback"
+    app = Client()
+    assert get(recipient, therapist).status_code == 404
+    assert get(recipient, client).status_code == 403
+    assert app.put(path, {"score": 4}, JSON, **bearer(client)).status_code == 204
+    ready = get(share, client).json()
+    approval = {key: ready[key] for key in ("version", "revision")}
+    assert ready["ratings"]["score"] == 4
+    assert get(recipient, therapist).status_code == 404
+    assert app.put(share, approval, JSON, **bearer(therapist)).status_code == 403
+    outdated = app.put(share, approval | {"version": "old"}, JSON, **bearer(client))
+    assert outdated.status_code == 422 and outdated.json() == {"detail": "outdated_version"}
+    assert app.put(share, approval, JSON, **bearer(client)).status_code == 204
+    assert app.put(path, {"score": 4}, JSON, **bearer(client)).status_code == 204
+    received = get(recipient, therapist)
+    assert received["Cache-Control"] == "no-store" and received.json() == {"score": 4}
+    assert get(recipient, other).status_code == 404
+    assert AccessLog.objects.filter(purpose=Purpose.SHARED_SESSION_FEEDBACK).exists()
+    assert app.put(path, {"score": 2}, JSON, **bearer(client)).status_code == 204
+    assert get(recipient, therapist).status_code == 404
+    stale = app.put(share, approval, JSON, **bearer(client))
+    assert stale.status_code == 422 and stale.json() == {"detail": "outdated_version"}
+    current = get(share, client).json()
+    assert current["ratings"]["score"] == 2 and current["active"] is False
+    newer = {key: current[key] for key in ("version", "revision")}
+    assert app.put(share, newer, JSON, **bearer(client)).status_code == 204
+    assert get(recipient, therapist).json() == {"score": 2}
+    assert app.delete(share, **bearer(client)).status_code == 204
+    assert get(recipient, therapist).status_code == 404
+    assert app.put(share, newer, JSON, **bearer(client)).status_code == 422
+    assert get(path, client).json() == {"score": 2}

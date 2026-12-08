@@ -26,6 +26,7 @@ from core.models import (
     ReferralStatus,
     Review,
     Role,
+    SessionFeedback,
     SessionNote,
     WorkshopRegistration,
 )
@@ -35,9 +36,11 @@ REFERRAL_VERSION = "referral-draft-1"
 SECOND_OPINION_VERSION = "second-opinion-draft-1"
 WRITTEN_OPINION_VERSION = "written-opinion-draft-1"
 OPINION_SHARE_VERSION = "share-written-opinion-draft-1"
+SESSION_FEEDBACK_SHARE_VERSION = "session-feedback-share-draft-1"
 VISIBLE_CLINICAL_READS = (
     Purpose.SESSION_NOTE,
     Purpose.SESSION_ATTENDANCE,
+    Purpose.SHARED_SESSION_FEEDBACK,
     Purpose.EXERCISE,
     Purpose.JOURNAL_SHARE,
     Purpose.REFERRAL,
@@ -105,6 +108,20 @@ def active_opinion_shares(therapist: Account) -> QuerySet[Referral]:
     )
 
 
+def shared_session_feedback(therapist: Account) -> QuerySet[SessionFeedback]:
+    return SessionFeedback.objects.filter(
+        booking__slot__therapist=therapist,
+        booking__slot__therapist__is_active=True,
+        booking__slot__therapist__role=Role.THERAPIST,
+        booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+        booking__client__is_active=True,
+        booking__status=BookingStatus.BOOKED,
+        share_version=SESSION_FEEDBACK_SHARE_VERSION,
+        shared_at__isnull=False,
+        share_withdrawn_at=None,
+    )
+
+
 def _published_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return WorkshopRegistration.objects.filter(
         client=client,
@@ -129,6 +146,11 @@ def handout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
 
 
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
+    if purpose == Purpose.SHARED_SESSION_FEEDBACK:
+        return (
+            resource is not None
+            and shared_session_feedback(actor).filter(pk=resource, booking__client=subject).exists()
+        )
     if purpose == Purpose.REFERRAL:
         return resource is not None and (
             actor.pk == subject.pk
