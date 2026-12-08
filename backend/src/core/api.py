@@ -32,6 +32,8 @@ class HealthOut(Health):
     test_mode: bool
     mock_staging: bool
     payment_sandbox: bool
+    payment_live: bool = False
+    payment_live_verification: bool = False
 
 
 class PhoneIn(Schema):
@@ -68,6 +70,7 @@ class MeOut(Schema):
     phone: str
     name: str  # SPEC-0004: the first name a therapist the client books sees; "" when not set
     has_sandbox_receipts: bool
+    has_live_receipts: bool = False
 
 
 class NameIn(Schema):
@@ -99,7 +102,7 @@ class AppointmentTimingOut(Schema):
     hours: int
 
 
-@router.get("/health", response=HealthOut, auth=None)
+@router.get("/health", response=HealthOut, auth=None, exclude_defaults=True)
 def health(request: HttpRequest) -> HealthOut:
     """Liveness and the client-visible staging capabilities."""
     return HealthOut(
@@ -107,6 +110,8 @@ def health(request: HttpRequest) -> HealthOut:
         test_mode=bool(settings.TEST_PHONES),
         mock_staging=settings.MOCK_STAGING,
         payment_sandbox=zarinpal.enabled(),
+        payment_live=zarinpal.appointment_mode() == zarinpal.Mode.LIVE,
+        payment_live_verification=zarinpal.live_enabled(),
     )
 
 
@@ -148,7 +153,7 @@ def logout(request: HttpRequest) -> Status[None]:
     return Status(204, None)
 
 
-@router.get("/me", response=MeOut)
+@router.get("/me", response=MeOut, exclude_defaults=True)
 def me(request: HttpRequest, response: HttpResponse) -> MeOut:
     response["Cache-Control"] = "no-store"
     account = current(request).account
@@ -157,7 +162,8 @@ def me(request: HttpRequest, response: HttpResponse) -> MeOut:
         role=account.role,
         phone=services.profile_phone(account),
         name=services.profile_name(account),
-        has_sandbox_receipts=checkout.has_receipts(account),
+        has_sandbox_receipts=checkout.has_receipts(account, zarinpal.Mode.SANDBOX),
+        has_live_receipts=checkout.has_receipts(account, zarinpal.Mode.LIVE),
     )
 
 

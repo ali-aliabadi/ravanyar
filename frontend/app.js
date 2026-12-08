@@ -71,6 +71,8 @@ let phone = "";
 let me = null;
 let mockStaging = false;
 let paymentSandbox = false;
+let paymentLive = false;
+let paymentLiveVerification = false;
 let resendTimer = 0;
 
 function show(name) {
@@ -116,7 +118,7 @@ async function route() {
   view.replaceChildren(h("p", { class: "view-state", role: "status" }, "در حال بارگذاری…"));
   show("view");
   try {
-    await tab.render(view, { me, mockStaging, paymentSandbox, rerender: route });
+    await tab.render(view, { me, mockStaging, paymentSandbox, paymentLive, paymentLiveVerification, rerender: route });
   } catch (err) {
     if (err.status === 401) return signedOut();
     view.replaceChildren(h("section", { class: "card view-state" },
@@ -297,6 +299,8 @@ async function withdraw(doc, btn) {
   });
 }
 
+const appointmentPaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-payments)(?:\/|$)/.test(hash);
+
 document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveJournal);
   window.addEventListener("pagehide", leaveRecordProfile);
@@ -305,6 +309,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
         || hash === "#record/assessments" || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
         || hash === "#guide/workplace" || hash === "#workplace"
+        || appointmentPaymentScreen(hash)
         || hash === "#workshops/registrations"
         || hash === "#marketplace/cart" || hash.startsWith("#marketplace/orders")
         || hash.startsWith("#marketplace/services")
@@ -321,6 +326,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash === "#guide/trusted-contact"
         || location.hash.startsWith("#guide/child-centres")
         || location.hash === "#guide/workplace" || tab === "#workplace"
+        || appointmentPaymentScreen(location.hash)
         || location.hash.startsWith("#guide/mentoring-requests/feedback/")
         || location.hash === "#marketplace/cart" || location.hash.startsWith("#marketplace/orders")
         || location.hash.startsWith("#marketplace/services")
@@ -420,6 +426,8 @@ document.addEventListener("DOMContentLoaded", () => {
   api("GET", "/health").then((health) => {
     mockStaging = Boolean(health?.mock_staging);
     paymentSandbox = Boolean(health?.payment_sandbox);
+    paymentLive = Boolean(health?.payment_live);
+    paymentLiveVerification = Boolean(health?.payment_live_verification);
     $("staging").hidden = !mockStaging && !health?.test_mode;
     $("role-admin").hidden = !health?.test_mode;
     if (mockStaging) {

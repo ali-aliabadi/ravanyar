@@ -24,3 +24,20 @@ def test_mock_staging_is_visible_without_an_allowlist() -> None:
         "mock_staging": True,
         "payment_sandbox": False,
     }
+
+
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID="synthetic",
+    ZARINPAL_LIVE_RETURN_URL="https://example.test/api/payments/zarinpal/return",
+    ZARINPAL_LIVE_BOOKING_CHECKOUT=True,
+)
+def test_health_reports_new_live_checkout_separately_from_verification() -> None:
+    app = Client()
+    health = app.get("/api/health").json()
+    assert health["payment_live"] and health["payment_live_verification"]
+    assert not health["payment_sandbox"]
+    with override_settings(ZARINPAL_LIVE_BOOKING_CHECKOUT=False):
+        paused = app.get("/api/health").json()
+        assert "payment_live" not in paused and paused["payment_live_verification"]

@@ -220,8 +220,8 @@ def receipts(client: Account) -> QuerySet[Checkout]:
     return _receipts(client).defer("authority_ct", "reference_ct").order_by("-created_at", "-id")
 
 
-def has_receipts(client: Account) -> bool:
-    return client.role == Role.CLIENT and _receipts(client).exists()
+def has_receipts(client: Account, mode: zarinpal.Mode) -> bool:
+    return client.role == Role.CLIENT and _receipts(client).filter(gateway_mode=mode).exists()
 
 
 def receipt(client: Account, checkout_id: UUID) -> tuple[Checkout, str]:
