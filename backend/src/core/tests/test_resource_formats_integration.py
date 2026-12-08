@@ -21,3 +21,8 @@ def test_catalog_exposes_formats_and_publisher_dates(sign_in: Callable[..., str]
     assert audio["format"] == "audio" and audio["topic"] == "sleep"
     assert audio["source_date"] == "2024-03-02" and audio["date_kind"] == "reviewed"
     assert audio["url"].startswith("https://www.nhs.uk/")
+    assert audio["audience"] == "general" and audio["difficulty"] == "introductory"
+    professional = catalog["community-mental-health"]
+    assert professional["audience"] == "professional" and professional["difficulty"] == "in_depth"
+    assert professional["url"] == "https://www.who.int/publications/i/item/9789240025707"
+    assert professional["source_date"] == "2021-06-09"

@@ -3,6 +3,8 @@ import { renderArts } from "./arts.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
 const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت" };
+const AUDIENCES = { general: "عمومی", professional: "متخصصان" };
+const LEVELS = { introductory: "مقدماتی", in_depth: "عمیق" };
 const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
 const PREFERENCES = "/me/explore-preferences";
 const PROGRESS = "/me/explore-progress";
@@ -47,6 +49,10 @@ async function renderExplore(view) {
     Object.entries(TOPICS).map(([value, label]) => h("option", { value }, label)));
   const format = h("select", {}, h("option", { value: "all" }, "همهٔ قالب‌ها"),
     Object.entries(FORMATS).map(([value, label]) => h("option", { value }, label)));
+  const audience = h("select", {}, h("option", { value: "all" }, "همهٔ مخاطبان"),
+    Object.entries(AUDIENCES).map(([value, label]) => h("option", { value }, label)));
+  const difficulty = h("select", {}, h("option", { value: "all" }, "همهٔ سطح‌ها"),
+    Object.entries(LEVELS).map(([value, label]) => h("option", { value }, label)));
   const recommended = h("option", { value: "recommended" }, "موضوع‌های انتخابی شما");
   const resources = h("section", { class: "directory-grid", "aria-label": "منابع آموزشی", "aria-live": "polite" });
   const choices = Object.entries(TOPICS).map(([value, label]) => {
@@ -62,7 +68,8 @@ async function renderExplore(view) {
   const preferences = h("details", { class: "card" }, h("summary", {}, "تنظیم پیشنهادها"), form);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
     h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی")),
-    preferences, h("div", { class: "card stack" }, field("موضوع", topic), field("قالب", format)), resources);
+    preferences, h("div", { class: "card explore-filters" }, field("موضوع", topic), field("قالب", format),
+      field("مخاطب", audience), field("سطح مطالعه", difficulty)), resources);
   const [catalog, settings, reading] = await Promise.all([
     api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
   ]);
@@ -110,16 +117,19 @@ async function renderExplore(view) {
   function filter() {
     const matching = catalog.filter((resource) => {
       if (format.value !== "all" && format.value !== resource.format) return false;
+      if (audience.value !== "all" && audience.value !== resource.audience) return false;
+      if (difficulty.value !== "all" && difficulty.value !== resource.difficulty) return false;
       if (topic.value === "recommended") return saved.has(resource.topic);
       return topic.value === "all" || resource.topic === topic.value;
     });
     if (!matching.length) {
-      resources.replaceChildren(h("p", { class: "muted" }, "منبعی با این موضوع و قالب پیدا نشد."));
+      resources.replaceChildren(h("p", { class: "muted" }, "منبعی با فیلترهای انتخابی پیدا نشد."));
       return;
     }
     resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack", "data-resource": resource.id },
       h("div", {}, h("h2", {}, resource.title),
-        h("small", { class: "muted" }, [resource.publisher, resource.language, FORMATS[resource.format]].filter(Boolean).join("، "))),
+        h("small", { class: "muted" }, [resource.publisher, resource.language, FORMATS[resource.format]].filter(Boolean).join("، ")),
+        h("div", {}, h("small", { class: "muted" }, [AUDIENCES[resource.audience], LEVELS[resource.difficulty]].filter(Boolean).join("، ")))),
       resource.source_date && h("small", { class: "muted" },
         resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
         h("time", { datetime: resource.source_date }, SOURCE_DATE.format(new Date(resource.source_date)))),
@@ -154,8 +164,7 @@ async function renderExplore(view) {
     }
   }
 
-  topic.addEventListener("change", filter);
-  format.addEventListener("change", filter);
+  for (const select of [topic, format, audience, difficulty]) select.addEventListener("change", filter);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     busy(save, () => persist(choices.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value)));
