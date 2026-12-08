@@ -7,6 +7,7 @@ import { privateRating } from "./private-rating.js";
 import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 import { workshopOrganizerRoster } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
+import { workshopAgenda } from "./workshop-agenda.js";
 import { STUDY_CASE_TITLES } from "./study-cases.js";
 
 const PUBLIC = "/workshops";
@@ -169,6 +170,7 @@ async function renderWorkshops(view, ctx) {
       own ? controls(item, page) : registrationControls(item, () => load(currentPage), ctx.paymentSandbox),
       own && approved && !item.published_at && Date.parse(item.start_at) > Date.now()
         && caseEditor(item, () => load(page)),
+      own && approved && Date.parse(item.start_at) > Date.now() && workshopAgenda(item.id, true),
       own && approved && item.published_at && Date.parse(item.end_at) > Date.now()
         && workshopOrganizerRoster(item.id),
       own && approved && Date.parse(item.end_at) > Date.now()
