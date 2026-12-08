@@ -101,6 +101,16 @@ def record_feedback(client: Account, code: str, version: str, helpful: bool) -> 
     workplace_feedback.record(program, client, helpful)
 
 
+def feedback_report(admin: Account, identity: UUID) -> workplace_feedback.Band:
+    require_role(admin, Role.ADMIN)
+    program = WorkplaceProgram.objects.filter(pk=identity, feedback_key_ct__isnull=False).first()
+    if program is None:
+        raise NotFoundError
+    if program.retired_at is None:
+        raise WrongStateError
+    return workplace_feedback.band(program)
+
+
 def _future(program_id: UUID) -> QuerySet[WorkplaceActivity]:
     return WorkplaceActivity.objects.filter(
         program_id=program_id, end_at__gt=timezone.now()

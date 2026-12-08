@@ -2,6 +2,12 @@ import { api, busy, chip, confirmAction, download, faDateTime, field, h, tehranI
 
 const ADMIN = "/admin/workplace-programs";
 const SIZE = 20;
+const FEEDBACK_BANDS = {
+  suppressed: "برای نمایش گزارش، پاسخ‌های هر گزینه باید به حداقل تعداد برسند.",
+  mostly_helpful: "برنامه برای بیشتر پاسخ‌دهندگان مفید بود.",
+  mixed: "دیدگاه پاسخ‌دهندگان دربارهٔ مفید بودن برنامه متفاوت بود.",
+  mostly_unhelpful: "بیشتر پاسخ‌دهندگان برنامه را مفید ندانستند.",
+};
 
 function activityList(entries, action) {
   return h("ul", { class: "docs" }, entries.map((item) =>
@@ -123,6 +129,19 @@ function scheduleEditor(program) {
   return panel;
 }
 
+function feedbackReport(program) {
+  const summary = h("summary", {}, "گزارش کلی بازخورد");
+  const content = h("p", { "aria-live": "polite" });
+  const panel = h("details", {}, summary, content);
+  panel.addEventListener("toggle", () => {
+    if (panel.open && !content.textContent) busy(summary, async () => {
+      const report = await api("GET", `${ADMIN}/${encodeURIComponent(program.id)}/feedback-report`);
+      if (panel.isConnected) content.textContent = FEEDBACK_BANDS[report.band];
+    });
+  });
+  return panel;
+}
+
 async function renderAdmin(view) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const issued = h("div", { "aria-live": "polite" });
@@ -174,6 +193,7 @@ async function renderAdmin(view) {
       h("p", { class: "learning-text", dir: "auto" }, item.overview),
       h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire),
       item.collects_feedback && h("small", {}, "بازخورد اختیاری برنامه"),
+      item.retired_at && item.collects_feedback && feedbackReport(item),
       !item.retired_at && scheduleEditor(item));
   }
 

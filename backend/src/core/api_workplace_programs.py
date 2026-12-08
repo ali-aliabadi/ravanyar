@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StrictBool, StringConstraints
 
-from core import workplace_programs
+from core import workplace_feedback, workplace_programs
 from core.auth import current
 from core.models import WorkplaceActivity, WorkplaceProgram
 
@@ -65,6 +65,10 @@ class FeedbackIn(InviteCode):
     helpful: StrictBool
 
 
+class FeedbackReport(Schema):
+    band: workplace_feedback.Band
+
+
 @router.get("/admin/workplace-programs", response=list[AdminProgram])
 @paginate(PageNumberPagination, page_size=20)
 def program_list(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkplaceProgram]:
@@ -118,6 +122,14 @@ def feedback(request: HttpRequest, response: HttpResponse, payload: FeedbackIn) 
         current(request).account, payload.code, payload.version, payload.helpful
     )
     return Status(204, None)
+
+
+@router.get("/admin/workplace-programs/{identity}/feedback-report", response=FeedbackReport)
+def feedback_report(request: HttpRequest, response: HttpResponse, identity: UUID) -> FeedbackReport:
+    response["Cache-Control"] = "no-store"
+    return FeedbackReport(
+        band=workplace_programs.feedback_report(current(request).account, identity)
+    )
 
 
 @router.get("/admin/workplace-programs/{identity}/schedule", response=list[ScheduledActivity])
