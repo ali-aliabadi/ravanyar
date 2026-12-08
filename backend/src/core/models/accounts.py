@@ -30,6 +30,7 @@ class Account(AbstractBaseUser):
     reading_progress_ct = models.BinaryField(null=True)
     record_profile_ct = models.BinaryField(null=True)
     trusted_contact_ct = models.BinaryField(null=True)
+    marketplace_cart_ct = models.BinaryField(null=True)
     appointment_sms_hours = models.PositiveSmallIntegerField(
         default=24, choices=((2, "2"), (24, "24"))
     )
@@ -90,6 +91,7 @@ class Purpose(models.TextChoices):
     APPOINTMENT_SUPPORT = "appointment_support"
     MENTOR_FEEDBACK = "mentor_feedback"
     LEARNING_PURCHASE = "learning_purchase"
+    MARKETPLACE_CART = "marketplace_cart"
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder
     SESSION_NOTE = "session_note"  # SPEC-0005: a therapist reads a session's transcript or draft
     JOURNAL = "journal"

@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_validator
 
-from core import marketplace
+from core import marketplace, marketplace_cart
 from core.auth import current
 from core.models import CatalogProduct, ProductKind
 
@@ -86,6 +86,39 @@ class QualityReviewIn(ListingRevision):
 
 class ReportState(ListingRevision):
     flagged: StrictBool
+
+
+class CartQuantity(Schema):
+    quantity: Annotated[int, Field(strict=True, ge=1, le=9)] | None = None
+
+
+class CartItem(Schema):
+    id: UUID
+    quantity: int
+    title: str | None
+    price_rial: int | None
+
+
+@router.get("/me/marketplace-cart", response=list[CartItem])
+def cart(request: HttpRequest, response: HttpResponse) -> list[marketplace_cart.Item]:
+    response["Cache-Control"] = "no-store"
+    return marketplace_cart.items(current(request).account)
+
+
+@router.put("/me/marketplace-cart/{identity}", response={204: None})
+def set_cart_item(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: CartQuantity
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_cart.set_item(current(request).account, identity, payload.quantity)
+    return Status(204, None)
+
+
+@router.delete("/me/marketplace-cart/{identity}", response={204: None})
+def remove_cart_item(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_cart.remove_item(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.get("/marketplace", response=list[ProductOut])
