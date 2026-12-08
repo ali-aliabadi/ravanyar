@@ -2,10 +2,9 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import NotRequired, TypedDict
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -15,13 +14,11 @@ from django.utils import timezone
 from core.access import Grant, authorize, seal, unseal
 from core.booking import SESSION
 from core.crypto import aad
-from core.errors import BadDeadlineError, NotFoundError, WrongStateError
+from core.errors import NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
+from core.planner_dates import tehran_today, validate_deadline
 from core.resources import CATALOG, Resource, ResourceId
 from core.verification import require_role
-
-_TEHRAN = ZoneInfo("Asia/Tehran")
-_DEADLINE_HORIZON = timedelta(days=60)
 
 
 class Payload(TypedDict):
@@ -91,10 +88,7 @@ def assign(
     due_on: date | None = None,
 ) -> UUID:
     booking = _finished_session(therapist, booking_id)
-    if due_on is not None:
-        today = timezone.localdate(timezone=_TEHRAN)
-        if not today <= due_on <= today + _DEADLINE_HORIZON:
-            raise BadDeadlineError
+    validate_deadline(due_on)
     # Account deletion locks its account row before removing exercises.
     accounts = {
         account.pk: account
@@ -124,7 +118,7 @@ def _page(
     if not selected:
         return [], page.count
     grant = authorize(actor, owner, Purpose.EXERCISE)
-    today = timezone.localdate(timezone=_TEHRAN)
+    today = tehran_today()
     items = []
     for entry in selected:
         payload = _payload(grant, owner, entry)

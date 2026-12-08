@@ -85,6 +85,7 @@ class Purpose(models.TextChoices):
     JOURNAL_SHARE = "journal_share"
     EXERCISE = "exercise"
     EXPLORE = "explore"
+    PLANNER = "planner"
 
 
 class Decision(models.TextChoices):

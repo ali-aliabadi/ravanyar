@@ -390,6 +390,7 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
 .checks input { width: auto; margin: 0; }
 .explore-topics { margin-block-start: 1rem; border: 0; padding: 0; }
 .explore-topics legend { margin-block-end: 0.5rem; }
+.planner-form { margin-block-start: 1rem; }
 
 /* SPEC-0005: the call screen, and session summaries */
 .stage { position: relative; }

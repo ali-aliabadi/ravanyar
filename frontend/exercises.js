@@ -1,13 +1,11 @@
-import { api, busy, chip, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
+import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
 import { resourceLink } from "./explore.js";
+import { dayLabel, deadlineOptions } from "./planner-dates.js";
 
 const MINE = "/me/exercises";
 const ASSIGNED = "/therapist/exercises";
 const PAGE_SIZE = 20; // matches the server paginator
 const sessionLabel = (date) => `${faDay(date)}، ساعت ${faTime(date)}`;
-const dayLabel = (date) => faDay(tehranIso(date, "12:00"));
-const DAY_MS = 86_400_000;
-const DEADLINE_HORIZON = 60; // matches exercises.py
 
 async function renderExercises(view, { me }) {
   const therapist = me.role === "therapist";
@@ -68,12 +66,8 @@ async function renderExercises(view, { me }) {
   const text = h("textarea", { rows: 4, dir: "auto", required: true, maxlength: 2000 });
   const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
     catalog.map((item) => h("option", { value: item.id }, item.title)));
-  const now = Date.now();
-  const due = h("select", { name: "due_on" }, h("option", { value: "" }, "بدون مهلت"),
-    Array.from({ length: DEADLINE_HORIZON + 1 }, (_, days) => {
-      const date = tehranDay(now + days * DAY_MS);
-      return h("option", { value: date }, dayLabel(date));
-    }));
+  const due = h("select", { name: "due_on" });
+  deadlineOptions(due);
   resource.addEventListener("change", () => { text.required = !resource.value; });
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
   const form = h("form", { class: "stack" }, field("متن تمرین", text),

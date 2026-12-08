@@ -1,0 +1,80 @@
+from datetime import date
+from typing import Annotated
+from uuid import UUID
+
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from pydantic import Field, StrictBool, StringConstraints
+
+from core import planner
+from core.auth import current
+from core.planner import Priority
+
+router = Router()
+Page = Annotated[int, Field(ge=1)]
+
+
+class TaskId(Schema):
+    id: UUID
+
+
+class TaskIn(Schema):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    priority: Priority = Priority.NORMAL
+    due_on: date | None = None
+
+
+class TaskOut(TaskIn, TaskId):
+    complete: bool
+
+
+class TaskPage(Schema):
+    items: list[TaskOut]
+    count: int
+
+
+class CompletionIn(Schema):
+    complete: StrictBool
+
+
+@router.get("/me/planner/tasks", response=TaskPage)
+def tasks(
+    request: HttpRequest, response: HttpResponse, page: Page = 1, week: date | None = None
+) -> TaskPage:
+    response["Cache-Control"] = "no-store"
+    items, count = planner.page(current(request).account, page, week)
+    return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
+
+
+@router.post("/me/planner/tasks", response={201: TaskId})
+def create(request: HttpRequest, response: HttpResponse, payload: TaskIn) -> Status[TaskId]:
+    response["Cache-Control"] = "no-store"
+    identity = planner.create(
+        current(request).account, payload.title, payload.priority, payload.due_on
+    )
+    return Status(201, TaskId(id=identity))
+
+
+@router.put("/me/planner/tasks/{task_id}", response={204: None})
+def edit(
+    request: HttpRequest, response: HttpResponse, task_id: UUID, payload: TaskIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    planner.edit(current(request).account, task_id, payload.title, payload.priority, payload.due_on)
+    return Status(204, None)
+
+
+@router.put("/me/planner/tasks/{task_id}/completion", response={204: None})
+def complete(
+    request: HttpRequest, response: HttpResponse, task_id: UUID, payload: CompletionIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    planner.complete(current(request).account, task_id, payload.complete)
+    return Status(204, None)
+
+
+@router.delete("/me/planner/tasks/{task_id}", response={204: None})
+def delete(request: HttpRequest, response: HttpResponse, task_id: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    planner.delete(current(request).account, task_id)
+    return Status(204, None)
