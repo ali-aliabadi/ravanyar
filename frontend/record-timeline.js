@@ -1,11 +1,14 @@
 import { api, busy, faDateTime, h } from "./lib.js";
 
 const PAGE_SIZE = 20;
+const referralLink = (event) => `#referrals/${encodeURIComponent(event.entry_id)}`;
 const SECTIONS = {
   session_note: ["تأیید خلاصهٔ جلسه", (event) => `#record/note/${encodeURIComponent(event.booking_id)}`],
   assessment: ["ثبت ارزیابی", () => "#record/assessments"],
   goal: ["تعریف هدف درمان", () => "#record/goals"],
   exercise: ["تعیین تمرین", () => "#exercises"],
+  referral_shared: ["شروع دسترسی ارجاع", referralLink],
+  referral_ended: ["پایان دسترسی ارجاع", referralLink],
 };
 
 export async function renderRecordTimeline(view) {
