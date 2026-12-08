@@ -461,3 +461,55 @@ def test_workshop_reservation_records_current_participation_rules(
     )
     assert post(path, client).status_code == 204
     assert get(MY, client).json()["items"][0]["participation_at"] is None
+
+
+def test_workshop_breakout_round_is_scoped_to_live_assigned_groups(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer = therapist(sign_in, 955)
+    attendee = sign_in(make_phone(956))
+    outsider = sign_in(make_phone(957))
+    other_organizer = therapist(sign_in, 958)
+    now = timezone.now().replace(microsecond=0)
+    start = now + timedelta(minutes=5)
+    identity = post(
+        OWN,
+        organizer,
+        {
+            "title": "کارگاه گروهی ساختگی",
+            "description": "معرفی نمونه",
+            "delivery": "online",
+            "start_at": start.isoformat(),
+            "end_at": (start + timedelta(minutes=12)).isoformat(),
+            "capacity": 2,
+            "group_size": 2,
+        },
+    ).json()["id"]
+    assert post(f"{OWN}/{identity}/publish", organizer).status_code == 204
+    assert post(f"{LIST}/{identity}/registration", attendee, ACKNOWLEDGEMENT).status_code == 204
+    owner = f"{OWN}/{identity}/breakout-round"
+    participant = f"{LIST}/{identity}/breakout-round"
+    assert post(owner, organizer, {"minutes": 15}).status_code == 409
+    assert get(participant, attendee).json()["ends_at"] is None
+    assert get(participant, outsider).status_code == 404
+    monkeypatch.setattr(timezone, "now", lambda: start)
+    assert post(owner, other_organizer, {"minutes": 15}).status_code == 404
+    assert post(owner, organizer, {"minutes": 90}).status_code == 422
+    assert post(owner, organizer, {"minutes": 15}).status_code == 204
+    round_state = get(owner, organizer)
+    assert round_state["Cache-Control"] == "no-store"
+    assert round_state.json()["can_start"] is False
+    visible = get(participant, attendee)
+    assert visible["Cache-Control"] == "no-store"
+    ends_at = Workshop.objects.get(pk=identity).breakout_round_ends_at
+    assert ends_at == start + timedelta(minutes=12)
+    assert visible.json()["ends_at"] == round_state.json()["ends_at"]
+    assert post(owner, organizer, {"minutes": 5}).status_code == 204
+    assert Workshop.objects.get(pk=identity).breakout_round_ends_at == ends_at
+    app = Client()
+    assert app.delete(owner, **bearer(organizer)).status_code == 204
+    assert get(participant, attendee).json()["ends_at"] is None
+    assert post(owner, organizer, {"minutes": 5}).status_code == 204
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=5))
+    assert get(participant, attendee).json()["ends_at"] is None
+    assert get(owner, organizer).json()["can_start"] is True

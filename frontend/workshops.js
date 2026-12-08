@@ -6,6 +6,7 @@ import { workshopCertificate } from "./workshop-certificate.js";
 import { privateRating } from "./private-rating.js";
 import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 import { workshopOrganizerRoster } from "./workshop-roster.js";
+import { workshopRound } from "./workshop-round.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -153,6 +154,8 @@ async function renderWorkshops(view, ctx) {
       own && approved && workshopHandout(`${OWN}/${encodeURIComponent(item.id)}/handout`, true),
       own && approved && item.group_size && Date.parse(item.end_at) > Date.now()
         && workshopBreakoutExercise(`${OWN}/${encodeURIComponent(item.id)}/breakout-exercise`, true),
+      own && approved && item.group_size && item.published_at && workshopRunning(item)
+        && workshopRound(item.id, true),
       own && approved && item.published_at && workshopRunning(item) && attendanceForm(item.id)));
     const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, text);

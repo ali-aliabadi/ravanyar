@@ -40,6 +40,7 @@ class Workshop(models.Model):
     instructions_ct = models.BinaryField(null=True)
     handout_ct = models.BinaryField(null=True)
     breakout_ct = models.BinaryField(null=True)
+    breakout_round_ends_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (

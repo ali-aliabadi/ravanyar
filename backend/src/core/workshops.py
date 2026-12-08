@@ -166,7 +166,8 @@ def withdraw(owner: Account, identity: UUID) -> None:
     workshop = _one(owner, identity)
     if workshop.published_at is not None:
         workshop.published_at = None
-        workshop.save(update_fields=["published_at"])
+        workshop.breakout_round_ends_at = None
+        workshop.save(update_fields=["published_at", "breakout_round_ends_at"])
         workshop.registrations.update(roster_name_ct=None, roster_version="", roster_shared_at=None)
 
 
@@ -312,7 +313,11 @@ def forget(owner: Account) -> None:
     prior = list(seats.values_list("workshop_id", flat=True))
     seats.delete()
     Workshop.objects.filter(organizer=owner).update(
-        published_at=None, instructions_ct=None, handout_ct=None, breakout_ct=None
+        published_at=None,
+        instructions_ct=None,
+        handout_ct=None,
+        breakout_ct=None,
+        breakout_round_ends_at=None,
     )
     Workshop.objects.filter(registrations__isnull=True).filter(
         Q(organizer=owner) | Q(pk__in=prior, organizer__is_active=False)
