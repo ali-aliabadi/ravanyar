@@ -1,4 +1,5 @@
 import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from "./lib.js";
+import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases } from "./learning-pack-checkout.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -20,15 +21,24 @@ function card(pack, controls) {
       h("p", { class: "learning-text", dir: "auto" }, pack.outline)), controls);
 }
 
-export async function renderLearningPacks(view, admin) {
+export async function renderLearningPacks(view, admin, sandbox) {
   const identity = location.hash.slice(HASH.length + 1);
+  if (!admin && identity === "purchases") return renderPackPurchases(view);
+  if (!admin && identity.startsWith("purchases/")) {
+    const [, purchase, action] = identity.split("/");
+    if (/^[0-9a-f-]{36}$/i.test(purchase)) return renderPackPurchase(view, purchase, {
+      sandbox, fromGateway: action === "return", showLesson: action === "lesson",
+    });
+  }
   if (!admin && /^[0-9a-f-]{36}$/i.test(identity)) return renderLesson(view, identity);
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const editor = admin && editorialForm(load);
   let latest = 0;
   view.replaceChildren(h("div", { class: "hero" },
     h("h1", {}, admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار"),
-    h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه")), list);
+    h("div", { class: "row" },
+      h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه"),
+      !admin && h("a", { class: "btn ghost small", href: PACK_PURCHASES }, "خریدهای آزمایشی من"))), list);
   if (editor) list.before(editor.section);
 
   async function load(page = 1) {
@@ -48,6 +58,7 @@ export async function renderLearningPacks(view, admin) {
 }
 
 function learnerLink(pack) {
+  if (pack.sandbox_checkout_available) return packCheckout(pack, offerTerms(pack));
   if (pack.price_rial) return h("p", { class: "muted" }, "خرید آنلاین هنوز فعال نیست.");
   return pack.free_access && h("div", { class: "row" },
     h("a", { class: "btn ghost small", href: `${HASH}/${pack.id}` }, "درس رایگان"),
