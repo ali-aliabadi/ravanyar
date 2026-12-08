@@ -10,7 +10,7 @@ from django.db.models import QuerySet
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from core import workplace_feedback
+from core import workplace_feedback, workplace_needs
 from core.calendar_files import CalendarSlot, private_schedule
 from core.crypto import blind_index
 from core.errors import BadTimeError, NotFoundError, OutdatedVersionError, WrongStateError
@@ -31,6 +31,8 @@ class OpenProgram:
     schedule: list[WorkplaceActivity]
     feedback_version: str | None = None
     feedback_submitted: bool | None = None
+    needs_version: str | None = None
+    needs_submitted: bool | None = None
 
 
 def _index(code: str) -> str:
@@ -39,7 +41,12 @@ def _index(code: str) -> str:
 
 @transaction.atomic
 def issue(
-    admin: Account, title: str, overview: str, *, collect_feedback: bool = False
+    admin: Account,
+    title: str,
+    overview: str,
+    *,
+    collect_feedback: bool = False,
+    collect_needs: bool = False,
 ) -> IssuedInvite:
     require_role(admin, Role.ADMIN)
     code = token_urlsafe(24)
@@ -48,13 +55,15 @@ def issue(
     )
     if collect_feedback:
         workplace_feedback.prepare(program)
+    if collect_needs:
+        workplace_needs.prepare(program)
     return IssuedInvite(program.pk, code)
 
 
 def list_programs(admin: Account) -> QuerySet[WorkplaceProgram]:
     require_role(admin, Role.ADMIN)
     return WorkplaceProgram.objects.defer(
-        "invite_index", "feedback_key_ct", "feedback_tally_ct"
+        "invite_index", "feedback_key_ct", "feedback_tally_ct", "needs_key_ct", "needs_tally_ct"
     ).order_by("-created_at", "-id")
 
 
@@ -74,18 +83,24 @@ def _invited(client: Account, code: str) -> QuerySet[WorkplaceProgram]:
 
 
 def open_program(client: Account, code: str) -> OpenProgram:
-    program = _invited(client, code).only("title", "overview", "feedback_version").first()
+    program = (
+        _invited(client, code)
+        .only("title", "overview", "feedback_version", "needs_version")
+        .first()
+    )
     if program is None:
         raise NotFoundError
     schedule = list(_future(program.pk))
-    if program.feedback_version != workplace_feedback.VERSION:
-        return OpenProgram(program.title, program.overview, schedule)
+    feedback = program.feedback_version == workplace_feedback.VERSION
+    needs = program.needs_version == workplace_needs.VERSION
     return OpenProgram(
         program.title,
         program.overview,
         schedule,
-        program.feedback_version,
-        workplace_feedback.submitted(program, client),
+        feedback_version=program.feedback_version if feedback else None,
+        feedback_submitted=workplace_feedback.submitted(program, client) if feedback else None,
+        needs_version=program.needs_version if needs else None,
+        needs_submitted=workplace_needs.submitted(program, client) if needs else None,
     )
 
 
@@ -109,6 +124,18 @@ def feedback_report(admin: Account, identity: UUID) -> workplace_feedback.Band:
     if program.retired_at is None:
         raise WrongStateError
     return workplace_feedback.band(program)
+
+
+@transaction.atomic
+def record_need(client: Account, code: str, version: str, topic: workplace_needs.Topic) -> None:
+    program = _invited(client, code).select_for_update().first()
+    if program is None:
+        raise NotFoundError
+    if not program.needs_version:
+        raise WrongStateError
+    if version != workplace_needs.VERSION or version != program.needs_version:
+        raise OutdatedVersionError
+    workplace_needs.record(program, client, topic)
 
 
 def _future(program_id: UUID) -> QuerySet[WorkplaceActivity]:

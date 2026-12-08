@@ -14,6 +14,9 @@ class WorkplaceProgram(models.Model):
     feedback_key_ct = models.BinaryField(null=True)
     feedback_tally_ct = models.BinaryField(null=True)
     feedback_version = models.CharField(max_length=32, default="", blank=True)
+    needs_key_ct = models.BinaryField(null=True)
+    needs_tally_ct = models.BinaryField(null=True)
+    needs_version = models.CharField(max_length=32, default="", blank=True)
 
     class Meta:
         constraints = (
@@ -21,6 +24,11 @@ class WorkplaceProgram(models.Model):
                 condition=Q(feedback_key_ct__isnull=True, feedback_tally_ct__isnull=True)
                 | Q(feedback_key_ct__isnull=False, feedback_tally_ct__isnull=False),
                 name="workplace_feedback_key_matches_tally",
+            ),
+            models.CheckConstraint(
+                condition=Q(needs_key_ct__isnull=True, needs_tally_ct__isnull=True)
+                | Q(needs_key_ct__isnull=False, needs_tally_ct__isnull=False),
+                name="workplace_needs_key_matches_tally",
             ),
         )
 
