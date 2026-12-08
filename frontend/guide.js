@@ -7,6 +7,7 @@ const GUIDES = {
   client: {
     title: "راهنمای شروع برای مراجعان",
     steps: [
+      ["ورود و پذیرش اسناد", "با شمارهٔ همراه و کد ورود وارد شوید. شرایط استفاده و سیاست حریم خصوصی را در بخش حساب مرور کنید.", "account"],
       ["درمانگر خود را پیدا کنید", "تخصص، هزینه و زمان‌های آزاد درمانگران تأییدشده را بررسی کنید.", "find"],
       ["نوبت خود را مدیریت کنید", "پس از رزرو، زمان جلسه و گزینه‌های لغو یا جابه‌جایی را در نوبت‌های من ببینید.", "bookings"],
       ["آمادهٔ جلسه شوید", "از ۱۰ دقیقه پیش از شروع می‌توانید وارد شوید و پیش از اتصال دسترسی دوربین و میکروفون را بررسی کنید.", "bookings"],
@@ -24,6 +25,18 @@ const GUIDES = {
   },
 };
 
+function introduction(role) {
+  const label = role === "client" ? "ویدئوی معرفی برای مراجعان" : "ویدئوی معرفی برای درمانگران";
+  const video = h("video", { controls: true, playsinline: true, preload: "none", "aria-label": label });
+  const section = h("details", { class: "card intro-video" }, h("summary", {}, label),
+    h("p", { class: "muted" }, "۳۶ ثانیه، بدون صدا. راهنمای نوشتاری در ادامه آمده است."), video);
+  section.addEventListener("toggle", () => {
+    if (section.open && !video.hasAttribute("src")) video.src = `/media/${role}-intro.mp4`;
+    if (!section.open) video.pause();
+  });
+  return section;
+}
+
 export const guide = {
   id: "guide",
   label: "راهنمای شروع",
@@ -38,6 +51,7 @@ export const guide = {
           h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
           h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
           h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"))),
+      introduction(me.role),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),
       h("section", { class: "card stack" }, h("h2", {}, "نصب روان‌یار"),
