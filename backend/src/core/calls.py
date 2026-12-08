@@ -11,9 +11,9 @@ from uuid import UUID
 from django.utils import timezone
 
 from core import notes, rooms
-from core.booking import CLOSES, OPENS
-from core.errors import NotFoundError, WrongStateError
-from core.models import Account, Booking, BookingStatus, Role
+from core.booking import CLOSES, OPENS, participant
+from core.errors import WrongStateError
+from core.models import Account, BookingStatus
 
 
 @dataclass(frozen=True)
@@ -24,21 +24,8 @@ class Call:
     assistant: bool  # both agreed to the AI summary, so the note-taker may join
 
 
-def _party(account: Account, booking_id: UUID) -> tuple[Booking, str]:
-    found = Booking.objects.select_related("client", "slot__therapist").filter(pk=booking_id)
-    if account.role == Role.CLIENT:
-        booking, role = found.filter(client=account).first(), "client"
-    elif account.role == Role.THERAPIST:
-        booking, role = found.filter(slot__therapist=account).first(), "therapist"
-    else:
-        booking, role = None, ""
-    if booking is None:
-        raise NotFoundError
-    return booking, role
-
-
 def join(account: Account, booking_id: UUID) -> Call:
-    booking, role = _party(account, booking_id)
+    booking, role = participant(account, booking_id)
     start, now = booking.slot.start_at, timezone.now()
     if booking.status != BookingStatus.BOOKED or not start - OPENS <= now < start + CLOSES:
         raise WrongStateError

@@ -16,7 +16,7 @@ import { tabs as therapistTabs } from "./therapist.js";
 // from the API once versions change more than once.
 const VERSIONS = { terms: "terms-draft-0", privacy: "privacy-draft-0" };
 // SPEC-0005: optional, off until given; mirrors OPTIONAL_CONSENTS in backend settings.
-const OPTIONAL = { session_ai: "session-ai-draft-0" };
+const OPTIONAL = { session_ai: "session-ai-draft-1" };
 
 const DOCS = {
   terms: {
@@ -34,7 +34,7 @@ const DOCS = {
   },
   session_ai: {
     title: "خلاصهٔ هوشمند جلسه (اختیاری)",
-    body: "اگر شما و طرف مقابل جلسه هر دو این گزینه را روشن کنید، یک دستیار یادداشت وارد " +
+    body: "اگر هر دو نفر این گزینه را روشن کرده باشید و جداگانه برای همان نوبت رضایت بدهید، یک دستیار یادداشت وارد " +
       "جلسهٔ آنلاین می‌شود. صدای گفت‌وگو تکه‌تکه برای سرویس Gemini شرکت Google فرستاده " +
       "می‌شود تا به متن تبدیل و خلاصه شود؛ نام، شماره یا مشخصات شما همراه آن فرستاده " +
       "نمی‌شود و صدا جایی ذخیره نمی‌شود. خلاصه ابتدا فقط به درمانگر نشان داده می‌شود و پس از " +

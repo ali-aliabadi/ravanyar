@@ -12,6 +12,7 @@ from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from core import session_consent
 from core.access import authorize, seal, unseal
 from core.booking import CLOSES, OPENS
 from core.crypto import aad
@@ -20,8 +21,6 @@ from core.models import (
     Account,
     Booking,
     BookingStatus,
-    Consent,
-    Document,
     NoteStatus,
     Purpose,
     Role,
@@ -38,17 +37,10 @@ def _where(booking_id: UUID, column: str) -> bytes:
     return aad("core_sessionnote", column, booking_id)
 
 
-def consented(account: Account) -> bool:
-    version = settings.OPTIONAL_CONSENTS[Document.SESSION_AI]
-    return Consent.objects.filter(
-        account=account, document=Document.SESSION_AI, version=version, withdrawn_at=None
-    ).exists()
-
-
 def assisted(booking: Booking) -> bool:
-    """The assistant may listen: Gemini is configured and both people agreed, now."""
-    return bool(settings.GEMINI_API_KEY) and all(
-        consented(a) for a in (booking.client, booking.slot.therapist)
+    """The assistant may listen if both participants agreed to this booking."""
+    return bool(settings.GEMINI_API_KEY) and (
+        booking.status == BookingStatus.BOOKED and session_consent.both_enabled(booking)
     )
 
 
@@ -124,9 +116,11 @@ def draft(booking_id: UUID, summary: str) -> None:
     found = note.first()
     if found is None:
         return
-    found.summary_ct = seal(found.booking.client, _where(booking_id, "summary"), summary.encode())
-    found.status, found.drafted_at = NoteStatus.DRAFTED, timezone.now()
-    found.save(update_fields=["summary_ct", "status", "drafted_at"])
+    note.update(
+        summary_ct=seal(found.booking.client, _where(booking_id, "summary"), summary.encode()),
+        status=NoteStatus.DRAFTED,
+        drafted_at=timezone.now(),
+    )
 
 
 def _therapists(therapist: Account) -> QuerySet[SessionNote]:

@@ -58,8 +58,12 @@ def allowed(booking_id: UUID) -> bool:
     return listening and notes.assisted(booking)
 
 
-def _ask[T](work: str, call: Callable[[T], str], arg: T) -> str | None:
+def _ask[T](
+    work: str, call: Callable[[T], str], arg: T, permitted: Callable[[], bool]
+) -> str | None:
     for attempt in range(TRIES):
+        if not permitted():
+            return None
         try:
             return call(arg)
         except gemini.GeminiError:
@@ -72,7 +76,9 @@ def hear(booking_id: UUID, speaker: str, pcm: bytes, offset: int) -> bool:
     """One piece. False means stop listening: consent is gone or the note is."""
     if not allowed(booking_id):
         return False
-    text = _ask("transcribe", gemini.transcribe, to_wav(pcm))
+    text = _ask("transcribe", gemini.transcribe, to_wav(pcm), lambda: allowed(booking_id))
+    if not allowed(booking_id):
+        return False
     said = (
         lines(text, speaker, offset)
         if text is not None
@@ -83,8 +89,12 @@ def hear(booking_id: UUID, speaker: str, pcm: bytes, offset: int) -> bool:
 
 def finish(booking_id: UUID) -> None:
     """The session is over: draft the summary, or drop a note where nothing was said."""
+    if not allowed(booking_id):
+        return
     transcript = notes.transcript_for_summary(booking_id)
     if not transcript:
         SessionNote.objects.filter(pk=booking_id, status=NoteStatus.LISTENING).delete()
         return
-    notes.draft(booking_id, _ask("summary", gemini.summarise, transcript) or "")
+    summary = _ask("summary", gemini.summarise, transcript, lambda: allowed(booking_id))
+    if allowed(booking_id):
+        notes.draft(booking_id, summary or "")

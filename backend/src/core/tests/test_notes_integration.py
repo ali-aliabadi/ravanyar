@@ -13,7 +13,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core import assistant, gemini, notes
-from core.models import AccessLog, Account, Purpose, SessionNote, Slot
+from core.models import AccessLog, Account, Purpose, SessionAiConsent, SessionNote, Slot
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
@@ -26,6 +26,21 @@ SAID = "[00:02] حالم بهتر است"  # an invented line
 def agree(*tokens: str) -> None:
     for token in tokens:
         assert post("/api/me/consents", token, AI).status_code == 201
+
+
+def booking_consent(booking_id: str, token: str, enabled: bool, version: str | None = None) -> Any:
+    return Client().put(
+        f"/api/bookings/{booking_id}/ai-consent",
+        {"enabled": enabled, "version": version},
+        JSON,
+        **bearer(token),
+    )
+
+
+def agree_to_booking(booking_id: str, *tokens: str) -> None:
+    agree(*tokens)
+    for token in tokens:
+        assert booking_consent(booking_id, token, True, AI["version"]).status_code == 200
 
 
 @pytest.fixture
@@ -64,19 +79,62 @@ def test_session_ai_consent_is_optional(sign_in: Callable[..., str]) -> None:
 
 def test_assistant_joins_only_with_both_consents(sign_in: Callable[..., str]) -> None:
     therapist, client, booking_id = session(sign_in, 822, timedelta(minutes=5))
-    agree(client)
+    assert booking_consent(booking_id, client, True, AI["version"]).status_code == 409
+    agree(client, therapist)
     assert notes.rooms_to_join() == []
     assert get(f"/api/bookings/{booking_id}/call", client).json()["assistant"] is False
-    agree(therapist)
+    assert booking_consent(booking_id, client, True, "old-version").status_code == 422
+    assert booking_consent(booking_id, client, True, AI["version"]).status_code == 200
+    assert notes.rooms_to_join() == []
+    assert booking_consent(booking_id, therapist, True, AI["version"]).status_code == 200
     assert [str(b.pk) for b in notes.rooms_to_join()] == [booking_id]
     assert get(f"/api/bookings/{booking_id}/call", therapist).json()["assistant"] is True
+    outsider = sign_in(make_phone(887))
+    assert get(f"/api/bookings/{booking_id}/ai-consent", outsider).status_code == 404
+    assert booking_consent(booking_id, outsider, False).status_code == 404
+
+
+def test_booking_withdrawal_erases_the_note_and_prevents_restart(
+    sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
+) -> None:
+    therapist, client, booking_id = session(sign_in, 888, timedelta(minutes=5))
+    agree_to_booking(booking_id, client, therapist)
+    pk = listened(booking_id)
+    receipt = booking_consent(booking_id, client, False)
+    assert receipt.status_code == 200 and receipt["Cache-Control"] == "no-store"
+    assert receipt.json() == {"version": AI["version"], "active": False, "can_enable": False}
+    assert not SessionNote.objects.filter(pk=pk).exists()
+    assert SessionAiConsent.objects.filter(booking_id=pk, withdrawn_at__isnull=False).count() == 1
+    assert booking_consent(booking_id, client, True, AI["version"]).status_code == 409
+    assert notes.rooms_to_join() == []
+    assert get(f"/api/bookings/{booking_id}/call", client).status_code == 200
+
+
+def test_gemini_retry_stops_after_booking_withdrawal(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, booking_id = session(sign_in, 890, timedelta(minutes=5))
+    agree_to_booking(booking_id, client, therapist)
+    pk = UUID(booking_id)
+    notes.start(pk)
+    requests = []
+
+    def refuse(wav: bytes) -> str:
+        requests.append(len(wav))
+        assert booking_consent(booking_id, therapist, False).status_code == 200
+        raise gemini.GeminiError
+
+    monkeypatch.setattr("core.gemini.transcribe", refuse)
+    monkeypatch.setattr("core.assistant.time.sleep", lambda _: None)
+    assert not assistant.hear(pk, "client", b"\0\0" * 16, 0)
+    assert len(requests) == 1
 
 
 def test_transcript_is_ciphertext_and_sent_without_identifiers(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 824, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     pk = UUID(booking_id)
     notes.start(pk)
     assert assistant.hear(pk, "client", b"\0\0" * 16, 60)
@@ -91,7 +149,7 @@ def test_draft_is_for_the_therapist_only(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 826, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     listened(booking_id)
     assert get(f"/api/bookings/{booking_id}/note", client).status_code == 404
     note = get(f"/api/bookings/{booking_id}/note", therapist).json()
@@ -110,7 +168,7 @@ def test_confirm_shares_summary_and_drops_transcript(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 828, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     listened(booking_id)
     path = f"/api/bookings/{booking_id}/note"
     put = Client().put(path, {"summary": " ویرایش‌شده "}, JSON, **bearer(therapist))
@@ -129,7 +187,7 @@ def test_discard_erases_draft_without_restarting_assistant(
 ) -> None:
     therapist, client, booking_id = session(sign_in, 884, timedelta(minutes=5))
     unrelated = sign_in(make_phone(886), role="therapist")
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     pk = listened(booking_id)
     path = f"/api/bookings/{booking_id}/note"
     app = Client()
@@ -154,7 +212,7 @@ def test_withdrawal_drops_unconfirmed(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 830, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     pk = UUID(booking_id)
     notes.start(pk)
     assert assistant.hear(pk, "client", b"\0\0" * 16, 0)
@@ -169,7 +227,7 @@ def test_unconfirmed_notes_expire(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 832, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     listened(booking_id)
     assert notes.expire() == 0
     Slot.objects.update(start_at=timezone.now() - timedelta(days=15))
@@ -180,7 +238,7 @@ def test_notes_are_private_to_the_pair(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 834, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     listened(booking_id)
     other = sign_in(make_phone(836), role="therapist")
     stranger = sign_in(make_phone(837))
@@ -197,7 +255,7 @@ def test_failed_piece_is_retried_then_marked(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     therapist, client, booking_id = session(sign_in, 838, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     calls: list[int] = []
 
     def fail(parts: list[dict[str, Any]]) -> str:
@@ -219,7 +277,7 @@ def test_deletion_removes_notes(
     sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
 ) -> None:
     therapist, client, booking_id = session(sign_in, 840, timedelta(minutes=5))
-    agree(client, therapist)
+    agree_to_booking(booking_id, client, therapist)
     listened(booking_id)
     Client().delete("/api/me", **bearer(client))
     assert not SessionNote.objects.exists()
