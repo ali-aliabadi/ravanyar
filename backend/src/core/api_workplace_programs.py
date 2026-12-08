@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StrictBool, StringConstraints
 
-from core import workplace_feedback, workplace_programs
+from core import workplace_feedback, workplace_needs, workplace_programs
 from core.auth import current
 from core.models import WorkplaceActivity, WorkplaceProgram
 
@@ -26,14 +26,20 @@ class AdminProgram(Overview):
     id: UUID
     retired_at: datetime | None
     collects_feedback: bool = False
+    collects_needs: bool = False
 
     @staticmethod
     def resolve_collects_feedback(program: WorkplaceProgram) -> bool:
         return bool(program.feedback_version)
 
+    @staticmethod
+    def resolve_collects_needs(program: WorkplaceProgram) -> bool:
+        return bool(program.needs_version)
+
 
 class IssueIn(Overview):
     collect_feedback: StrictBool = False
+    collect_needs: StrictBool = False
 
 
 class InviteCode(Schema):
@@ -58,11 +64,18 @@ class InvitedProgram(Overview):
     schedule: list[Activity] = Field(default_factory=list)
     feedback_version: str | None = None
     feedback_submitted: bool | None = None
+    needs_version: str | None = None
+    needs_submitted: bool | None = None
 
 
 class FeedbackIn(InviteCode):
     version: Annotated[str, StringConstraints(max_length=32)]
     helpful: StrictBool
+
+
+class NeedsIn(InviteCode):
+    version: Annotated[str, StringConstraints(max_length=32)]
+    topic: workplace_needs.Topic
 
 
 class FeedbackReport(Schema):
@@ -88,6 +101,7 @@ def issue(
             payload.title,
             payload.overview,
             collect_feedback=payload.collect_feedback,
+            collect_needs=payload.collect_needs,
         ),
     )
 
@@ -120,6 +134,15 @@ def feedback(request: HttpRequest, response: HttpResponse, payload: FeedbackIn) 
     response["Cache-Control"] = "no-store"
     workplace_programs.record_feedback(
         current(request).account, payload.code, payload.version, payload.helpful
+    )
+    return Status(204, None)
+
+
+@router.post("/workplace-programs/needs", response={204: None})
+def record_need(request: HttpRequest, response: HttpResponse, payload: NeedsIn) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    workplace_programs.record_need(
+        current(request).account, payload.code, payload.version, payload.topic
     )
     return Status(204, None)
 

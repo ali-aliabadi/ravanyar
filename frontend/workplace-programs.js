@@ -1,4 +1,5 @@
 import { api, busy, chip, confirmAction, download, faDateTime, field, h, tehranIso } from "./lib.js";
+import { trainingNeedsSurvey } from "./workplace-needs.js";
 
 const ADMIN = "/admin/workplace-programs";
 const SIZE = 20;
@@ -74,6 +75,7 @@ export function renderWorkplaceGuide(view) {
         program.schedule?.length > 0 && h("section", { class: "stack" },
           h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule), calendar),
         program.feedback_version && programFeedback(program, invitation),
+        program.needs_version && trainingNeedsSurvey(program, invitation),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
           h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))));
@@ -148,10 +150,12 @@ async function renderAdmin(view) {
   const title = h("input", { maxlength: 120, required: true, dir: "auto" });
   const overview = h("textarea", { rows: 4, maxlength: 1600, required: true, dir: "auto" });
   const feedback = h("input", { type: "checkbox" });
+  const needs = h("input", { type: "checkbox" });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ساخت کد دعوت");
   const form = h("form", { class: "stack" }, field("نام برنامه", title), field("معرفی آموزشی", overview,
     "فقط متن آموزشی بنویسید. نام کارکنان، اطلاعات سازمانی محرمانه یا جزئیات پرونده‌ها را وارد نکنید."),
-    h("div", { class: "checks" }, h("label", {}, feedback, "دریافت بازخورد اختیاری دعوت‌شدگان")),
+    h("div", { class: "checks" }, h("label", {}, feedback, "دریافت بازخورد اختیاری دعوت‌شدگان"),
+      h("label", {}, needs, "پرسش اختیاری دربارهٔ موضوع آموزش بعدی")),
     h("div", {}, save));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "برنامه‌های محل کار")),
     h("details", { class: "card" }, h("summary", {}, "برنامهٔ تازه"), form), issued, list);
@@ -160,7 +164,8 @@ async function renderAdmin(view) {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const payload = { title: title.value.trim(), overview: overview.value.trim(), collect_feedback: feedback.checked };
+    const payload = { title: title.value.trim(), overview: overview.value.trim(),
+      collect_feedback: feedback.checked, collect_needs: needs.checked };
     busy(save, async () => {
       const invite = await api("POST", ADMIN, payload);
       if (!form.isConnected) return;
@@ -193,6 +198,7 @@ async function renderAdmin(view) {
       h("p", { class: "learning-text", dir: "auto" }, item.overview),
       h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire),
       item.collects_feedback && h("small", {}, "بازخورد اختیاری برنامه"),
+      item.collects_needs && h("small", {}, "پرسش موضوع آموزش بعدی"),
       item.retired_at && item.collects_feedback && feedbackReport(item),
       !item.retired_at && scheduleEditor(item));
   }

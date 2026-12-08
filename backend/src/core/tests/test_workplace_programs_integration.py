@@ -212,3 +212,40 @@ def test_only_closed_programs_with_enough_responses_in_each_group_have_a_report(
         expected = "mostly_helpful" if program == eligible else "suppressed"
         assert result.json() == {"band": expected}
         assert get(path, admin).json() == result.json()
+
+
+def test_workplace_needs_vote_is_invited_optional_and_one_time(
+    sign_in: Callable[..., str],
+) -> None:
+    from core import workplace_needs
+
+    admin_phone = make_phone(1126)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    client = sign_in(make_phone(1127))
+    another = sign_in(make_phone(1128))
+    body = {"title": "Synthetic programme", "overview": "Educational overview"}
+    invite = post(ADMIN, admin, body | {"collect_needs": True, "collect_feedback": True}).json()
+    plain = post(ADMIN, admin, body).json()
+    endpoint = "/api/workplace-programs/needs"
+    data = {"code": invite["code"], "version": workplace_needs.VERSION, "topic": "communication"}
+    assert post(endpoint, admin, data).status_code == 403
+    assert post(endpoint, client, data | {"code": "x" * 32}).status_code == 404
+    assert post(endpoint, client, data | {"code": plain["code"]}).status_code == 409
+    assert post(endpoint, client, data | {"version": "old"}).status_code == 422
+    assert post(endpoint, client, data | {"topic": "other"}).status_code == 422
+    opened = post(REDEEM, client, {"code": invite["code"]}).json()
+    assert opened["needs_version"] == workplace_needs.VERSION and not opened["needs_submitted"]
+    assert post(endpoint, client, data).status_code == 204
+    assert post(endpoint, client, data | {"topic": "workload"}).status_code == 204
+    assert post(endpoint, another, data | {"topic": "workload"}).status_code == 204
+    opened = post(REDEEM, client, {"code": invite["code"]}).json()
+    assert opened["needs_submitted"] and not opened["feedback_submitted"]
+    assert "topic" not in opened and "tally" not in opened
+    program = WorkplaceProgram.objects.get(pk=invite["id"])
+    assert workplace_needs.tally(program) == {"communication": 1, "workload": 1, "teamwork": 0}
+    assert program.needs_tally_ct is not None
+    assert b"communication" not in bytes(program.needs_tally_ct)
+    assert Client().delete(f"{ADMIN}/{program.pk}/invite", **bearer(admin)).status_code == 204
+    assert post(endpoint, client, data).status_code == 404
+    assert not WorkplaceFeedbackReceipt.objects.filter(program=program).exists()
