@@ -152,6 +152,12 @@ def test_workshop_calendar_is_private_and_requires_an_upcoming_registration(
     assert "SUMMARY:Workshop" in lines
     assert "CLASS:PRIVATE" in lines
     assert "TRIGGER:-PT30M" in lines
+    at_start = get(f"{access}?minutes_before=0", client)
+    assert "TRIGGER:PT0S" in at_start.content.decode()
+    early = get(f"{access}?minutes_before=60", client)
+    assert "TRIGGER:-PT60M" in early.content.decode()
+    assert get(f"{access}?minutes_before=121", client).status_code == 422
+    assert get(f"{access}?minutes_before=60", other).status_code == 404
     assert workshop.title not in result.content.decode()
     assert identity not in result.content.decode()
     app = Client()
