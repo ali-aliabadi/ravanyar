@@ -9,7 +9,15 @@ from django.db.models import QuerySet
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad
 from core.errors import AccessDeniedError, BadAudioError, NotFoundError
-from core.models import Account, JournalAudioFormat, JournalEntry, JournalShare, Purpose, Role
+from core.models import (
+    Account,
+    JournalAudioFormat,
+    JournalEntry,
+    JournalShare,
+    MoodCheckIn,
+    Purpose,
+    Role,
+)
 from core.verification import require_role
 
 AUDIO_LIMIT = 2 * 1024 * 1024
@@ -119,3 +127,4 @@ def delete(owner: Account, entry_id: UUID) -> None:
 def forget(owner: Account) -> None:
     JournalShare.objects.filter(booking__slot__therapist=owner).delete()
     JournalEntry.objects.filter(owner=owner).delete()
+    MoodCheckIn.objects.filter(owner=owner).delete()

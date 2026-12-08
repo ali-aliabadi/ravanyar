@@ -54,3 +54,19 @@ class JournalShare(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class MoodCheckIn(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    owner = models.ForeignKey(Account, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    day_index = models.CharField(max_length=64)
+    label_ct = models.BinaryField()
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(fields=["owner", "day_index"], name="one_mood_per_day"),
+        )
+
+    def __str__(self) -> str:
+        return str(self.pk)
