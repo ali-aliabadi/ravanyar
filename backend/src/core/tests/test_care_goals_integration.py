@@ -6,6 +6,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core.models import Booking, CareGoal, Slot
+from core.planner_dates import tehran_today
 from core.tests.conftest import bearer
 from core.tests.test_call_integration import get, post, session
 
@@ -91,3 +92,34 @@ def test_preparation_only_opens_the_authors_existing_goals(sign_in: Callable[...
     assert post(route, author, {"text": TEXT}).status_code == 409
     Booking.objects.filter(pk=upcoming.pk).update(status="cancelled")
     assert get(route, author).status_code == 409
+
+
+def test_care_goal_review_date_is_encrypted_and_legacy_state_updates_preserve_it(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking_id = session(sign_in, 901, timedelta(hours=-2))
+    path = f"{THERAPIST}/{booking_id}"
+    today = tehran_today()
+    due = (today + timedelta(days=3)).isoformat()
+    invalid = (today - timedelta(days=1)).isoformat()
+    assert post(path, therapist, {"text": TEXT, "review_on": invalid}).status_code == 422
+    entry = post(path, therapist, {"text": TEXT, "review_on": due})
+    assert entry.status_code == 201
+    identity = entry.json()["id"]
+    assert get(ME, client).json()["items"][0]["review_on"] == due
+    assert get(path, therapist).json()["items"][0]["review_on"] == due
+    assert due.encode() not in bytes(CareGoal.objects.get(pk=identity).payload_ct)
+    app = Client()
+    item = f"{THERAPIST}/{identity}/status"
+    assert app.put(item, {"state": "reached"}, JSON, **bearer(therapist)).status_code == 204
+    assert get(ME, client).json()["items"][0]["review_on"] == due
+    newer = (today + timedelta(days=4)).isoformat()
+    payload = {"state": "active", "review_on": newer}
+    assert app.put(item, payload, JSON, **bearer(client)).status_code == 403
+    assert app.put(item, payload, JSON, **bearer(therapist)).status_code == 204
+    assert get(ME, client).json()["items"][0]["review_on"] == newer
+    assert (
+        app.put(item, {"state": "active", "review_on": None}, JSON, **bearer(therapist)).status_code
+        == 204
+    )
+    assert "review_on" not in get(ME, client).json()["items"][0]

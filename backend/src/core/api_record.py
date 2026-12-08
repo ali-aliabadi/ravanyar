@@ -44,6 +44,7 @@ class TrustedContactOut(Schema):
 
 class GoalIn(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=280)]
+    review_on: date | None = None
 
 
 class GoalId(Schema):
@@ -52,6 +53,7 @@ class GoalId(Schema):
 
 class GoalUpdate(Schema):
     state: care_goals.State
+    review_on: date | None = None
 
 
 class GoalOut(GoalIn, GoalId, GoalUpdate):
@@ -139,13 +141,13 @@ def _goal_page(items: list[care_goals.Entry], count: int) -> GoalPage:
     return GoalPage(items=[GoalOut.model_validate(item) for item in items], count=count)
 
 
-@router.get("/me/record/goals", response=GoalPage)
+@router.get("/me/record/goals", response=GoalPage, exclude_defaults=True)
 def client_goals(request: HttpRequest, response: HttpResponse, page: Page = 1) -> GoalPage:
     response["Cache-Control"] = "no-store"
     return _goal_page(*care_goals.for_client(current(request).account, page))
 
 
-@router.get("/therapist/care-goals/{booking_id}", response=GoalPage)
+@router.get("/therapist/care-goals/{booking_id}", response=GoalPage, exclude_defaults=True)
 def session_goals(
     request: HttpRequest, response: HttpResponse, booking_id: UUID, page: Page = 1
 ) -> GoalPage:
@@ -155,13 +157,19 @@ def session_goals(
 
 @router.post("/therapist/care-goals/{booking_id}", response={201: GoalId})
 def add_goal(request: HttpRequest, booking_id: UUID, payload: GoalIn) -> Status[GoalId]:
-    goal = care_goals.create(current(request).account, booking_id, payload.text)
+    goal = care_goals.create(current(request).account, booking_id, payload.text, payload.review_on)
     return Status(201, GoalId(id=goal))
 
 
 @router.put("/therapist/care-goals/{goal_id}/status", response={204: None})
 def change_goal(request: HttpRequest, goal_id: UUID, payload: GoalUpdate) -> Status[None]:
-    care_goals.change(current(request).account, goal_id, payload.state)
+    care_goals.change(
+        current(request).account,
+        goal_id,
+        payload.state,
+        payload.review_on,
+        update_review="review_on" in payload.model_fields_set,
+    )
     return Status(204, None)
 
 
