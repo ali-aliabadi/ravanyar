@@ -3,11 +3,12 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from django.test import Client
 from django.utils import timezone
 
 from core import notes
 from core.models import Booking, NoteStatus, Review, SessionNote, Slot, TherapistProfile
-from core.tests.conftest import make_phone
+from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -60,3 +61,49 @@ def test_manual_summary_respects_existing_draft_and_approval(
     TherapistProfile.objects.update(status=Review.APPROVED)
     assert post(f"{path}/manual", therapist, {"summary": SUMMARY}).status_code == 204
     assert get(path, client).json()["summary"] == SUMMARY
+
+
+def test_confirmed_follow_up_is_private_and_an_older_editor_preserves_it(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, identity = session(sign_in, 911, timedelta(hours=-2))
+    other = sign_in(make_phone(913))
+    path = f"/api/bookings/{identity}/note"
+    focus = "مرور موضوع جلسه بعد در این داده ساختگی"
+    app = Client()
+    assert (
+        post(f"{path}/manual", therapist, {"summary": SUMMARY, "follow_up": focus}).status_code
+        == 204
+    )
+    response = get(path, client)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json()["follow_up"] == focus
+    assert get(path, therapist).json()["follow_up"] == focus
+    assert get(path, other).status_code == 404
+    stored = SessionNote.objects.get(pk=UUID(identity))
+    assert stored.follow_up_ct is not None and focus.encode() not in bytes(stored.follow_up_ct)
+    assert (
+        app.put(
+            path, {"summary": "خلاصهٔ به‌روز"}, "application/json", **bearer(therapist)
+        ).status_code
+        == 204
+    )
+    assert get(path, client).json()["follow_up"] == focus
+    TherapistProfile.objects.filter(account_id=stored.booking.slot.therapist_id).update(
+        status=Review.REJECTED
+    )
+    assert get(path, therapist).status_code == 404
+    assert (
+        app.put(path, {"summary": SUMMARY}, "application/json", **bearer(therapist)).status_code
+        == 404
+    )
+    assert get(path, client).json()["follow_up"] == focus
+    TherapistProfile.objects.filter(account_id=stored.booking.slot.therapist_id).update(
+        status=Review.APPROVED
+    )
+    edited = app.put(
+        path, {"summary": SUMMARY, "follow_up": ""}, "application/json", **bearer(therapist)
+    )
+    assert edited.status_code == 204 and "follow_up" not in get(path, client).json()
+    stored.refresh_from_db()
+    assert stored.follow_up_ct is None

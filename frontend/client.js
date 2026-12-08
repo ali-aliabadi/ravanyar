@@ -138,7 +138,9 @@ const summaryButton = (b) => h("button", { class: "btn ghost small", onclick: (e
   const btn = e.currentTarget;
   busy(btn, async () => {
     const note = await api("GET", `/bookings/${b.id}/note`);
-    btn.replaceWith(h("div", { class: "note" }, h("strong", {}, "خلاصهٔ جلسه"), h("p", {}, note.summary)));
+    btn.replaceWith(h("div", { class: "note stack" }, h("strong", {}, "خلاصهٔ جلسه"), h("p", {}, note.summary),
+      note.follow_up && h("div", {}, h("strong", {}, "پیگیری جلسهٔ بعد"),
+        h("p", { class: "exercise-text", dir: "auto" }, note.follow_up))));
   });
 } }, "خلاصهٔ جلسه");
 

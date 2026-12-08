@@ -105,6 +105,7 @@ class SessionNote(models.Model):
     # One sealed piece per five minutes of one speaker, so appending never decrypts the rest.
     transcript_ct = ArrayField(models.BinaryField(), default=list)
     summary_ct = models.BinaryField(null=True)
+    follow_up_ct = models.BinaryField(null=True)
     status = models.CharField(
         max_length=16, choices=NoteStatus.choices, default=NoteStatus.LISTENING
     )
