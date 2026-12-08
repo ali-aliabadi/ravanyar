@@ -1,8 +1,26 @@
-import { api, busy, chip, confirmAction, fa, field, h, tehranDay } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay } from "./lib.js";
 import { currentWeek, dayLabel, deadlineOptions, shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
+
+function agendaList({ appointments, exercises }) {
+  const rows = appointments.map(({ start_at }) => ({
+    day: tehranDay(start_at),
+    node: h("li", {}, h("a", { href: "#bookings" }, "جلسه"), " · ",
+      h("time", { datetime: start_at }, `${faDay(start_at)}، ${faTime(start_at)}`)),
+  }));
+  rows.push(...exercises.map((item) => ({
+    day: item.due_on,
+    node: h("li", {}, h("a", { href: "#exercises", dir: "auto" }, item.label || "تمرین"), " · ",
+      h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
+      item.complete && chip("انجام‌شده", "ok")),
+  })));
+  rows.sort((first, second) => first.day.localeCompare(second.day));
+  return h("section", { class: "stack" }, h("h2", {}, "جلسه‌ها و مهلت تمرین‌ها"),
+    rows.length ? h("ul", { class: "docs" }, rows.map(({ node }) => node))
+      : h("p", { class: "muted" }, "جلسه یا مهلت تمرینی در این هفته نیست."));
+}
 
 async function renderPlanner(view) {
   const listing = h("div", { class: "stack", "aria-live": "polite" });
@@ -133,13 +151,17 @@ async function renderPlanner(view) {
     const request = ++latest;
     const query = new URLSearchParams({ page: String(number) });
     if (week) query.set("week", week);
-    const { items, count } = await api("GET", `${PATH}?${query}`);
+    const [{ items, count }, agenda] = await Promise.all([
+      api("GET", `${PATH}?${query}`),
+      week ? api("GET", `/me/planner/agenda?week=${encodeURIComponent(week)}`) : null,
+    ]);
     if (request !== latest || !panel.isConnected) return;
     if (number > 1 && (number - 1) * PAGE_SIZE >= count) return load(number - 1);
     page = number;
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    listing.replaceChildren(items.length ? h("ul", { class: "docs" }, items.map(taskRow))
+    listing.replaceChildren(...(agenda ? [agendaList(agenda)] : []),
+      items.length ? h("ul", { class: "docs" }, items.map(taskRow))
       : h("p", { class: "muted" }, week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
     h("div", { class: "row" }, number > 1 && go(number - 1, "صفحهٔ قبل"),
       number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")));

@@ -39,6 +39,14 @@ class Entry:
     overdue: bool
 
 
+@dataclass(frozen=True)
+class Deadline:
+    id: UUID
+    due_on: date
+    complete: bool
+    label: str
+
+
 def _location(entry: Exercise) -> bytes:
     return aad("core_exercise", "payload", entry.pk)
 
@@ -143,6 +151,32 @@ def _page(
 def client_page(client: Account, number: int) -> tuple[list[Entry], int]:
     require_role(client, Role.CLIENT)
     return _page(client, client, Exercise.objects.filter(booking__client=client), number)
+
+
+def deadlines(
+    client: Account, earliest_assignment: datetime, start: datetime, end: datetime
+) -> list[Deadline]:
+    require_role(client, Role.CLIENT)
+    exercises = list(
+        Exercise.objects.filter(
+            booking__client=client,
+            created_at__gte=earliest_assignment,
+            created_at__lt=end,
+        ).order_by("created_at", "id")
+    )
+    if not exercises:
+        return []
+    grant = authorize(client, client, Purpose.EXERCISE)
+    items = []
+    for entry in exercises:
+        payload = _payload(grant, client, entry)
+        if value := payload.get("due_on"):
+            due = date.fromisoformat(value)
+            if start.date() <= due < end.date():
+                resource = CATALOG.get(payload.get("resource_id", ""))
+                label = resource.title if resource else payload["text"][:120]
+                items.append(Deadline(entry.pk, due, payload["complete"], label))
+    return sorted(items, key=lambda item: item.due_on)
 
 
 def therapist_page(therapist: Account, booking_id: UUID, number: int) -> tuple[list[Entry], int]:
