@@ -15,9 +15,19 @@ class LearningPack(models.Model):
     lesson_text = models.TextField(max_length=12000)
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
+    free_access_days = models.PositiveSmallIntegerField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
     edition = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=models.Q(free_access_days__isnull=True)
+                | models.Q(free_access=True, free_access_days__gte=1, free_access_days__lte=365),
+                name="learning_pack_duration_requires_free_access",
+            )
+        ]
 
     def __str__(self) -> str:
         return str(self.pk)
@@ -27,6 +37,7 @@ class LearningPackAccess(models.Model):
     account = models.ForeignKey(Account, on_delete=models.CASCADE)
     pack_index = models.CharField(max_length=64)
     completed_edition = models.PositiveIntegerField(null=True)
+    expires_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

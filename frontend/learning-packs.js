@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from "./lib.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -45,7 +45,13 @@ export async function renderLearningPacks(view, admin) {
 }
 
 function learnerLink(pack) {
-  return pack.free_access && h("div", {}, h("a", { class: "btn ghost small", href: `${HASH}/${pack.id}` }, "درس رایگان"));
+  return pack.free_access && h("div", { class: "row" },
+    h("a", { class: "btn ghost small", href: `${HASH}/${pack.id}` }, "درس رایگان"),
+    pack.free_access_days && h("small", {}, accessTerm(pack.free_access_days)));
+}
+
+function accessTerm(days) {
+  return days ? `دسترسی رایگان برای ${fa(days)} روز` : "دسترسی رایگان بدون محدودیت زمانی";
 }
 
 async function renderLesson(view, identity) {
@@ -58,13 +64,16 @@ async function renderLesson(view, identity) {
     const lesson = await api("GET", path);
     if (!panel.isConnected) return;
     const hasAccess = lesson.lesson_text !== null;
-    const label = hasAccess ? "حذف دسترسی من" : "دریافت دسترسی رایگان";
-    const button = h("button", { class: "btn primary small", type: "button", onclick: () => busy(button, async () => {
-      await api(hasAccess ? "DELETE" : "POST", path);
-      if (!panel.isConnected) return;
-      if (hasAccess) panel.querySelector(".learning-text")?.remove();
-      await load("access");
-    }) }, label);
+    const expired = !hasAccess && Boolean(lesson.expires_at);
+    const changeAccess = (method, label, style) => h("button", { class: `btn ${style} small`,
+      type: "button", onclick: (event) => busy(event.currentTarget, async () => {
+        await api(method, path);
+        if (!panel.isConnected) return;
+        if (method === "DELETE") panel.querySelector(".learning-text")?.remove();
+        await load("access");
+      }) }, label);
+    const button = hasAccess ? changeAccess("DELETE", "حذف دسترسی من", "primary")
+      : changeAccess("POST", expired ? "دریافت دوبارهٔ دسترسی" : "دریافت دسترسی رایگان", "primary");
     const completion = hasAccess && h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, async () => {
         await api("PUT", `${pack}/completion`, { edition: lesson.edition, completed: !lesson.completed });
@@ -72,8 +81,11 @@ async function renderLesson(view, identity) {
       }) }, lesson.completed ? "برداشتن علامت تکمیل" : "علامت‌گذاری به‌عنوان تکمیل‌شده");
     panel.replaceChildren(h("h1", { dir: "auto" }, lesson.title),
       hasAccess ? h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text)
-        : h("p", {}, "برای خواندن متن درس، دسترسی رایگان را به حساب خود اضافه کنید."),
-    h("div", { class: "row" }, lesson.completed && chip("تکمیل‌شده", "ok"), completion, button));
+        : h("p", {}, accessTerm(lesson.free_access_days)),
+      lesson.expires_at && h("small", { class: "muted" },
+        `${expired ? "پایان دسترسی در" : "دسترسی تا"} ${faDateTime(lesson.expires_at)}`),
+      h("div", { class: "row" }, lesson.completed && chip("تکمیل‌شده", "ok"), completion, button,
+        expired && changeAccess("DELETE", "حذف دسترسی من", "ghost")));
     if (focus === "completion" && completion) completion.focus();
     if (focus === "access") button.focus();
   }
@@ -89,6 +101,9 @@ function editorialForm(load) {
   const lesson = textarea(8, 12000);
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
+  const duration = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
+  const syncDuration = () => { duration.disabled = !free.checked; };
+  free.addEventListener("change", syncDuration);
   const inputs = { title, instructor, description, outline, lesson_text: lesson, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
@@ -98,6 +113,7 @@ function editorialForm(load) {
       "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
+    field("مدت دسترسی رایگان به روز", duration, "برای دسترسی بدون محدودیت، این فیلد را خالی بگذارید."),
     h("div", { class: "row" }, save, reset));
   const section = h("details", { class: "card" }, caption, form);
   let identity = "";
@@ -106,6 +122,8 @@ function editorialForm(load) {
     identity = id;
     for (const [name, input] of Object.entries(inputs)) input.value = pack[name] ?? "";
     free.checked = Boolean(pack.free_access);
+    duration.value = pack.free_access_days ?? "";
+    syncDuration();
     caption.textContent = id ? "ویرایش بسته" : "بستهٔ تازه";
     section.open = true;
     title.focus();
@@ -116,12 +134,14 @@ function editorialForm(load) {
     const id = identity;
     const data = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]));
     data.free_access = free.checked;
+    data.free_access_days = free.checked && duration.value ? Number(duration.value) : null;
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${ADMIN}/${encodeURIComponent(id)}` : ADMIN, data);
       if (!section.isConnected) return;
       section.open = false;
       identity = "";
       form.reset();
+      syncDuration();
       caption.textContent = "بستهٔ تازه";
       caption.focus();
       await load();

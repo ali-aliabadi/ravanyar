@@ -1,11 +1,12 @@
 """Publication and draft access for Ravanyar's editorial learning packs."""
 
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Case, Exists, OuterRef, QuerySet, TextField, When
+from django.db.models import Case, Exists, OuterRef, Q, QuerySet, Subquery, TextField, When
 from django.utils import timezone
 
 from core.crypto import blind_index
@@ -25,6 +26,7 @@ class Content:
     lesson_text: str
     free_access: bool
     rights_basis: RightsBasis | None = None
+    free_access_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,8 @@ class Lesson:
     lesson_text: str | None
     edition: int
     completed: bool
+    expires_at: datetime | None
+    free_access_days: int | None
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -61,7 +65,13 @@ def read_draft(account: Account, identity: UUID) -> LearningPack:
 
 
 @transaction.atomic
-def save(account: Account, content: Content, identity: UUID | None = None) -> UUID:
+def save(
+    account: Account,
+    content: Content,
+    identity: UUID | None = None,
+    *,
+    update_duration: bool = True,
+) -> UUID:
     require_role(account, Role.ADMIN)
     fields = asdict(content)
     if content.rights_basis is None:
@@ -71,6 +81,8 @@ def save(account: Account, content: Content, identity: UUID | None = None) -> UU
     pack = _get(LearningPack.objects.select_for_update(), identity)
     if pack.published_at is not None:
         raise WrongStateError
+    if content.free_access and not update_duration:
+        del fields["free_access_days"]
     LearningPack.objects.filter(pk=identity).update(**fields)
     return pack.pk
 
@@ -115,27 +127,40 @@ def _grants(account: Account, identity: UUID) -> QuerySet[LearningPackAccess]:
     )
 
 
+def _active(grants: QuerySet[LearningPackAccess]) -> QuerySet[LearningPackAccess]:
+    return grants.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()))
+
+
 def read_lesson(account: Account, identity: UUID) -> Lesson:
     grants = _grants(account, identity)
-    visible_text = Case(When(Exists(grants), then="lesson_text"), output_field=TextField())
-    completed = Exists(grants.filter(completed_edition=OuterRef("edition")))
+    active = _active(grants)
+    visible_text = Case(When(Exists(active), then="lesson_text"), output_field=TextField())
+    completed = Exists(active.filter(completed_edition=OuterRef("edition")))
+    expires_at = Subquery(grants.values("expires_at")[:1])
     row = (
         _free_packs()
         .filter(pk=identity)
-        .values_list("title", visible_text, "edition", completed)
+        .values_list("title", visible_text, "edition", completed, expires_at, "free_access_days")
         .first()
     )
     if row is None:
         raise NotFoundError
-    return Lesson(title=row[0], lesson_text=row[1], edition=row[2], completed=row[3])
+    return Lesson(*row)
 
 
 @transaction.atomic
 def claim(account: Account, identity: UUID) -> None:
     if not Account.objects.select_for_update().filter(pk=account.pk, is_active=True).exists():
         raise AccessDeniedError
-    _get(_free_packs().select_for_update().defer("lesson_text"), identity)
-    LearningPackAccess.objects.get_or_create(account=account, pack_index=_index(account, identity))
+    pack = _get(_free_packs().select_for_update().defer("lesson_text"), identity)
+    now = timezone.now()
+    expiry = now + timedelta(days=pack.free_access_days) if pack.free_access_days else None
+    grant, created = LearningPackAccess.objects.select_for_update().get_or_create(
+        account=account, pack_index=_index(account, identity), defaults={"expires_at": expiry}
+    )
+    if not created and grant.expires_at is not None and grant.expires_at <= now:
+        grant.expires_at = expiry
+        grant.save(update_fields=["expires_at"])
 
 
 @transaction.atomic
@@ -143,7 +168,9 @@ def finish_lesson(account: Account, identity: UUID, edition: int, completed: boo
     pack = _get(_free_packs().select_for_update().defer("lesson_text"), identity)
     if pack.edition != edition:
         raise WrongStateError
-    updated = _grants(account, identity).update(completed_edition=edition if completed else None)
+    updated = _active(_grants(account, identity)).update(
+        completed_edition=edition if completed else None
+    )
     if not updated:
         raise NotFoundError
 
