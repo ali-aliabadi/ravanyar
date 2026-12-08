@@ -14,6 +14,7 @@ from core import notes
 from core.access import (
     REFERRAL_VERSION,
     SECOND_OPINION_VERSION,
+    active_opinion_shares,
     active_referrals,
     authorize,
     seal,
@@ -62,6 +63,7 @@ class Detail:
     consent_version: str | None
     summary: str | None = None
     consultation_question: str | None = None
+    written_opinion_shared: bool = False
 
 
 def _location(item: Referral) -> bytes:
@@ -144,6 +146,8 @@ def _close(
         opinion_published_at=None,
         opinion_consent_at=None,
         opinion_consent_version="",
+        opinion_shared_at=None,
+        opinion_share_version="",
     )
 
 
@@ -257,7 +261,11 @@ def detail(actor: Account, identity: UUID) -> Detail:
         return Detail(entry, consent_version)
     owner = item.booking.client
     if not entry.received and actor.pk != owner.pk:
-        return Detail(entry, consent_version)
+        return Detail(
+            entry,
+            consent_version,
+            written_opinion_shared=active_opinion_shares(actor).filter(pk=item.pk).exists(),
+        )
     grant = authorize(actor, owner, Purpose.REFERRAL, resource=item.pk)
     summary = unseal(grant, owner, _location(item), bytes(item.snapshot_ct)).decode()
     question = (

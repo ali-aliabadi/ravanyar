@@ -9,6 +9,7 @@ const SUBJECTS = {
   referral: "خلاصهٔ ارجاع",
   care_goal: "هدف درمان",
   assessment: "نتیجهٔ ارزیابی",
+  written_opinion: "پاسخ کتبی نظر دوم",
 };
 const timeFormatter = new Intl.DateTimeFormat("fa-IR", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran",

@@ -9,7 +9,12 @@ from django.test import Client
 from django.utils import timezone
 
 from core import referrals
-from core.access import REFERRAL_VERSION, SECOND_OPINION_VERSION
+from core.access import (
+    OPINION_SHARE_VERSION,
+    REFERRAL_VERSION,
+    SECOND_OPINION_VERSION,
+    WRITTEN_OPINION_VERSION,
+)
 from core.crypto import blind_index
 from core.models import (
     AccessLog,
@@ -20,7 +25,6 @@ from core.models import (
     Review,
     TherapistProfile,
 )
-from core.opinions import WRITTEN_OPINION_VERSION
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
@@ -125,9 +129,25 @@ def test_written_opinion_requires_separate_consent_and_stays_with_client(
     assert AccessLog.objects.filter(
         actor=stored.booking.client, purpose=Purpose.WRITTEN_OPINION
     ).exists()
+    share = f"{opinion}/share"
+    share_grant = {"version": OPINION_SHARE_VERSION}
+    assert app.put(share, grant, JSON, **bearer(owner)).status_code == 422
+    assert app.put(share, share_grant, JSON, **bearer(recipient)).status_code == 403
+    assert app.put(share, share_grant, JSON, **bearer(owner)).status_code == 204
+    assert get(endpoint, sender).json()["written_opinion_shared"] is True
+    assert get(opinion, sender).json()["text"] == response["text"]
+    assert get(opinion, recipient).json()["text"] is None
+    assert AccessLog.objects.filter(
+        actor=stored.booking.slot.therapist, purpose=Purpose.WRITTEN_OPINION
+    ).exists()
+    assert app.delete(share, **bearer(owner)).status_code == 204
+    assert get(opinion, sender).status_code == 404
+    assert get(opinion, owner).json()["text"] == response["text"]
+    assert app.put(share, share_grant, JSON, **bearer(owner)).status_code == 204
     assert app.delete(consent, **bearer(owner)).status_code == 204
     stored.refresh_from_db()
     assert stored.opinion_ct is None and stored.opinion_consent_at is None
+    assert stored.opinion_shared_at is None and get(opinion, sender).status_code == 404
     assert get(endpoint, recipient).json()["consultation_question"] == question
     assert app.put(consent, grant, JSON, **bearer(owner)).status_code == 204
     assert post(opinion, recipient, response).status_code == 204

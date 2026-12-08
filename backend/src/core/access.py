@@ -33,6 +33,8 @@ from core.models import (
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
 REFERRAL_VERSION = "referral-draft-1"
 SECOND_OPINION_VERSION = "second-opinion-draft-1"
+WRITTEN_OPINION_VERSION = "written-opinion-draft-1"
+OPINION_SHARE_VERSION = "share-written-opinion-draft-1"
 VISIBLE_CLINICAL_READS = (
     Purpose.SESSION_NOTE,
     Purpose.EXERCISE,
@@ -40,6 +42,7 @@ VISIBLE_CLINICAL_READS = (
     Purpose.REFERRAL,
     Purpose.CARE_GOAL,
     Purpose.ASSESSMENT,
+    Purpose.WRITTEN_OPINION,
 )
 
 
@@ -81,6 +84,26 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
     )
 
 
+def active_opinion_shares(therapist: Account) -> QuerySet[Referral]:
+    return Referral.objects.filter(
+        booking__slot__therapist=therapist,
+        booking__slot__therapist__is_active=True,
+        booking__slot__therapist__role=Role.THERAPIST,
+        booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+        booking__client__is_active=True,
+        status=ReferralStatus.SHARED,
+        version=SECOND_OPINION_VERSION,
+        accepted_at__isnull=False,
+        expires_at__gt=timezone.now(),
+        opinion_consent_version=WRITTEN_OPINION_VERSION,
+        opinion_consent_at__isnull=False,
+        opinion_share_version=OPINION_SHARE_VERSION,
+        opinion_shared_at__isnull=False,
+        opinion_published_at__isnull=False,
+        opinion_ct__isnull=False,
+    )
+
+
 def _published_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return WorkshopRegistration.objects.filter(
         client=client,
@@ -109,6 +132,11 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
         return resource is not None and (
             actor.pk == subject.pk
             or active_referrals(actor).filter(pk=resource, booking__client=subject).exists()
+        )
+    if purpose == Purpose.WRITTEN_OPINION:
+        return resource is not None and (
+            actor.pk == subject.pk
+            or active_opinion_shares(actor).filter(pk=resource, booking__client=subject).exists()
         )
     if purpose == Purpose.JOURNAL_SHARE:
         return (
