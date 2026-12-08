@@ -1,7 +1,10 @@
 import { api, busy, chip, confirmAction, field, h } from "./lib.js";
 import { listingPanel } from "./catalog-listing.js";
+import { product } from "./catalog-product.js";
+import { addToCart } from "./marketplace-cart.js";
 
-const PATH = "/marketplace/sellers";
+const MARKETPLACE = "/marketplace";
+const PATH = `${MARKETPLACE}/sellers`;
 const EDITOR = `/admin${PATH}`;
 const KINDS = { publisher: "ناشر", educator: "مدرس", clinic: "مرکز درمانی", vendor: "فروشنده" };
 const options = () => Object.entries(KINDS).map(([value, name]) => h("option", { value }, name));
@@ -15,15 +18,19 @@ function card(item, action) {
     h("div", { class: "row" }, chip(KINDS[item.kind]), action));
 }
 
-async function profile(view, identity) {
+async function profile(view, identity, client) {
   const header = h("div", { class: "hero" }, back("#marketplace/sellers", "بازگشت به فهرست فروشندگان"));
   const content = h("article", { class: "card stack" });
-  view.replaceChildren(header, content);
+  const products = h("div", { class: "stack", "aria-live": "polite" });
+  view.replaceChildren(header, content, h("section", { class: "stack" },
+    h("h2", {}, "محصولات فروشنده"), products));
   const item = await api("GET", `${PATH}/${encodeURIComponent(identity)}`);
   if (!content.isConnected) return;
   header.prepend(h("h1", { dir: "auto" }, item.name));
   content.append(h("div", { class: "row" }, chip(KINDS[item.kind])),
     h("p", { class: "exercise-text", dir: "auto" }, item.description));
+  const load = listingPanel(products, MARKETPLACE, (entry) => product(entry, client && addToCart(entry.id)));
+  await load(1, { seller: item.id });
 }
 
 async function publicDirectory(view) {
@@ -98,7 +105,25 @@ async function administration(view) {
   await load(1);
 }
 
-export async function renderCatalogSellers(view, admin, identity) {
-  if (identity) return profile(view, identity);
+export function sellerAssignment(item, refresh) {
+  const summary = h("summary", {}, "پیوند صفحهٔ فروشنده");
+  const panel = h("details", {}, summary);
+  const path = `/admin${MARKETPLACE}/${encodeURIComponent(item.id)}/seller`;
+  const assign = (id, label) => h("button", { class: "btn ghost small", type: "button",
+    onclick: (event) => busy(event.currentTarget, async () => {
+      await api("PUT", path, { seller_profile_id: id });
+      if (panel.isConnected) await refresh();
+    }),
+  }, label);
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  panel.append(h("div", { class: "stack" }, item.seller_profile_id && assign(null, "حذف پیوند فروشنده"), list));
+  const load = listingPanel(list, PATH, (seller) => card(seller, seller.id === item.seller_profile_id
+    ? chip("متصل به محصول", "ok") : assign(seller.id, "پیوند به این صفحه")), empty);
+  panel.addEventListener("toggle", () => { if (panel.open) busy(summary, () => load(1)); });
+  return panel;
+}
+
+export async function renderCatalogSellers(view, { admin, client, identity }) {
+  if (identity) return profile(view, identity, client);
   return admin ? administration(view) : publicDirectory(view);
 }

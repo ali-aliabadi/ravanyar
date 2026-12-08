@@ -64,6 +64,12 @@ class CatalogIn(ProductIn):
 
 class ProductOut(ProductIn, ProductId):
     quality_reviewed_at: datetime | None
+    seller_profile_id: UUID | None
+
+    @staticmethod
+    def resolve_seller_profile_id(product: CatalogProduct) -> UUID | None:
+        profile = product.seller_profile
+        return profile.pk if profile is not None and profile.published_at is not None else None
 
 
 class ServiceOut(ProductIn, ProductId):
@@ -83,6 +89,7 @@ class AdminProduct(ServiceOut):
     provider_report_count: int
     quality_reviewed_at: datetime | None
     quality_review_revision: str | None
+    seller_profile_id: UUID | None
 
     resolve_provider_review_revision = staticmethod(marketplace.review_revision)
     resolve_quality_review_revision = staticmethod(marketplace.quality_review_revision)
@@ -139,8 +146,13 @@ def remove_cart_item(request: HttpRequest, response: HttpResponse, identity: UUI
 
 @router.get("/marketplace", response=list[ProductOut])
 @paginate(PageNumberPagination, page_size=20)
-def browse(request: HttpRequest, kind: ProductKind | None = None) -> QuerySet[CatalogProduct]:
-    return marketplace.browse(kind)
+def browse(
+    request: HttpRequest, kind: ProductKind | None = None, seller: UUID | None = None
+) -> QuerySet[CatalogProduct]:
+    rows = marketplace.browse(kind).select_related("seller_profile")
+    if seller is not None:
+        rows = rows.filter(seller_profile_id=seller, seller_profile__published_at__isnull=False)
+    return rows
 
 
 @router.get("/professional-services", response=list[ServiceOut])
@@ -262,6 +274,16 @@ def review_quality(request: HttpRequest, identity: UUID, payload: QualityReviewI
     marketplace.review_quality(
         current(request).account, identity, payload.revision, payload.reviewed
     )
+    return Status(204, None)
+
+
+class SellerAssignment(Schema):
+    seller_profile_id: UUID | None
+
+
+@router.put("/admin/marketplace/{identity}/seller", response={204: None})
+def set_seller(request: HttpRequest, identity: UUID, payload: SellerAssignment) -> Status[None]:
+    marketplace.assign_seller(current(request).account, identity, payload.seller_profile_id)
     return Status(204, None)
 
 
