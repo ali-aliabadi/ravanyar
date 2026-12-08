@@ -14,7 +14,7 @@ const statusChip = (item) => item.status === "shared" && item.accepted_at
   : chip(...states[item.status]);
 const listLink = () => h("a", { class: "btn ghost small", href: "#referrals" }, "فهرست ارجاع‌ها");
 
-async function renderProposal(panel, bookingId, ownId) {
+async function renderProposal(panel, ownId, submit, excluded = null) {
   const query = h("input", { type: "search", maxlength: 100 });
   const consultation = h("textarea", { rows: 3, maxlength: 600, dir: "auto" });
   const specialty = h("select", {}, h("option", { value: "" }, "همهٔ تخصص‌ها"),
@@ -25,7 +25,7 @@ async function renderProposal(panel, bookingId, ownId) {
     field("تخصص", specialty), field("پرسش برای نظر دوم (اختیاری)", consultation,
       "برای پرسش‌های غیر فوری. مراجع قبل از اشتراک، متن پرسش را می‌بیند."),
     h("div", { class: "row" }, search, listLink()));
-  panel.replaceChildren(h("h2", {}, "انتخاب درمانگر برای ارجاع"),
+  panel.replaceChildren(h("h2", {}, excluded ? "انتخاب متخصص جایگزین" : "انتخاب درمانگر برای ارجاع"),
     h("p", { class: "muted" }, "مراجع خلاصه و نام گیرنده را پیش از دادن رضایت می‌بیند."), form, results);
   let filter = { q: "", specialty: null };
   let latest = 0;
@@ -34,7 +34,7 @@ async function renderProposal(panel, bookingId, ownId) {
     const request = ++latest;
     const { items, count } = await api("POST", `/therapists/search?page=${page}`, filter);
     if (!panel.isConnected || request !== latest) return;
-    const rows = items.filter((item) => item.id !== ownId).map((item) => {
+    const rows = items.filter((item) => item.id !== ownId && item.id !== excluded).map((item) => {
       const propose = h("button", { class: "btn ghost small", type: "button" }, "پیشنهاد ارجاع");
       propose.addEventListener("click", async () => {
         const question = consultation.value.trim() || null;
@@ -44,8 +44,8 @@ async function renderProposal(panel, bookingId, ownId) {
           "ثبت پیشنهاد");
         if (!accepted || !panel.isConnected) return;
         await busy(propose, async () => {
-          const referral = await api("POST", PATH, {
-            booking_id: bookingId, recipient_id: item.id, consultation_question: question,
+          const referral = await submit({
+            recipient_id: item.id, consultation_question: question,
           });
           if (panel.isConnected) location.hash = `referrals/${encodeURIComponent(referral.id)}`;
         });
@@ -121,6 +121,11 @@ async function showDetail(panel, identity, ctx) {
     } }, label);
   const open = item.status === "proposed" || item.status === "shared";
   const canRespond = item.received && item.status === "shared";
+  const alternative = item.alternative_excluded_recipient && h("button", {
+    class: "btn ghost small", type: "button",
+    onclick: (event) => busy(event.currentTarget, () => renderProposal(panel, ctx.me.id,
+      (payload) => api("POST", `${path}/alternative`, payload), item.alternative_excluded_recipient)),
+  }, "پیشنهاد متخصص جایگزین");
   panel.replaceChildren(h("div", {}, statusChip(item)),
     h("dl", { class: "rows" }, part("درمانگر فرستنده", item.sender), part("درمانگر گیرنده", item.recipient),
       part("تاریخ جلسه", faDateTime(item.appointment_at)),
@@ -136,7 +141,7 @@ async function showDetail(panel, identity, ctx) {
       client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),
-      canRespond && respond("decline", "رد ارجاع"), listLink()));
+      canRespond && respond("decline", "رد ارجاع"), alternative, listLink()));
 }
 
 async function renderReferrals(view, ctx) {
@@ -144,7 +149,7 @@ async function renderReferrals(view, ctx) {
   const panel = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "ارجاع‌های تخصصی")), panel);
   if (item === "create" && booking && ctx.me.role === "therapist") {
-    return renderProposal(panel, booking, ctx.me.id);
+    return renderProposal(panel, ctx.me.id, (payload) => api("POST", PATH, { booking_id: booking, ...payload }));
   }
   if (item) return showDetail(panel, item, ctx);
   let latest = 0;
