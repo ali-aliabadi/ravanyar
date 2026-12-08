@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 from django.test import Client
@@ -35,6 +35,40 @@ def published(sign_in: Callable[..., str], number: int) -> tuple[str, str]:
     identity = created.json()["id"]
     assert post(f"{OWN}/{identity}/publish", organizer).status_code == 204
     return organizer, identity
+
+
+def test_workshop_calendar_is_private_and_requires_an_upcoming_registration(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer, identity = published(sign_in, 653)
+    client = sign_in(make_phone(654))
+    other = sign_in(make_phone(655))
+    access = f"{LIST}/{identity}/calendar"
+    register = f"{LIST}/{identity}/registration"
+    assert get(access, organizer).status_code == 403
+    assert get(access, client).status_code == 404
+    assert post(register, client).status_code == 204
+    assert get(access, other).status_code == 404
+    result = get(access, client)
+    assert result.status_code == 200
+    assert result["Cache-Control"] == "no-store"
+    assert result["Content-Type"] == "text/calendar; charset=utf-8"
+    assert result["Content-Disposition"] == 'attachment; filename="workshop.ics"'
+    lines = result.content.decode().split("\r\n")
+    workshop = Workshop.objects.get(pk=identity)
+    assert f"DTSTART:{workshop.start_at.astimezone(UTC):%Y%m%dT%H%M%SZ}" in lines
+    assert f"DTEND:{workshop.end_at.astimezone(UTC):%Y%m%dT%H%M%SZ}" in lines
+    assert "SUMMARY:Workshop" in lines
+    assert "CLASS:PRIVATE" in lines
+    assert "TRIGGER:-PT30M" in lines
+    assert workshop.title not in result.content.decode()
+    assert identity not in result.content.decode()
+    app = Client()
+    assert app.delete(register, **bearer(client)).status_code == 204
+    assert get(access, client).status_code == 409
+    assert post(register, client).status_code == 204
+    assert app.delete(f"{OWN}/{identity}/publish", **bearer(organizer)).status_code == 204
+    assert get(access, client).status_code == 409
 
 
 def test_workshop_seats_are_scoped_idempotent_and_available_after_cancellation(

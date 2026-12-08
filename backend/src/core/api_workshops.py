@@ -103,6 +103,15 @@ def registration_history(
     return workshop_registration.history(current(request).account)
 
 
+@router.get("/workshops/{identity}/calendar")
+def calendar(request: HttpRequest, identity: UUID) -> HttpResponse:
+    contents = workshop_registration.calendar(current(request).account, identity)
+    response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="workshop.ics"'
+    return response
+
+
 @router.post("/workshops/{identity}/registration", response={204: None})
 def reserve(request: HttpRequest, identity: UUID) -> Status[None]:
     workshop_registration.reserve(current(request).account, identity)
