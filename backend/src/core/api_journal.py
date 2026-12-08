@@ -18,6 +18,7 @@ router = Router()
 
 class EntryIn(Schema):
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    category: journal.Category | None = None
 
 
 class EntryDate(Schema):
@@ -28,6 +29,11 @@ class EntryDate(Schema):
 
 class EntryOut(EntryDate):
     body: str
+    category: journal.Category | None
+
+
+class CategoryChoice(Schema):
+    category: journal.Category | None
 
 
 class VoiceAvailability(Schema):
@@ -77,10 +83,19 @@ def dates(request: HttpRequest, response: HttpResponse) -> QuerySet[JournalEntry
     return journal.list_dates(current(request).account)
 
 
+@router.post("/me/journal/browse", response=list[EntryDate])
+@paginate(PageNumberPagination, page_size=20)
+def browse(
+    request: HttpRequest, response: HttpResponse, payload: CategoryChoice
+) -> QuerySet[JournalEntry]:
+    response["Cache-Control"] = "no-store"
+    return journal.list_dates(current(request).account, payload.category)
+
+
 @router.post("/me/journal", response={201: EntryDate})
 def create(request: HttpRequest, response: HttpResponse, payload: EntryIn) -> Status[EntryDate]:
     response["Cache-Control"] = "no-store"
-    entry = journal.create(current(request).account, payload.body)
+    entry = journal.create(current(request).account, payload.body, payload.category)
     return Status(201, EntryDate.model_validate(entry, from_attributes=True))
 
 
@@ -125,14 +140,24 @@ def mood_delete(request: HttpRequest, response: HttpResponse, day: date) -> Stat
 @router.get("/me/journal/{entry_id}", response=EntryOut)
 def detail(request: HttpRequest, response: HttpResponse, entry_id: UUID) -> EntryOut:
     response["Cache-Control"] = "no-store"
-    entry, body = journal.read(current(request).account, entry_id)
+    entry, body, category = journal.read(current(request).account, entry_id)
     metadata = EntryDate.model_validate(entry, from_attributes=True)
     return EntryOut(
         id=metadata.id,
         created_at=metadata.created_at,
         body=body,
         audio_format=metadata.audio_format,
+        category=category,
     )
+
+
+@router.put("/me/journal/{entry_id}/category", response={204: None})
+def change_category(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, payload: CategoryChoice
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    journal.set_category(current(request).account, entry_id, payload.category)
+    return Status(204, None)
 
 
 @router.get("/me/journal/{entry_id}/audio")

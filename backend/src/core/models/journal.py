@@ -18,12 +18,19 @@ class JournalEntry(models.Model):
     owner = models.ForeignKey(Account, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     body_ct = models.BinaryField()
+    category_ct = models.BinaryField(null=True)
+    category_index = models.CharField(max_length=64, null=True)  # noqa: DJ001
     audio_ct = models.BinaryField(null=True)
     audio_format = models.CharField(max_length=16, choices=JournalAudioFormat.choices, null=True)  # noqa: DJ001
 
     class Meta:
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["owner", "-created_at", "-id"]),
+            models.Index(
+                fields=["owner", "category_index", "-created_at", "-id"],
+                condition=Q(category_index__isnull=False),
+                name="journal_owner_category",
+            ),
         ]
         constraints = (
             models.CheckConstraint(

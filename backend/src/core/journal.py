@@ -1,5 +1,6 @@
 """Client-only encrypted text and voice journal entries."""
 
+from enum import StrEnum
 from uuid import UUID
 
 from django.conf import settings
@@ -7,7 +8,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 
 from core.access import Grant, authorize, seal, unseal
-from core.crypto import aad
+from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadAudioError, NotFoundError
 from core.models import (
     Account,
@@ -21,6 +22,13 @@ from core.models import (
 from core.verification import require_role
 
 AUDIO_LIMIT = 2 * 1024 * 1024
+
+
+class Category(StrEnum):
+    WORK = "work"
+    RELATIONSHIPS = "relationships"
+    SLEEP = "sleep"
+    OTHER = "other"
 
 
 def voice_uploads(owner: Account) -> bool:
@@ -42,9 +50,10 @@ def _new_entry(owner: Account) -> JournalEntry:
 
 
 @transaction.atomic
-def create(owner: Account, body: str) -> JournalEntry:
+def create(owner: Account, body: str, category: Category | None = None) -> JournalEntry:
     entry = _new_entry(owner)
     entry.body_ct = seal(entry.owner, _location(entry.pk, "body"), body.encode())
+    _apply_category(entry, category)
     entry.save(force_insert=True)
     return entry
 
@@ -72,21 +81,31 @@ def create_audio(owner: Account, audio: bytes) -> JournalEntry:
     return entry
 
 
-def list_dates(owner: Account) -> QuerySet[JournalEntry]:
+def _category_index(owner: Account, category: Category) -> str:
+    return blind_index(f"journal-category:{owner.pk}:{category}")
+
+
+def _apply_category(entry: JournalEntry, category: Category | None) -> None:
+    entry.category_ct = (
+        seal(entry.owner, _location(entry.pk, "category"), category.encode()) if category else None
+    )
+    entry.category_index = _category_index(entry.owner, category) if category else None
+
+
+def list_dates(owner: Account, category: Category | None = None) -> QuerySet[JournalEntry]:
     require_role(owner, Role.CLIENT)
     authorize(owner, owner, Purpose.JOURNAL)
-    return (
-        JournalEntry.objects.filter(owner=owner)
-        .defer("body_ct", "audio_ct")
-        .order_by("-created_at", "-id")
-    )
+    entries = JournalEntry.objects.filter(owner=owner, owner__is_active=True)
+    if category is not None:
+        entries = entries.filter(category_index=_category_index(owner, category))
+    return entries.defer("body_ct", "audio_ct", "category_ct").order_by("-created_at", "-id")
 
 
-def _own_entry(owner: Account, entry_id: UUID, skip: str) -> JournalEntry:
+def _own_entry(owner: Account, entry_id: UUID, *skip: str) -> JournalEntry:
     require_role(owner, Role.CLIENT)
     entry = (
         JournalEntry.objects.select_related("owner")
-        .defer(skip)
+        .defer(*skip)
         .filter(pk=entry_id, owner=owner, owner__is_active=True)
         .first()
     )
@@ -95,10 +114,29 @@ def _own_entry(owner: Account, entry_id: UUID, skip: str) -> JournalEntry:
     return entry
 
 
-def read(owner: Account, entry_id: UUID) -> tuple[JournalEntry, str]:
+def read(owner: Account, entry_id: UUID) -> tuple[JournalEntry, str, Category | None]:
     entry = _own_entry(owner, entry_id, "audio_ct")
     grant = authorize(owner, entry.owner, Purpose.JOURNAL)
-    return entry, open_body(grant, entry)
+    category = (
+        Category(
+            unseal(
+                grant, entry.owner, _location(entry.pk, "category"), bytes(entry.category_ct)
+            ).decode()
+        )
+        if entry.category_ct is not None
+        else None
+    )
+    return entry, open_body(grant, entry), category
+
+
+def set_category(owner: Account, entry_id: UUID, category: Category | None) -> None:
+    entry = _own_entry(owner, entry_id, "body_ct", "audio_ct", "category_ct")
+    _apply_category(entry, category)
+    updated = JournalEntry.objects.filter(pk=entry.pk, owner=owner, owner__is_active=True).update(
+        category_index=entry.category_index, category_ct=entry.category_ct
+    )
+    if not updated:
+        raise NotFoundError
 
 
 def open_body(grant: Grant, entry: JournalEntry) -> str:
@@ -108,7 +146,7 @@ def open_body(grant: Grant, entry: JournalEntry) -> str:
 
 
 def read_audio(owner: Account, entry_id: UUID) -> tuple[str, bytes]:
-    entry = _own_entry(owner, entry_id, "body_ct")
+    entry = _own_entry(owner, entry_id, "body_ct", "category_ct")
     if entry.audio_format is None or entry.audio_ct is None:
         raise NotFoundError
     grant = authorize(owner, entry.owner, Purpose.JOURNAL)
