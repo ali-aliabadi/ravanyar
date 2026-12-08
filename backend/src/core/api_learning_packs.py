@@ -31,6 +31,7 @@ class DraftIn(PackOverview):
     lesson_text: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)
     ]
+    rights_basis: learning_packs.RightsBasis | None = None
 
 
 class PackId(Schema):
@@ -42,9 +43,14 @@ class PackSummary(PackOverview, PackId):
     edition: int
 
 
+class EditorialPackSummary(PackSummary):
+    rights_basis: learning_packs.RightsBasis
+
+
 class EditionOut(Schema):
     number: int
     published_at: datetime
+    rights_basis: learning_packs.RightsBasis
 
 
 class LessonOut(Schema):
@@ -76,7 +82,7 @@ def release(request: HttpRequest, identity: UUID) -> Status[None]:
     return Status(204, None)
 
 
-@router.get("/admin/learning-packs", response=list[PackSummary])
+@router.get("/admin/learning-packs", response=list[EditorialPackSummary])
 @paginate(PageNumberPagination, page_size=20)
 def list_for_editing(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack]:
     response["Cache-Control"] = "no-store"

@@ -1,6 +1,7 @@
 """Publication and draft access for Ravanyar's editorial learning packs."""
 
 from dataclasses import asdict, dataclass
+from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
@@ -12,6 +13,8 @@ from core.errors import AccessDeniedError, NotFoundError, WrongStateError
 from core.models import Account, LearningPack, LearningPackAccess, LearningPackEdition, Role
 from core.verification import require_role
 
+type RightsBasis = Literal["", "original", "permission"]
+
 
 @dataclass(frozen=True)
 class Content:
@@ -21,6 +24,7 @@ class Content:
     outline: str
     lesson_text: str
     free_access: bool
+    rights_basis: RightsBasis | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,8 @@ def read_draft(account: Account, identity: UUID) -> LearningPack:
 def save(account: Account, content: Content, identity: UUID | None = None) -> UUID:
     require_role(account, Role.ADMIN)
     fields = asdict(content)
+    if content.rights_basis is None:
+        del fields["rights_basis"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -75,9 +81,14 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
         return
     pack.published_at = timezone.now() if published else None
     if pack.published_at is not None:
+        if not pack.rights_basis:
+            raise WrongStateError
         pack.edition += 1
         LearningPackEdition.objects.create(
-            pack=pack, number=pack.edition, published_at=pack.published_at
+            pack=pack,
+            number=pack.edition,
+            published_at=pack.published_at,
+            rights_basis=pack.rights_basis,
         )
     pack.save(update_fields=["published_at", "edition"])
 

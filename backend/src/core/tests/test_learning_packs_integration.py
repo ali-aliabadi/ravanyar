@@ -11,6 +11,7 @@ from core.tests.test_call_integration import get, post
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 ADMIN = "/api/admin/learning-packs"
 CATALOG = "/api/learning-packs"
+RIGHTS = {"rights_basis": "original"}
 
 
 def test_learning_pack_publication_preserves_editor_boundary(sign_in: Callable[..., str]) -> None:
@@ -18,6 +19,7 @@ def test_learning_pack_publication_preserves_editor_boundary(sign_in: Callable[.
     Account.objects.filter(phone_index=blind_index(make_phone(642))).update(role="admin")
     client = sign_in(make_phone(643))
     pack = {
+        **RIGHTS,
         "title": "بستهٔ نمونه",
         "description": "معرفی نمونه",
         "instructor": "گروه آموزش نمونه",
@@ -64,6 +66,7 @@ def test_free_learning_pack_access_is_account_bound(sign_in: Callable[..., str])
     learner = sign_in(make_phone(645))
     other = sign_in(make_phone(646))
     fields = {
+        **RIGHTS,
         "title": "آموزش ساختگی",
         "description": "معرفی نمونه",
         "instructor": "مدرس نمونه",
@@ -108,6 +111,7 @@ def test_learning_pack_editions_follow_publication_transitions(sign_in: Callable
     Account.objects.filter(phone_index=blind_index(make_phone(747))).update(role="admin")
     client = sign_in(make_phone(748))
     content = {
+        **RIGHTS,
         "title": "بستهٔ ساختگی",
         "description": "توضیح نمونه",
         "instructor": "مدرس نمونه",
@@ -137,5 +141,44 @@ def test_learning_pack_editions_follow_publication_transitions(sign_in: Callable
     assert get(CATALOG, client).json()["items"][0]["edition"] == 2
     history = get(versions, admin).json()["items"]
     assert [item["number"] for item in history] == [2, 1]
-    assert all(set(item) == {"number", "published_at"} for item in history)
+    assert all(set(item) == {"number", "published_at", "rights_basis"} for item in history)
     assert LearningPackEdition.objects.filter(pack_id=identity).count() == 2
+
+
+def test_learning_pack_rights_are_private_and_required_for_new_editions(
+    sign_in: Callable[..., str],
+) -> None:
+    admin = sign_in(make_phone(752))
+    Account.objects.filter(phone_index=blind_index(make_phone(752))).update(role="admin")
+    client = sign_in(make_phone(753))
+    content = {
+        "title": "بستهٔ نمونه",
+        "description": "معرفی نمونه",
+        "instructor": "گروه آموزش نمونه",
+        "outline": "تمرین نمونه",
+        "lesson_text": "متن درس نمونه",
+    }
+    app = Client()
+    assert post(ADMIN, admin, content | {"rights_basis": "unrecognized"}).status_code == 422
+    identity = post(ADMIN, admin, content).json()["id"]
+    path = f"{ADMIN}/{identity}"
+    publication = f"{path}/publish"
+    editions = f"{path}/editions"
+    assert post(publication, admin).status_code == 409
+    assert get(editions, admin).json()["count"] == 0
+    for rights in ("original", "permission"):
+        fields = content | {"rights_basis": rights}
+        assert app.put(path, fields, "application/json", **bearer(admin)).status_code == 204
+        assert get(path, admin).json()["rights_basis"] == rights
+        assert get(ADMIN, admin).json()["items"][0]["rights_basis"] == rights
+        # Preexisting editors that omit the new field preserve the recorded basis.
+        assert app.put(path, content, "application/json", **bearer(admin)).status_code == 204
+        assert post(publication, admin).status_code == 204
+        assert "rights_basis" not in get(CATALOG, client).json()["items"][0]
+        assert app.delete(publication, **bearer(admin)).status_code == 204
+    assert get(editions, client).status_code == 403
+    history = get(editions, admin).json()["items"]
+    assert [(item["number"], item["rights_basis"]) for item in history] == [
+        (2, "permission"),
+        (1, "original"),
+    ]
