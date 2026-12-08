@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import AwareDatetime, StrictBool, StringConstraints
+from pydantic import AwareDatetime, Field, StrictBool, StringConstraints
 
 from core import mentoring_feedback, mentoring_requests
 from core.api_calls import CallOut
@@ -79,8 +79,10 @@ class LearnerRequestOut(MentorRequestOut):
 
 
 @router.get("/mentoring-requests/{identity}/calendar")
-def calendar(request: HttpRequest, identity: UUID) -> HttpResponse:
-    content = mentoring_requests.calendar(current(request).account, identity)
+def calendar(
+    request: HttpRequest, identity: UUID, minutes_before: Annotated[int, Field(ge=0, le=120)] = 30
+) -> HttpResponse:
+    content = mentoring_requests.calendar(current(request).account, identity, minutes_before)
     response = HttpResponse(content, content_type="text/calendar; charset=utf-8")
     response["Cache-Control"] = "no-store"
     response["Content-Disposition"] = 'attachment; filename="academic-session.ics"'

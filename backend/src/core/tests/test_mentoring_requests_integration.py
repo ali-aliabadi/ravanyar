@@ -237,6 +237,10 @@ def test_academic_calendar_is_private_and_requires_confirmation(
     assert f"DTEND:{end:%Y%m%dT%H%M%SZ}\r\n" in body
     assert "SUMMARY:Study session\r\nCLASS:PRIVATE\r\n" in body
     assert "TRIGGER:-PT30M\r\n" in body
+    assert "TRIGGER:PT0S\r\n" in get(f"{path}?minutes_before=0", learner).content.decode()
+    assert "TRIGGER:-PT60M\r\n" in get(f"{path}?minutes_before=60", mentor).content.decode()
+    assert get(f"{path}?minutes_before=121", learner).status_code == 422
+    assert get(f"{path}?minutes_before=60", other).status_code == 404
     assert all(value not in body for value in (identity, listed["id"], "case_study"))
     assert get(path, learner).content == content.content
     mentor_file = get(path, mentor)

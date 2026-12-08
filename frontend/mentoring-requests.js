@@ -1,5 +1,6 @@
-import { api, busy, chip, confirmAction, download, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
+import { api, busy, chip, confirmAction, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
 import { MENTORING_TOPICS } from "./academic-mentors.js";
+import { calendarReminderDownload } from "./calendar-reminder-download.js";
 import { renderCall } from "./call.js";
 import { renderMentoringFeedback } from "./mentoring-feedback.js";
 
@@ -95,8 +96,7 @@ function callLink(item) {
 
 function calendarButton(identity) {
   const path = `/mentoring-requests/${encodeURIComponent(identity)}/calendar`;
-  return h("div", { class: "meta" }, h("button", { class: "btn ghost small", type: "button",
-    onclick: (event) => busy(event.currentTarget, () => download(path, "academic-session.ics")) }, "افزودن به تقویم"),
+  return h("div", { class: "meta" }, calendarReminderDownload(path, "academic-session.ics", "در آغاز جلسه"),
   h("small", {}, "در صورت لغو، رویداد را از تقویم خود پاک کنید."));
 }
 
