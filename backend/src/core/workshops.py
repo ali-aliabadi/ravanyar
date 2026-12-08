@@ -25,13 +25,16 @@ class Details:
     capacity: int
 
 
-def available() -> QuerySet[Workshop]:
+def published() -> QuerySet[Workshop]:
     return Workshop.objects.filter(
         published_at__isnull=False,
-        start_at__gt=timezone.now(),
         organizer__is_active=True,
         organizer__therapist_profile__status=Review.APPROVED,
     )
+
+
+def available() -> QuerySet[Workshop]:
+    return published().filter(start_at__gt=timezone.now())
 
 
 def public_rows(client: Account) -> QuerySet[Workshop]:

@@ -1,6 +1,7 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
 import { registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
 import { workshopInstructions } from "./workshop-instructions.js";
+import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -95,7 +96,8 @@ async function renderWorkshops(view, ctx) {
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(page)),
       own && approved && Date.parse(item.end_at) > Date.now()
-        && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, true)));
+        && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, true),
+      own && approved && item.published_at && workshopRunning(item) && attendanceForm(item.id)));
     const go = (target, text) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, text);
     listing.replaceChildren(cards.length ? h("div", { class: "directory-grid" }, cards)

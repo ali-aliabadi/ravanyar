@@ -112,3 +112,43 @@ def test_joining_instructions_follow_the_active_registration(sign_in: Callable[.
     assert app.delete("/api/me", **bearer(organizer)).status_code == 204
     assert Workshop.objects.get(pk=identity).instructions_ct is None
     assert get(instructions, client).status_code == 404
+
+
+def test_workshop_attendance_codes_are_scoped_and_idempotent(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, identity = published(sign_in, 624)
+    other_organizer, other_identity = published(sign_in, 625)
+    client, stranger = (sign_in(make_phone(number)) for number in (626, 627))
+    reservation = f"{LIST}/{identity}/registration"
+    code_path = f"{LIST}/{identity}/attendance-code"
+    submit = f"{OWN}/{identity}/attendance"
+    assert post(reservation, client).status_code == 204
+    assert post(code_path, client).status_code == 404
+    start = Workshop.objects.get(pk=identity).start_at
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=10))
+    issued = post(code_path, client)
+    assert issued.status_code == 200 and issued["Cache-Control"] == "no-store"
+    code = issued.json()["code"]
+    assert post(code_path, client).json()["code"] == code
+    assert post(code_path, stranger).status_code == 404
+    assert post(submit, other_organizer, {"code": code}).status_code == 404
+    assert (
+        post(f"{OWN}/{other_identity}/attendance", other_organizer, {"code": code}).status_code
+        == 404
+    )
+    assert post(submit, client, {"code": code}).status_code == 403
+    assert post(submit, organizer, {"code": "0000000000000000"}).status_code == 404
+    assert post(submit, organizer, {"code": code}).status_code == 204
+    seat = WorkshopRegistration.objects.get(workshop_id=identity)
+    assert seat.attended_at is not None and code.encode() not in bytes(seat.code_ct or b"")
+    first = seat.attended_at
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=15))
+    assert post(submit, organizer, {"code": code}).status_code == 204
+    seat.refresh_from_db()
+    assert seat.attended_at == first
+    assert get(MY, client).json()["items"][0]["attended_at"]
+    assert get(MY, stranger).json()["items"] == []
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=2))
+    assert post(code_path, client).status_code == 404
+    assert post(submit, organizer, {"code": code}).status_code == 404

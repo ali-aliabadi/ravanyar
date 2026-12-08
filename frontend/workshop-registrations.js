@@ -1,5 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, h } from "./lib.js";
 import { workshopInstructions } from "./workshop-instructions.js";
+import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 
 const PAGE_SIZE = 20;
 const STATUS = {
@@ -40,7 +41,9 @@ export async function renderWorkshopRegistrations(view) {
       item.status === "reserved" && Date.parse(item.start_at) > Date.now()
         ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
       item.status === "reserved" && Date.parse(item.end_at) > Date.now()
-        && workshopInstructions(`/workshops/${encodeURIComponent(item.workshop_id)}/instructions`)));
+        && workshopInstructions(`/workshops/${encodeURIComponent(item.workshop_id)}/instructions`),
+      item.attended_at ? chip("حضور ثبت شد", "ok")
+        : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id)));
     const go = (next, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(next)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
