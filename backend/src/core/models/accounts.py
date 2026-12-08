@@ -90,6 +90,7 @@ class Purpose(models.TextChoices):
     CONSENTS = "consents"
     CREDENTIALS = "credentials"
     BOOKING = "booking"  # SPEC-0004: a therapist reads the first name of a client booked with them
+    PAYMENT_RECONCILIATION = "payment_reconciliation"
     APPOINTMENT_SUPPORT = "appointment_support"
     MENTOR_FEEDBACK = "mentor_feedback"
     LEARNING_PURCHASE = "learning_purchase"

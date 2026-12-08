@@ -63,6 +63,14 @@ class AppointmentPaymentReview(Schema):
     amount: int
     verified_at: datetime
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    can_reconcile: bool = False
+
+
+class LivePaymentReconciliation(Schema):
+    id: UUID
+    amount: int
+    verified_at: datetime
+    reference: str
 
 
 @router.get(zarinpal.LIVE_RETURN_PATH.removeprefix("/api"), auth=None)
@@ -145,6 +153,14 @@ def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> 
 def payment_reviews(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
     response["Cache-Control"] = "no-store"
     return checkout.review_queue(current(request).account)
+
+
+@router.get("/admin/payment-reviews/{checkout_id}/reference", response=LivePaymentReconciliation)
+def reconciliation_reference(
+    request: HttpRequest, response: HttpResponse, checkout_id: UUID
+) -> checkout.Reconciliation:
+    response["Cache-Control"] = "no-store"
+    return checkout.reconciliation_reference(current(request).account, checkout_id)
 
 
 @router.post("/admin/payment-reviews/{checkout_id}", response={204: None})
