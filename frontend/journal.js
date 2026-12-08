@@ -5,7 +5,14 @@ import { voiceComposer } from "./voice-journal.js";
 
 const PATH = "/me/journal";
 const PAGE_SIZE = 20; // matches api_journal.py
+const CATEGORIES = { work: "کار و تحصیل", relationships: "روابط", sleep: "خواب", other: "موضوع‌های دیگر" };
 let cleanup;
+
+function categorySelect(empty, selected = "") {
+  return h("select", { name: "category" }, h("option", { value: "" }, empty),
+    Object.entries(CATEGORIES).map(([value, label]) =>
+      h("option", { value, selected: value === selected }, label)));
+}
 
 export function leaveJournal() {
   cleanup?.();
@@ -14,11 +21,15 @@ export function leaveJournal() {
 
 async function renderJournal(view) {
   const text = h("textarea", { required: true, maxlength: 4000, rows: 5, dir: "auto" });
+  const category = categorySelect("بدون دسته");
+  const filter = categorySelect("همهٔ دسته‌ها");
   const save = h("button", { class: "btn primary", type: "submit" }, "ذخیرهٔ یادداشت");
   const list = h("div", { class: "stack" });
   const detail = h("div", { hidden: true });
-  const panel = h("section", { class: "card stack" }, h("h2", {}, "یادداشت‌های شما"), list, detail);
-  const form = h("form", { class: "card stack" }, field("یادداشت تازه", text), h("div", {}, save));
+  const panel = h("section", { class: "card stack" }, h("h2", {}, "یادداشت‌های شما"),
+    field("فیلتر دسته", filter), list, detail);
+  const form = h("form", { class: "card stack" }, field("یادداشت تازه", text),
+    field("دستهٔ خصوصی", category), h("div", {}, save));
   let page = 1;
   let selection = 0;
   let pageRequest = 0;
@@ -56,6 +67,16 @@ async function renderJournal(view) {
     if (request !== selection || !panel.isConnected) return;
     const close = h("button", { class: "btn ghost small", type: "button", onclick: closeEntry }, "بستن");
     const remove = h("button", { class: "btn danger small", type: "button" }, "حذف یادداشت");
+    const label = categorySelect("بدون دسته", opened.category ?? "");
+    const apply = h("button", { class: "btn ghost small", type: "submit" }, "ذخیرهٔ دسته");
+    const relabel = h("form", { class: "row" }, field("دستهٔ خصوصی", label), apply);
+    relabel.addEventListener("submit", (event) => {
+      event.preventDefault();
+      busy(apply, async () => {
+        await api("PUT", `${path}/category`, { category: label.value || null });
+        if (request === selection && panel.isConnected) await showPage(page);
+      });
+    });
     remove.addEventListener("click", async () => {
       const ok = await confirmAction("حذف یادداشت", "این یادداشت برای همیشه حذف می‌شود.", "حذف یادداشت");
       if (!ok || !panel.isConnected) return;
@@ -75,6 +96,7 @@ async function renderJournal(view) {
     }
     detail.replaceChildren(h("article", { class: "note stack" },
       h("h3", {}, faDateTime(opened.created_at)), content,
+      relabel,
       !opened.audio_format && journalShareButton(path),
       h("div", { class: "row" }, close, remove)));
     detail.hidden = false;
@@ -83,7 +105,9 @@ async function renderJournal(view) {
   async function showPage(number) {
     const request = ++pageRequest;
     closeEntry();
-    const { items, count } = await api("GET", `${PATH}?page=${number}`);
+    const { items, count } = filter.value
+      ? await api("POST", `${PATH}/browse?page=${number}`, { category: filter.value })
+      : await api("GET", `${PATH}?page=${number}`);
     if (request !== pageRequest || !panel.isConnected) return;
     if (!items.length && number > 1) return showPage(number - 1);
     page = number;
@@ -97,19 +121,31 @@ async function renderJournal(view) {
     const pageButton = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => showPage(target)) }, label);
     list.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, "هنوز یادداشتی ننوشته‌اید."),
+      : h("p", { class: "muted" }, filter.value ? "یادداشتی در این دسته نیست." : "هنوز یادداشتی ننوشته‌اید."),
     h("div", { class: "row" }, page > 1 && pageButton(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && pageButton(page + 1, "صفحهٔ بعد")));
   }
+
+  function showLatest() {
+    filter.value = "";
+    return showPage(1);
+  }
+
+  filter.addEventListener("change", () => {
+    list.replaceChildren();
+    busy(filter, () => showPage(1));
+  });
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const body = text.value.trim();
     if (!body) return;
+    const chosen = category.value;
     busy(save, async () => {
-      await api("POST", PATH, { body });
+      await api("POST", PATH, { body, category: chosen || null });
       if (text.value.trim() === body) text.value = "";
-      await showPage(1);
+      if (category.value === chosen) category.value = "";
+      if (panel.isConnected) await showLatest();
     });
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
@@ -117,7 +153,7 @@ async function renderJournal(view) {
   mood.panel, form, panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!availability?.enabled || !active || !panel.isConnected) return;
-    voice = voiceComposer(() => showPage(1));
+    voice = voiceComposer(showLatest);
     panel.before(voice.panel);
   });
   await Promise.all([showPage(1), addVoice]);
