@@ -14,6 +14,7 @@ import { journalSharesTab } from "./journal-sharing.js";
 import { plannerTab } from "./planner.js";
 import { leaveRecordProfile } from "./record-profile.js";
 import { referralsTab } from "./referrals.js";
+import { resourceReviewsTab } from "./resource-reviews.js";
 import { tabs as therapistTabs } from "./therapist.js";
 import { workshopsTab } from "./workshops.js";
 import { marketplaceTab } from "./marketplace.js";
@@ -62,7 +63,7 @@ const ACCOUNT = { id: "account", label: "حساب" };
 const TABS = {
   client: [...clientTabs, referralsTab, exercisesTab, plannerTab, journalTab, exploreTab, workshopsTab, marketplaceTab, guide],
   therapist: [...therapistTabs, referralsTab, exercisesTab, journalSharesTab, workshopsTab, marketplaceTab, guide],
-  admin: [...adminTabs, marketplaceTab, workplaceAdminTab],
+  admin: [...adminTabs, marketplaceTab, workplaceAdminTab, resourceReviewsTab],
 };
 const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
 

@@ -2,9 +2,9 @@ from typing import Annotated
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import Field, StrictBool, model_validator
+from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import reading_progress, resources
+from core import editorial_resources, reading_progress, resources
 from core.auth import current
 from core.reading_progress import Feedback
 from core.resources import Resource, ResourceId, Topic
@@ -31,9 +31,38 @@ class ProgressChange(Schema):
         return self
 
 
+class EditorReviewIn(Schema):
+    catalog_fingerprint: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
 @router.get("/resources", response=list[Resource])
-def catalog(request: HttpRequest) -> list[Resource]:
-    return list(resources.CATALOG.values())
+def catalog(request: HttpRequest, response: HttpResponse) -> list[Resource]:
+    response["Cache-Control"] = "no-store"
+    return editorial_resources.catalog()
+
+
+@router.get("/admin/resource-reviews", response=list[editorial_resources.ReviewItem])
+def editor_catalog(
+    request: HttpRequest, response: HttpResponse
+) -> list[editorial_resources.ReviewItem]:
+    response["Cache-Control"] = "no-store"
+    return editorial_resources.reviews(current(request).account)
+
+
+@router.put("/admin/resource-reviews/{identity}", response={204: None})
+def mark_reviewed(
+    request: HttpRequest, identity: ResourceId, payload: EditorReviewIn
+) -> Status[None]:
+    editorial_resources.mark_reviewed(
+        current(request).account, identity, payload.catalog_fingerprint
+    )
+    return Status(204, None)
+
+
+@router.delete("/admin/resource-reviews/{identity}", response={204: None})
+def clear_review(request: HttpRequest, identity: ResourceId) -> Status[None]:
+    editorial_resources.clear(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.get("/me/explore-preferences", response=Topics)
