@@ -5,6 +5,9 @@ const NEXT_STEPS = {
   review_material: "مرور منابع آموزشی",
   objective_met: "هدف آموزشی این جلسه محقق شد",
 };
+const PROGRESS = {
+  started: "شروع کردم", done: "انجام دادم", need_help: "به راهنمایی بیشتری نیاز دارم",
+};
 
 export async function renderMentoringFeedback(view, identity, mentor) {
   const path = `/mentoring-requests/${encodeURIComponent(identity)}/feedback`;
@@ -19,7 +22,20 @@ export async function renderMentoringFeedback(view, identity, mentor) {
         h("time", { datetime: feedback.published_at }, faDateTime(feedback.published_at)))
       : h("p", { class: "muted" }, "هنوز بازخوردی ثبت نشده است.");
     if (!mentor) {
-      panel.replaceChildren(current);
+      const choice = h("select", {}, h("option", { value: "" }, "بدون ثبت پیشرفت"),
+        Object.entries(PROGRESS).map(([value, label]) => h("option", { value }, label)));
+      choice.value = feedback.progress ?? "";
+      const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیشرفت");
+      const form = h("form", { class: "stack" }, field("پیشرفت خصوصی من", choice),
+        h("div", {}, save));
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        busy(save, async () => {
+          await api("PUT", `${path}/progress`, { revision: feedback.revision, progress: choice.value || null });
+          if (panel.isConnected) await load();
+        });
+      });
+      panel.replaceChildren(current, feedback.revision && form);
       return;
     }
     const next = h("select", { required: true },

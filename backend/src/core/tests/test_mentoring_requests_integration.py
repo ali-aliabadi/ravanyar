@@ -401,3 +401,74 @@ def test_academic_feedback_is_encrypted_and_shared_only_with_the_learner(
     assert app.delete(path, **bearer(learner)).status_code == 403
     assert app.delete(path, **bearer(mentor)).status_code == 204
     assert get(path, learner).json()["next_step"] is None
+
+
+def test_academic_progress_is_learner_only_and_binds_to_current_feedback(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mentor = therapist(sign_in, 943)
+    learner = sign_in(make_phone(944))
+    app = Client()
+    assert (
+        app.put(
+            "/api/therapist/mentoring",
+            {"topics": ["case_study"]},
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    listed = get("/api/academic-mentors", learner).json()["items"][0]["id"]
+    identity = post(LEARNER, learner, {"mentor_id": listed, "topic": "case_study"}).json()["id"]
+    assert post(f"{MENTOR}/{identity}/reply", mentor, {"accepted": True}).status_code == 204
+    start = timezone.now().replace(microsecond=0)
+    MentorRequest.objects.filter(pk=identity).update(proposed_start=start, confirmed_at=start)
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=30))
+    path = f"/api/mentoring-requests/{identity}/feedback"
+    progress = f"{path}/progress"
+    assert (
+        app.put(path, {"next_step": "practice"}, "application/json", **bearer(mentor)).status_code
+        == 204
+    )
+    revision = get(path, learner).json()["revision"]
+    choice = {"revision": revision, "progress": "done"}
+    assert app.put(progress, choice, "application/json", **bearer(mentor)).status_code == 403
+    assert app.put(progress, choice, "application/json", **bearer(learner)).status_code == 204
+    assert get(path, learner).json()["progress"] == "done"
+    assert get(path, mentor).json()["progress"] is None
+    assert get(path, mentor).json()["revision"] is None
+    assert (
+        app.put(path, {"next_step": "practice"}, "application/json", **bearer(mentor)).status_code
+        == 204
+    )
+    assert get(path, learner).json()["progress"] == "done"
+    row = MentorRequest.objects.get(pk=identity)
+    assert row.learner_progress_ct is not None and b"done" not in bytes(row.learner_progress_ct)
+    assert (
+        app.put(
+            path, {"next_step": "review_material"}, "application/json", **bearer(mentor)
+        ).status_code
+        == 204
+    )
+    updated = get(path, learner).json()
+    assert updated["progress"] is None and updated["revision"] != revision
+    assert app.put(progress, choice, "application/json", **bearer(learner)).status_code == 422
+    assert (
+        app.put(
+            progress,
+            {"revision": updated["revision"], "progress": "started"},
+            "application/json",
+            **bearer(learner),
+        ).status_code
+        == 204
+    )
+    assert (
+        app.put(
+            progress,
+            {"revision": updated["revision"], "progress": None},
+            "application/json",
+            **bearer(learner),
+        ).status_code
+        == 204
+    )
+    assert get(path, learner).json()["progress"] is None
