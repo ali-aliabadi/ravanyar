@@ -9,11 +9,13 @@ from core.models import AccessLog, Purpose, Workshop, WorkshopRegistration
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
+from core.workshop_registration import PARTICIPATION_VERSION
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 OWN = "/api/therapist/workshops"
 LIST = "/api/workshops"
 MY = "/api/me/workshop-registrations"
+ACKNOWLEDGEMENT = {"version": PARTICIPATION_VERSION}
 
 
 def published(sign_in: Callable[..., str], number: int) -> tuple[str, str]:
@@ -47,7 +49,7 @@ def test_workshop_calendar_is_private_and_requires_an_upcoming_registration(
     register = f"{LIST}/{identity}/registration"
     assert get(access, organizer).status_code == 403
     assert get(access, client).status_code == 404
-    assert post(register, client).status_code == 204
+    assert post(register, client, ACKNOWLEDGEMENT).status_code == 204
     assert get(access, other).status_code == 404
     result = get(access, client)
     assert result.status_code == 200
@@ -66,7 +68,7 @@ def test_workshop_calendar_is_private_and_requires_an_upcoming_registration(
     app = Client()
     assert app.delete(register, **bearer(client)).status_code == 204
     assert get(access, client).status_code == 409
-    assert post(register, client).status_code == 204
+    assert post(register, client, ACKNOWLEDGEMENT).status_code == 204
     assert app.delete(f"{OWN}/{identity}/publish", **bearer(organizer)).status_code == 204
     assert get(access, client).status_code == 409
 
@@ -78,10 +80,10 @@ def test_workshop_seats_are_scoped_idempotent_and_available_after_cancellation(
     first, second = (sign_in(make_phone(number)) for number in (606, 607))
     path = f"{LIST}/{identity}/registration"
     assert post(path, organizer).status_code == 403
-    assert post(path, first).status_code == 204
+    assert post(path, first, ACKNOWLEDGEMENT).status_code == 204
     assert post(path, first).status_code == 204
     assert WorkshopRegistration.objects.count() == 1
-    assert post(path, second).json() == {"detail": "workshop_full"}
+    assert post(path, second, ACKNOWLEDGEMENT).json() == {"detail": "workshop_full"}
     assert get(MY, second).json()["count"] == 0
     assert get(MY, organizer).status_code == 403
     assert get(LIST, second).json()["items"][0]["registered"] is False
@@ -89,7 +91,7 @@ def test_workshop_seats_are_scoped_idempotent_and_available_after_cancellation(
     app = Client()
     assert app.delete(path, **bearer(second)).status_code == 404
     assert app.delete(path, **bearer(first)).status_code == 204
-    assert post(path, second).status_code == 204
+    assert post(path, second, ACKNOWLEDGEMENT).status_code == 204
     assert get(MY, first).json()["items"][0]["status"] == "cancelled"
     assert get(MY, second).json()["items"][0]["status"] == "reserved"
 
@@ -100,7 +102,7 @@ def test_workshop_withdrawal_preserves_client_cancellation_record(
     organizer, identity = published(sign_in, 608)
     client = sign_in(make_phone(609))
     path = f"{LIST}/{identity}/registration"
-    assert post(path, client).status_code == 204
+    assert post(path, client, ACKNOWLEDGEMENT).status_code == 204
     app = Client()
     publication = f"{OWN}/{identity}/publish"
     assert app.delete(publication, **bearer(organizer)).status_code == 204
@@ -127,7 +129,7 @@ def test_joining_instructions_follow_the_active_registration(sign_in: Callable[.
     assert value and text.encode() not in bytes(value)
     assert get(own, organizer).json()["text"] == text
     assert get(instructions, client).status_code == 404
-    assert post(registration, client).status_code == 204
+    assert post(registration, client, ACKNOWLEDGEMENT).status_code == 204
     assert get(instructions, other).status_code == 404
     opened = get(instructions, client)
     assert opened.status_code == 200 and opened["Cache-Control"] == "no-store"
@@ -139,7 +141,7 @@ def test_joining_instructions_follow_the_active_registration(sign_in: Callable[.
     assert text not in get(MY, client).content.decode()
     assert app.delete(registration, **bearer(client)).status_code == 204
     assert get(instructions, client).status_code == 404
-    assert post(registration, client).status_code == 204
+    assert post(registration, client, ACKNOWLEDGEMENT).status_code == 204
     past = timezone.now() - timedelta(days=1)
     Workshop.objects.filter(pk=identity).update(start_at=past, end_at=past + timedelta(hours=1))
     assert get(instructions, client).status_code == 404
@@ -157,7 +159,7 @@ def test_workshop_attendance_codes_are_scoped_and_idempotent(
     reservation = f"{LIST}/{identity}/registration"
     code_path = f"{LIST}/{identity}/attendance-code"
     submit = f"{OWN}/{identity}/attendance"
-    assert post(reservation, client).status_code == 204
+    assert post(reservation, client, ACKNOWLEDGEMENT).status_code == 204
     assert post(code_path, client).status_code == 404
     start = Workshop.objects.get(pk=identity).start_at
     monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=10))
@@ -194,7 +196,7 @@ def test_certificate_requires_ended_workshop_and_recorded_attendance(
     organizer, identity = published(sign_in, 628)
     client, stranger = (sign_in(make_phone(number)) for number in (629, 630))
     path = f"{LIST}/{identity}/attendance-certificate"
-    assert post(f"{LIST}/{identity}/registration", client).status_code == 204
+    assert post(f"{LIST}/{identity}/registration", client, ACKNOWLEDGEMENT).status_code == 204
     workshop = Workshop.objects.get(pk=identity)
     assert get(path, client).status_code == 404
     seat = WorkshopRegistration.objects.get(workshop=workshop)
@@ -216,7 +218,7 @@ def test_workshop_rating_requires_completed_attendance_and_stays_private(
 ) -> None:
     organizer, identity = published(sign_in, 676)
     client, stranger = (sign_in(make_phone(number)) for number in (677, 678))
-    assert post(f"{LIST}/{identity}/registration", client).status_code == 204
+    assert post(f"{LIST}/{identity}/registration", client, ACKNOWLEDGEMENT).status_code == 204
     path = f"{LIST}/{identity}/feedback"
     app = Client()
 
@@ -269,7 +271,7 @@ def test_workshop_handouts_stay_private_before_and_after_attendance(
     workshop = Workshop.objects.get(pk=identity)
     assert handout["text"].encode() not in bytes(workshop.handout_ct or b"")
     assert get(private, client).status_code == 404
-    assert post(reservation, client).status_code == 204
+    assert post(reservation, client, ACKNOWLEDGEMENT).status_code == 204
     assert get(private, stranger).status_code == 404
     response = get(private, client)
     assert response["Cache-Control"] == "no-store"
@@ -277,7 +279,7 @@ def test_workshop_handouts_stay_private_before_and_after_attendance(
     assert handout["text"] not in str(get(LIST, client).json())
     assert app.delete(reservation, **bearer(client)).status_code == 204
     assert get(private, client).status_code == 404
-    assert post(reservation, client).status_code == 204
+    assert post(reservation, client, ACKNOWLEDGEMENT).status_code == 204
     monkeypatch.setattr(timezone, "now", lambda: workshop.end_at + timedelta(minutes=1))
     assert get(private, client).status_code == 404
     WorkshopRegistration.objects.filter(workshop=workshop).update(attended_at=workshop.start_at)
@@ -287,3 +289,31 @@ def test_workshop_handouts_stay_private_before_and_after_attendance(
     assert get(editor, organizer).json() == handout
     assert app.delete("/api/me", **bearer(organizer)).status_code == 204
     assert Workshop.objects.get(pk=identity).handout_ct is None
+
+
+def test_workshop_reservation_records_current_participation_rules(
+    sign_in: Callable[..., str],
+) -> None:
+    _, identity = published(sign_in, 754)
+    client = sign_in(make_phone(755))
+    other = sign_in(make_phone(756))
+    path = f"{LIST}/{identity}/registration"
+    assert get(f"{LIST}/participation-rules", client).json()["version"] == PARTICIPATION_VERSION
+    assert post(path, client).status_code == 422
+    assert post(path, client, {"version": "old-version"}).status_code == 422
+    assert not WorkshopRegistration.objects.filter(workshop_id=identity).exists()
+    assert post(path, client, ACKNOWLEDGEMENT).status_code == 204
+    seat = WorkshopRegistration.objects.get(workshop_id=identity)
+    assert seat.participation_version == PARTICIPATION_VERSION
+    assert seat.participation_at is not None
+    assert get(MY, client).json()["items"][0]["participation_at"]
+    assert get(MY, other).json()["items"] == []
+    assert Client().delete(path, **bearer(client)).status_code == 204
+    seat.refresh_from_db()
+    assert seat.participation_version == PARTICIPATION_VERSION
+    assert post(path, client).status_code == 422
+    WorkshopRegistration.objects.filter(pk=seat.pk).update(
+        participation_version="", participation_at=None, cancelled_at=None
+    )
+    assert post(path, client).status_code == 204
+    assert get(MY, client).json()["items"][0]["participation_at"] is None

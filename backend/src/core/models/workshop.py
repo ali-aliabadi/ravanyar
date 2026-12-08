@@ -46,6 +46,8 @@ class WorkshopRegistration(models.Model):
     code_ct = models.BinaryField(null=True)
     code_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     feedback_ct = models.BinaryField(null=True)
+    participation_version = models.CharField(max_length=32, blank=True)
+    participation_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (
