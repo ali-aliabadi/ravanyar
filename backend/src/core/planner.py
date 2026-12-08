@@ -12,7 +12,7 @@ from django.db import transaction
 from django.db.models import Case, QuerySet, When
 from django.utils import timezone
 
-from core import exercises
+from core import exercises, mentoring_requests
 from core.access import Grant, authorize, seal, unseal
 from core.calendar_files import private_event
 from core.crypto import aad, blind_index
@@ -56,7 +56,10 @@ class Appointment:
     start_at: datetime
 
 
-def agenda(owner: Account, week: date) -> tuple[list[Appointment], list[exercises.Deadline]]:
+def agenda(
+    owner: Account,
+    week: date,
+) -> tuple[list[Appointment], list[exercises.Deadline], list[Appointment]]:
     require_role(owner, Role.CLIENT)
     earliest, start, end = agenda_bounds(week)
     bookings = (
@@ -70,7 +73,19 @@ def agenda(owner: Account, week: date) -> tuple[list[Appointment], list[exercise
         .values_list("slot__start_at", flat=True)
     )
     appointments = [Appointment(time) for time in bookings]
-    return appointments, exercises.deadlines(owner, earliest, start, end)
+    academic_times = (
+        mentoring_requests.sent(owner)
+        .filter(
+            mentor__is_active=True,
+            confirmed_at__isnull=False,
+            proposed_start__gte=start,
+            proposed_start__lt=end,
+        )
+        .order_by("proposed_start", "id")
+        .values_list("proposed_start", flat=True)
+    )
+    academic = [Appointment(instant) for instant in academic_times if instant is not None]
+    return appointments, exercises.deadlines(owner, earliest, start, end), academic
 
 
 def _location(task: PersonalTask) -> bytes:

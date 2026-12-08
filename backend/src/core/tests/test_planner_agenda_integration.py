@@ -6,7 +6,8 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from core.models import AccessLog, Booking, BookingStatus, Purpose, Slot
+from core.crypto import blind_index
+from core.models import AccessLog, Account, Booking, BookingStatus, MentorRequest, Purpose, Slot
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import post, session
 
@@ -61,3 +62,49 @@ def test_agenda_uses_tehran_boundaries_and_existing_permissions(
     assert app.get(path, query, **bearer(other)).json() == {"appointments": [], "exercises": []}
     assert app.get(path, query, **bearer(therapist)).status_code == 403
     assert app.get(path, {"week": "9999-12-31"}, **bearer(client)).status_code == 422
+
+
+def test_agenda_only_includes_owned_confirmed_academic_sessions(
+    sign_in: Callable[..., str],
+) -> None:
+    mentor, learner, booking_id = session(sign_in, 785, timedelta(hours=-2))
+    other_phone = make_phone(787)
+    other = sign_in(other_phone)
+    other_account = Account.objects.get(phone_index=blind_index(other_phone))
+    booking = Booking.objects.get(pk=booking_id)
+    week = timezone.localdate(timezone=ZoneInfo("Asia/Tehran")) + timedelta(days=1)
+    start = datetime(week.year, week.month, week.day, 0, 30, tzinfo=ZoneInfo("Asia/Tehran"))
+    current = MentorRequest.objects.create(
+        learner_id=booking.client_id,
+        mentor_id=booking.slot.therapist_id,
+        topic="case_study",
+        status="accepted",
+        proposed_start=start,
+    )
+    MentorRequest.objects.create(
+        learner=other_account,
+        mentor_id=booking.slot.therapist_id,
+        topic="case_study",
+        status="accepted",
+        proposed_start=start + timedelta(hours=2),
+        confirmed_at=timezone.now(),
+    )
+    app = Client()
+    path = "/api/me/planner/agenda"
+    query = {"week": week.isoformat()}
+    assert "academic_sessions" not in app.get(path, query, **bearer(learner)).json()
+    current.confirmed_at = timezone.now()
+    current.save(update_fields=["confirmed_at"])
+    result = app.get(path, query, **bearer(learner))
+    assert result["Cache-Control"] == "no-store"
+    (entry,) = result.json()["academic_sessions"]
+    assert set(entry) == {"start_at"} and datetime.fromisoformat(entry["start_at"]) == start
+    (other_entry,) = app.get(path, query, **bearer(other)).json()["academic_sessions"]
+    assert datetime.fromisoformat(other_entry["start_at"]) == start + timedelta(hours=2)
+    assert app.get(path, query, **bearer(mentor)).status_code == 403
+    future = {"week": (week + timedelta(days=7)).isoformat()}
+    assert "academic_sessions" not in app.get(path, future, **bearer(learner)).json()
+    assert (
+        app.delete(f"/api/me/mentoring-requests/{current.pk}", **bearer(learner)).status_code == 204
+    )
+    assert "academic_sessions" not in app.get(path, query, **bearer(learner)).json()
