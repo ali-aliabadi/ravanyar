@@ -11,6 +11,7 @@ from uuid import UUID
 from django.db.models import F, Q, QuerySet
 from django.utils import timezone
 
+from core import zarinpal
 from core.crypto import aad, decrypt, encrypt, unwrap
 from core.errors import AccessDeniedError
 from core.models import (
@@ -19,6 +20,8 @@ from core.models import (
     AppointmentTechnicalReport,
     Booking,
     BookingStatus,
+    Checkout,
+    CheckoutStatus,
     Decision,
     Exercise,
     JournalShare,
@@ -179,7 +182,27 @@ def handout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     )
 
 
+def live_reconciliation_cases() -> QuerySet[Checkout]:
+    return Checkout.objects.filter(
+        gateway_mode=zarinpal.Mode.LIVE,
+        status=CheckoutStatus.REVIEW,
+        booking__isnull=True,
+        reference_ct__isnull=False,
+        verified_at__isnull=False,
+        reviewed_at__isnull=True,
+        client__is_active=True,
+        client__wrapped_key__isnull=False,
+    )
+
+
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
+    if purpose == Purpose.PAYMENT_RECONCILIATION:
+        return (
+            actor.role == Role.ADMIN
+            and actor.is_active
+            and resource is not None
+            and live_reconciliation_cases().filter(pk=resource, client=subject).exists()
+        )
     if purpose == Purpose.APPOINTMENT_SUPPORT and actor.pk != subject.pk:
         return (
             actor.role == Role.ADMIN

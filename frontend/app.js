@@ -299,7 +299,8 @@ async function withdraw(doc, btn) {
   });
 }
 
-const appointmentPaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-payments)(?:\/|$)/.test(hash);
+const privatePaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-payments)(?:\/|$)/.test(hash)
+  || hash.startsWith("#payment-reviews/appointments/");
 
 document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveJournal);
@@ -309,7 +310,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
         || hash === "#record/assessments" || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
         || hash === "#guide/workplace" || hash === "#workplace"
-        || appointmentPaymentScreen(hash)
+        || privatePaymentScreen(hash)
         || hash === "#workshops/registrations"
         || hash === "#marketplace/cart" || hash.startsWith("#marketplace/orders")
         || hash.startsWith("#marketplace/services")
@@ -326,7 +327,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash === "#guide/trusted-contact"
         || location.hash.startsWith("#guide/child-centres")
         || location.hash === "#guide/workplace" || tab === "#workplace"
-        || appointmentPaymentScreen(location.hash)
+        || privatePaymentScreen(location.hash)
         || location.hash.startsWith("#guide/mentoring-requests/feedback/")
         || location.hash === "#marketplace/cart" || location.hash.startsWith("#marketplace/orders")
         || location.hash.startsWith("#marketplace/services")

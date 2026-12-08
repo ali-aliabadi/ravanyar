@@ -1,16 +1,17 @@
 """SPEC-0017: reserve a slot and confirm it only after ZarinPal verifies payment."""
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Exists, OuterRef, QuerySet
 from django.utils import timezone
 
 from core import booking, zarinpal
-from core.access import authorize, seal, unseal
+from core.access import authorize, live_reconciliation_cases, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import (
     NotFoundError,
@@ -31,6 +32,14 @@ from core.models import (
 from core.verification import require_role
 
 HOLD = timedelta(minutes=10)
+
+
+@dataclass(frozen=True)
+class Reconciliation:
+    id: UUID
+    amount: int
+    verified_at: datetime
+    reference: str
 
 
 def _read_gateway_value(intent: Checkout, field: str, encrypted: bytes) -> str:
@@ -251,9 +260,27 @@ def review_queue(admin: Account) -> QuerySet[Checkout]:
     return (
         _unmatched()
         .filter(reviewed_at=None)
+        .annotate(can_reconcile=Exists(live_reconciliation_cases().filter(pk=OuterRef("pk"))))
         .only("id", "amount", "verified_at", "gateway_mode")
         .order_by("verified_at", "id")
     )
+
+
+def reconciliation_reference(admin: Account, identity: UUID) -> Reconciliation:
+    require_role(admin, Role.ADMIN)
+    case = (
+        live_reconciliation_cases()
+        .select_related("client")
+        .defer("authority_ct")
+        .filter(pk=identity)
+        .first()
+    )
+    if case is None or case.reference_ct is None or case.verified_at is None:
+        raise NotFoundError
+    grant = authorize(admin, case.client, Purpose.PAYMENT_RECONCILIATION, resource=case.pk)
+    location = aad("core_checkout", "reference", case.pk)
+    reference = unseal(grant, case.client, location, bytes(case.reference_ct)).decode()
+    return Reconciliation(case.pk, case.amount, case.verified_at, reference)
 
 
 def acknowledge(admin: Account, checkout_id: UUID) -> None:
