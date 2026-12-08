@@ -25,6 +25,7 @@ from core.api_workplace_programs import router as workplace_programs_router
 from core.api_workshop_agenda import router as workshop_agenda_router
 from core.api_workshop_breakouts import router as workshop_breakouts_router
 from core.api_workshop_checkout import router as workshop_checkout_router
+from core.api_workshop_discussion import router as workshop_discussion_router
 from core.api_workshops import router as workshop_router
 from core.auth import consented
 from core.errors import ServiceError
@@ -48,6 +49,7 @@ api.add_router("", workshop_router)
 api.add_router("", workshop_agenda_router)
 api.add_router("", workshop_breakouts_router)
 api.add_router("", workshop_checkout_router)
+api.add_router("", workshop_discussion_router)
 api.add_router("", marketplace_router)
 api.add_router("", marketplace_orders_router)
 api.add_router("", learning_packs_router)

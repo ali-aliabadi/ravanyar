@@ -215,7 +215,11 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
             .filter(entry_id=resource, entry__owner=subject)
             .exists()
         )
-    if purpose in (Purpose.MARKETPLACE_CART, Purpose.MARKETPLACE_ORDER):
+    if purpose in (
+        Purpose.MARKETPLACE_CART,
+        Purpose.MARKETPLACE_ORDER,
+        Purpose.WORKSHOP_DISCUSSION,
+    ):
         return actor.pk == subject.pk and actor.role == Role.CLIENT
     if actor.pk == subject.pk:
         return True
