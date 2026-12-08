@@ -6,11 +6,12 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import Field, StringConstraints
+from pydantic import BeforeValidator, Field, StringConstraints
 
-from core import assessments, care_goals, record_profile
+from core import assessments, care_goals, record_profile, trusted_contact
 from core.access import own_clinical_history
 from core.auth import current
+from core.crypto import latin_digits
 from core.models import AccessLog, Purpose, Review, TherapistProfile
 
 router = Router()
@@ -23,6 +24,22 @@ class RecordProfile(Schema):
     goals: ShortText
     background: Background
     medications: ShortText
+
+
+def _normalize_number(value: object) -> object:
+    return latin_digits(value.strip()) if isinstance(value, str) else value
+
+
+class TrustedContactIn(Schema):
+    number: Annotated[
+        str,
+        StringConstraints(strict=True, max_length=16, pattern=r"^\+?[0-9]{7,15}$"),
+        BeforeValidator(_normalize_number),
+    ]
+
+
+class TrustedContactOut(Schema):
+    number: str | None
 
 
 class GoalIn(Schema):
@@ -63,6 +80,24 @@ class AssessmentPage(Schema):
 class SessionAssessment(Schema):
     start_at: datetime
     assessment: Assessment | None
+
+
+@router.get("/me/trusted-contact", response=TrustedContactOut)
+def trusted_contact_number(request: HttpRequest, response: HttpResponse) -> TrustedContactOut:
+    response["Cache-Control"] = "no-store"
+    return TrustedContactOut(number=trusted_contact.read(current(request).account))
+
+
+@router.put("/me/trusted-contact", response={204: None})
+def save_trusted_contact(request: HttpRequest, payload: TrustedContactIn) -> Status[None]:
+    trusted_contact.write(current(request).account, payload.number)
+    return Status(204, None)
+
+
+@router.delete("/me/trusted-contact", response={204: None})
+def remove_trusted_contact(request: HttpRequest) -> Status[None]:
+    trusted_contact.write(current(request).account, None)
+    return Status(204, None)
 
 
 @router.get("/me/record/assessments", response=AssessmentPage)
