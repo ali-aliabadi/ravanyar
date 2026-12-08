@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.db.models import F, QuerySet
+from django.utils import timezone
 
 from core.crypto import aad, decrypt, encrypt, unwrap
 from core.errors import AccessDeniedError
@@ -21,13 +22,21 @@ from core.models import (
     Exercise,
     JournalShare,
     Purpose,
+    Referral,
+    ReferralStatus,
     Review,
     Role,
     SessionNote,
 )
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
-VISIBLE_CLINICAL_READS = (Purpose.SESSION_NOTE, Purpose.EXERCISE, Purpose.JOURNAL_SHARE)
+REFERRAL_VERSION = "referral-draft-1"
+VISIBLE_CLINICAL_READS = (
+    Purpose.SESSION_NOTE,
+    Purpose.EXERCISE,
+    Purpose.JOURNAL_SHARE,
+    Purpose.REFERRAL,
+)
 
 
 @dataclass(frozen=True)
@@ -53,7 +62,26 @@ def active_journal_shares(therapist: Account) -> QuerySet[JournalShare]:
     )
 
 
+def active_referrals(therapist: Account) -> QuerySet[Referral]:
+    return Referral.objects.filter(
+        recipient=therapist,
+        recipient__role=Role.THERAPIST,
+        recipient__is_active=True,
+        recipient__therapist_profile__status=Review.APPROVED,
+        booking__client__is_active=True,
+        status=ReferralStatus.SHARED,
+        expires_at__gt=timezone.now(),
+        version=REFERRAL_VERSION,
+        snapshot_ct__isnull=False,
+    )
+
+
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
+    if purpose == Purpose.REFERRAL:
+        return resource is not None and (
+            actor.pk == subject.pk
+            or active_referrals(actor).filter(pk=resource, booking__client=subject).exists()
+        )
     if purpose == Purpose.JOURNAL_SHARE:
         return (
             resource is not None

@@ -6,6 +6,7 @@ const SUBJECTS = {
   session_note: "خلاصه یا پیش‌نویس جلسه",
   exercise: "تمرین بین جلسات",
   journal_share: "یادداشت به‌اشتراک‌گذاشته‌شده",
+  referral: "خلاصهٔ ارجاع",
 };
 const timeFormatter = new Intl.DateTimeFormat("fa-IR", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran",

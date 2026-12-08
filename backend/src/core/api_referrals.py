@@ -1,0 +1,89 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from pydantic import Field, StringConstraints
+
+from core import referrals
+from core.access import REFERRAL_VERSION
+from core.auth import current
+from core.models import ReferralStatus, Role
+
+router = Router()
+Page = Annotated[int, Field(ge=1)]
+
+
+class Proposal(Schema):
+    booking_id: UUID
+    recipient_id: UUID
+
+
+class ReferralId(Schema):
+    id: UUID
+
+
+class ReferralEntry(ReferralId):
+    appointment_at: datetime
+    expires_at: datetime
+    sender: str
+    recipient: str
+    status: ReferralStatus
+    received: bool
+
+
+class ReferralDetail(ReferralEntry):
+    summary: str | None
+    consent_version: str | None
+
+
+class ReferralPage(Schema):
+    items: list[ReferralEntry]
+    count: int
+
+
+class Approval(Schema):
+    version: Annotated[str, StringConstraints(max_length=32)]
+
+
+@router.get("/me/referrals", response=ReferralPage)
+def entries(request: HttpRequest, response: HttpResponse, page: Page = 1) -> ReferralPage:
+    response["Cache-Control"] = "no-store"
+    items, count = referrals.page(current(request).account, page)
+    return ReferralPage(items=[ReferralEntry.model_validate(item) for item in items], count=count)
+
+
+@router.post("/me/referrals", response={201: ReferralId})
+def propose(request: HttpRequest, response: HttpResponse, payload: Proposal) -> Status[ReferralId]:
+    response["Cache-Control"] = "no-store"
+    referral = referrals.propose(current(request).account, payload.booking_id, payload.recipient_id)
+    return Status(201, ReferralId(id=referral))
+
+
+@router.get("/me/referrals/{identity}", response=ReferralDetail)
+def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> ReferralDetail:
+    response["Cache-Control"] = "no-store"
+    actor = current(request).account
+    entry, summary = referrals.detail(actor, identity)
+    return ReferralDetail(
+        **ReferralEntry.model_validate(entry).model_dump(),
+        summary=summary,
+        consent_version=REFERRAL_VERSION if actor.role == Role.CLIENT else None,
+    )
+
+
+@router.put("/me/referrals/{identity}/consent", response={204: None})
+def approve(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: Approval
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    referrals.approve(current(request).account, identity, payload.version)
+    return Status(204, None)
+
+
+@router.delete("/me/referrals/{identity}/consent", response={204: None})
+def withdraw(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    referrals.withdraw(current(request).account, identity)
+    return Status(204, None)

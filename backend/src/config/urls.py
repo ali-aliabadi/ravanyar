@@ -11,6 +11,7 @@ from core.api_exercises import router as exercises_router
 from core.api_journal import router as journal_router
 from core.api_planner import router as planner_router
 from core.api_record import router as record_router
+from core.api_referrals import router as referrals_router
 from core.api_resources import router as resources_router
 from core.api_search import router as search_router
 from core.api_verification import router as verification_router
@@ -30,6 +31,7 @@ api.add_router("", checkout_router)
 api.add_router("", resources_router)
 api.add_router("", planner_router)
 api.add_router("", record_router)
+api.add_router("", referrals_router)
 
 
 @api.exception_handler(ServiceError)

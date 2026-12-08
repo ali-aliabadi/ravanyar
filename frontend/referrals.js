@@ -1,0 +1,121 @@
+import { SPECIALTIES, api, busy, chip, confirmAction, faDateTime, field, h, specialtyNames } from "./lib.js";
+
+const PATH = "/me/referrals";
+const PAGE_SIZE = 20;
+const states = {
+  proposed: ["در انتظار رضایت مراجع", "warn"],
+  shared: ["به اشتراک گذاشته شده", "ok"],
+  closed: ["بسته شده", "off"],
+};
+const listLink = () => h("a", { class: "btn ghost small", href: "#referrals" }, "فهرست ارجاع‌ها");
+
+async function renderProposal(panel, bookingId, ownId) {
+  const query = h("input", { type: "search", maxlength: 100 });
+  const specialty = h("select", {}, h("option", { value: "" }, "همهٔ تخصص‌ها"),
+    Object.entries(SPECIALTIES).map(([value, name]) => h("option", { value }, name)));
+  const search = h("button", { class: "btn primary small", type: "submit" }, "جست‌وجوی درمانگر");
+  const results = h("div", { class: "stack", "aria-live": "polite" });
+  const form = h("form", { class: "stack" }, field("نام یا عنوان درمانگر", query),
+    field("تخصص", specialty), h("div", { class: "row" }, search, listLink()));
+  panel.replaceChildren(h("h2", {}, "انتخاب درمانگر برای ارجاع"),
+    h("p", { class: "muted" }, "مراجع خلاصه و نام گیرنده را پیش از دادن رضایت می‌بیند."), form, results);
+  let filter = { q: "", specialty: null };
+  let latest = 0;
+
+  async function lookup(page) {
+    const request = ++latest;
+    const { items, count } = await api("POST", `/therapists/search?page=${page}`, filter);
+    if (!panel.isConnected || request !== latest) return;
+    const rows = items.filter((item) => item.id !== ownId).map((item) => {
+      const propose = h("button", { class: "btn ghost small", type: "button" }, "پیشنهاد ارجاع");
+      propose.addEventListener("click", async () => {
+        const accepted = await confirmAction("پیشنهاد ارجاع به مراجع",
+          `این پیشنهاد به مراجع نشان داده می‌شود تا دربارهٔ اشتراک خلاصه با ${item.display_name} تصمیم بگیرد.`,
+          "ثبت پیشنهاد");
+        if (!accepted || !panel.isConnected) return;
+        await busy(propose, async () => {
+          const referral = await api("POST", PATH, { booking_id: bookingId, recipient_id: item.id });
+          if (panel.isConnected) location.hash = `referrals/${encodeURIComponent(referral.id)}`;
+        });
+      });
+      return h("li", {}, h("div", { class: "meta" },
+        h("strong", {}, item.display_name), h("small", {}, specialtyNames(item.specialties))), propose);
+    });
+    const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, () => lookup(target)) }, label);
+    results.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, "درمانگر دیگری برای این جست‌وجو پیدا نشد."),
+    h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
+      page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    filter = { q: query.value.trim(), specialty: specialty.value || null };
+    busy(search, () => lookup(1));
+  });
+  await lookup(1);
+}
+
+const part = (label, name) => h("div", {}, h("dt", {}, label), h("dd", {}, name || "درمانگر"));
+
+async function showDetail(panel, identity, ctx) {
+  const path = `${PATH}/${encodeURIComponent(identity)}`;
+  const item = await api("GET", path);
+  if (!panel.isConnected) return;
+  const client = ctx.me.role === "client";
+  const approve = h("button", { class: "btn primary small", type: "button" }, "رضایت به اشتراک خلاصه");
+  const withdraw = h("button", { class: "btn ghost small", type: "button" },
+    item.status === "proposed" ? "نپذیرفتن ارجاع" : "پس گرفتن دسترسی");
+  approve.addEventListener("click", async () => {
+    const ok = await confirmAction("اشتراک همین خلاصه",
+      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ۱۴ روز همین نسخه از خلاصه را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
+      "تأیید رضایت");
+    if (!ok || !panel.isConnected) return;
+    await busy(approve, async () => {
+      await api("PUT", `${path}/consent`, { version: item.consent_version });
+      if (panel.isConnected) await ctx.rerender();
+    });
+  });
+  withdraw.addEventListener("click", () => busy(withdraw, async () => {
+    await api("DELETE", `${path}/consent`);
+    if (panel.isConnected) await ctx.rerender();
+  }));
+  panel.replaceChildren(h("div", {}, chip(...states[item.status])),
+    h("dl", { class: "rows" }, part("درمانگر فرستنده", item.sender), part("درمانگر گیرنده", item.recipient),
+      part("تاریخ جلسه", faDateTime(item.appointment_at)),
+      item.status !== "closed" && part("مهلت", faDateTime(item.expires_at))),
+    item.summary && h("article", { class: "note stack" }, h("h2", {}, "خلاصهٔ انتخاب‌شده"),
+      h("p", { dir: "auto" }, item.summary)),
+    h("div", { class: "row" }, client && item.status === "proposed" && approve,
+      client && item.status !== "closed" && withdraw, listLink()));
+}
+
+async function renderReferrals(view, ctx) {
+  const [, item, booking] = location.hash.split("/");
+  const panel = h("section", { class: "card stack" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "ارجاع‌های تخصصی")), panel);
+  if (item === "create" && booking && ctx.me.role === "therapist") {
+    return renderProposal(panel, booking, ctx.me.id);
+  }
+  if (item) return showDetail(panel, item, ctx);
+  let latest = 0;
+  async function load(page) {
+    const request = ++latest;
+    const { items, count } = await api("GET", `${PATH}?page=${page}`);
+    if (!panel.isConnected || request !== latest) return;
+    const rows = items.map((referral) => h("li", {}, h("div", { class: "meta" },
+      h("strong", {}, (referral.received ? referral.sender : referral.recipient) || "درمانگر"),
+      h("small", {}, faDateTime(referral.appointment_at)), chip(...states[referral.status])),
+    h("a", { class: "btn ghost small", href: `#referrals/${encodeURIComponent(referral.id)}` }, "باز کردن")));
+    const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
+    panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, "هنوز ارجاعی برای شما ثبت نشده است."),
+    h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
+      page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
+  }
+  await load(1);
+}
+
+export const referralsTab = { id: "referrals", label: "ارجاع‌ها", render: renderReferrals };
