@@ -10,6 +10,12 @@ const RIGHTS = Object.freeze({ "": "ثبت نشده", original: "مالکیت ح
 const offerTerms = ({ price_rial, paid_access_days }) =>
   `${price_rial.toLocaleString("fa-IR")} ریال برای ${fa(paid_access_days)} روز دسترسی`;
 
+function objectiveList(objectives) {
+  return objectives?.length > 0 && h("div", {},
+    h("strong", {}, "هدف‌های یادگیری"),
+    h("ol", {}, objectives.map((objective) => h("li", { dir: "auto" }, objective))));
+}
+
 function card(pack, controls) {
   return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, pack.title),
     h("p", { class: "exercise-text", dir: "auto" }, pack.description),
@@ -17,6 +23,7 @@ function card(pack, controls) {
       pack.published_at && pack.edition > 0 && chip(`نسخهٔ ${fa(pack.edition)}`),
       pack.published_at && h("small", {}, `انتشار ${faDate(pack.published_at)}`)),
     pack.price_rial && h("p", {}, offerTerms(pack)),
+    objectiveList(pack.objectives),
     h("details", {}, h("summary", {}, "سرفصل‌ها"),
       h("p", { class: "learning-text", dir: "auto" }, pack.outline)), controls);
 }
@@ -113,6 +120,7 @@ function editorialForm(load) {
   const textarea = (rows, maxlength) => h("textarea", { rows, maxlength, dir: "auto", required: true });
   const description = textarea(3, 1600);
   const outline = textarea(4, 2000);
+  const objectives = h("textarea", { rows: 4, maxlength: 704, dir: "auto" });
   const lesson = textarea(8, 12000);
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
@@ -132,7 +140,9 @@ function editorialForm(load) {
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
   const caption = h("summary", {}, "بستهٔ تازه");
   const form = h("form", { class: "stack" }, field("نام بسته", title), field("نام عمومی مدرس", instructor),
-    field("معرفی", description), field("سرفصل‌ها", outline), field("متن آموزشی", lesson,
+    field("معرفی", description), field("سرفصل‌ها", outline),
+    field("هدف‌های یادگیری", objectives, "هر هدف را در یک خط بنویسید. حداکثر پنج خط و ۱۴۰ نویسه برای هر هدف."),
+    field("متن آموزشی", lesson,
       "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
@@ -146,6 +156,7 @@ function editorialForm(load) {
   function edit(id, pack) {
     identity = id;
     for (const [name, input] of Object.entries(inputs)) input.value = pack[name] ?? "";
+    objectives.value = (pack.objectives ?? []).join("\n");
     free.checked = Boolean(pack.free_access);
     duration.value = pack.free_access_days ?? "";
     price.value = pack.price_rial ?? "";
@@ -160,6 +171,7 @@ function editorialForm(load) {
     event.preventDefault();
     const id = identity;
     const data = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]));
+    data.objectives = objectives.value.split("\n").map((line) => line.trim()).filter(Boolean);
     data.free_access = free.checked;
     data.free_access_days = free.checked && duration.value ? Number(duration.value) : null;
     data.price_rial = !price.disabled && price.value ? Number(price.value) : null;
@@ -219,7 +231,7 @@ function editionHistory(path) {
     list.replaceChildren(h("ul", { class: "docs" }, items.map((item) => h("li", {},
       h("span", {}, `نسخهٔ ${fa(item.number)}`), h("time", { datetime: item.published_at }, faDate(item.published_at)),
       h("small", {}, RIGHTS[item.rights_basis ?? ""]),
-      item.price_rial && h("small", {}, offerTerms(item))))),
+      item.price_rial && h("small", {}, offerTerms(item)), objectiveList(item.objectives)))),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }

@@ -1,6 +1,6 @@
 """Publication and draft access for Ravanyar's editorial learning packs."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
@@ -36,6 +36,7 @@ class Content:
     free_access_days: int | None = None
     price_rial: int | None = None
     paid_access_days: int | None = None
+    objectives: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ def save(
     *,
     update_duration: bool = True,
     update_offer: bool = True,
+    update_objectives: bool = True,
 ) -> UUID:
     require_role(account, Role.ADMIN)
     fields = asdict(content)
@@ -99,6 +101,8 @@ def save(
         del fields["free_access_days"]
     if not content.free_access and not update_offer:
         del fields["price_rial"], fields["paid_access_days"]
+    if not update_objectives:
+        del fields["objectives"]
     LearningPack.objects.filter(pk=identity).update(**fields)
     return pack.pk
 
@@ -119,6 +123,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             number=pack.edition,
             published_at=pack.published_at,
             rights_basis=pack.rights_basis,
+            objectives=pack.objectives,
             price_rial=pack.price_rial,
             paid_access_days=pack.paid_access_days,
             lesson_title=pack.title if pack.price_rial is not None else "",
