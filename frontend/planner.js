@@ -1,5 +1,6 @@
 import { api, busy, chip, confirmAction, download, faDay, faTime, field, h, tehranDay } from "./lib.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
+import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
@@ -35,11 +36,13 @@ function timedAgendaRow(start_at, path, label) {
   };
 }
 
-function agendaList({ appointments, exercises, academic_sessions = [], workshops = [], goal_reviews = [] }) {
+function agendaList({ appointments, exercises, academic_sessions = [], workshops = [], goal_reviews = [], workshop_stages = [] }) {
   const rows = [
     ...appointments.map(({ start_at }) => timedAgendaRow(start_at, "#bookings", "جلسه")),
     ...academic_sessions.map(({ start_at }) => timedAgendaRow(start_at, "#guide/mentoring-requests", "جلسهٔ آموزشی")),
     ...workshops.map(({ start_at }) => timedAgendaRow(start_at, "#workshops/registrations", "کارگاه")),
+    ...workshop_stages.map(({ start_at, kind }) =>
+      timedAgendaRow(start_at, "#workshops/registrations", WORKSHOP_STAGE_LABELS[kind])),
   ].sort((first, second) => first.instant - second.instant);
   rows.push(...exercises.map((item) => ({
     day: item.due_on,

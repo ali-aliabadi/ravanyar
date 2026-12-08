@@ -66,6 +66,23 @@ def attendee(client: Account, identity: UUID) -> list[Scheduled]:
     return _schedule(seat.workshop)
 
 
+def week(client: Account, start: datetime, end: datetime) -> tuple[list[datetime], list[Scheduled]]:
+    seats = (
+        active_workshop_seats(client)
+        .filter(workshop__start_at__lt=end, workshop__end_at__gt=start)
+        .select_related("workshop")
+        .only("workshop", "workshop__start_at", "workshop__agenda")
+        .order_by("workshop__start_at", "pk")
+    )
+    workshops: list[datetime] = []
+    stages: list[Scheduled] = []
+    for seat in seats:
+        if seat.workshop.start_at >= start:
+            workshops.append(seat.workshop.start_at)
+        stages.extend(stage for stage in _schedule(seat.workshop) if start <= stage.start_at < end)
+    return workshops, sorted(stages, key=lambda stage: stage.start_at)
+
+
 @transaction.atomic
 def set_stages(owner: Account, identity: UUID, stages: list[Stage]) -> None:
     _approved(owner)

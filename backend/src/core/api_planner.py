@@ -6,7 +6,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import planner
+from core import planner, workshop_agenda
 from core.auth import current
 from core.planner import Cadence, Priority
 
@@ -59,6 +59,10 @@ class AppointmentOut(Schema):
     start_at: datetime
 
 
+class WorkshopStageOut(AppointmentOut):
+    kind: workshop_agenda.Kind
+
+
 class DeadlineOut(TaskId):
     due_on: date
     complete: bool
@@ -71,6 +75,7 @@ class AgendaOut(Schema):
     academic_sessions: list[AppointmentOut] = Field(default_factory=list)
     workshops: list[AppointmentOut] = Field(default_factory=list)
     goal_reviews: list[date] = Field(default_factory=list)
+    workshop_stages: list[WorkshopStageOut] = Field(default_factory=list)
 
 
 @router.get("/me/planner/agenda", response=AgendaOut, exclude_defaults=True)

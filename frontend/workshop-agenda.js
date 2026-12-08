@@ -1,6 +1,6 @@
 import { api, busy, faDateTime, field, h } from "./lib.js";
 
-const KINDS = {
+export const WORKSHOP_STAGE_LABELS = {
   welcome: "آغاز و معرفی",
   example: "مرور نمونه",
   practice: "تمرین گروهی",
@@ -14,7 +14,7 @@ function agendaEditor(stages, submit) {
   const save = h("button", { class: "btn ghost small", type: "submit" }, "ذخیرهٔ برنامهٔ کارگاه");
   const controls = [];
   function append(item = { kind: "welcome", minutes_after_start: 0 }) {
-    const kind = h("select", {}, Object.entries(KINDS).map(([id, title]) =>
+    const kind = h("select", {}, Object.entries(WORKSHOP_STAGE_LABELS).map(([id, title]) =>
       h("option", { value: id, selected: id === item.kind }, title)));
     const offset = h("input", { type: "number", min: 0, step: 1, required: true,
       value: item.minutes_after_start });
@@ -57,7 +57,7 @@ export function workshopAgenda(identity, organizer = false) {
       return;
     }
     const rows = stages.map((stage) => h("li", {},
-      h("strong", {}, KINDS[stage.kind]),
+      h("strong", {}, WORKSHOP_STAGE_LABELS[stage.kind]),
       h("time", { datetime: stage.start_at }, faDateTime(stage.start_at))));
     body.replaceChildren(rows.length ? h("ol", { class: "docs" }, rows)
       : h("p", { class: "muted" }, "هنوز برنامهٔ زمانی برای این کارگاه ثبت نشده است."));
