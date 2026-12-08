@@ -1,7 +1,14 @@
-import { api, busy, chip, confirmAction, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, faDateTime, field, h, tehranIso } from "./lib.js";
 
 const ADMIN = "/admin/workplace-programs";
 const SIZE = 20;
+
+function activityList(entries, action) {
+  return h("ul", { class: "docs" }, entries.map((item) =>
+    h("li", {}, h("div", { class: "meta" }, h("strong", { dir: "auto" }, item.title),
+      h("small", {}, `${faDateTime(item.start_at)} تا ${faDateTime(item.end_at)}`)),
+    action?.(item))));
+}
 
 export function renderWorkplaceGuide(view) {
   const code = h("input", { type: "text", dir: "ltr", maxlength: 64, minlength: 32,
@@ -22,12 +29,61 @@ export function renderWorkplaceGuide(view) {
       const title = h("h2", { tabindex: -1, dir: "auto" }, program.title);
       result.replaceChildren(h("section", { class: "card stack" }, title,
         h("p", { class: "learning-text", dir: "auto" }, program.overview),
+        program.schedule?.length > 0 && h("section", { class: "stack" },
+          h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule)),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
           h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))));
       title.focus();
     });
   });
+}
+
+function scheduleEditor(program) {
+  const path = `${ADMIN}/${encodeURIComponent(program.id)}/schedule`;
+  const summary = h("summary", {}, "برنامهٔ آموزشی");
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  const title = h("input", { maxlength: 120, required: true, dir: "auto" });
+  const start = h("input", { type: "datetime-local", required: true });
+  const end = h("input", { type: "datetime-local", required: true });
+  const save = h("button", { class: "btn primary small", type: "submit" }, "افزودن فعالیت");
+  const form = h("form", { class: "stack" }, field("نام فعالیت", title),
+    field("آغاز به وقت تهران", start), field("پایان به وقت تهران", end), h("div", {}, save));
+  const panel = h("details", {}, summary, form, list);
+  const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
+  let latest = 0;
+
+  async function load() {
+    const request = ++latest;
+    const items = await api("GET", path);
+    if (!panel.isConnected || !panel.open || request !== latest) return;
+    const remove = (item) => h("button", { class: "btn ghost small", type: "button",
+      onclick: async (event) => {
+        const button = event.currentTarget;
+        if (!await confirmAction("حذف فعالیت", "این فعالیت از برنامهٔ دعوت‌شدگان برداشته می‌شود.",
+          "حذف فعالیت") || !button.isConnected) return;
+        await busy(button, async () => {
+          await api("DELETE", `${path}/${encodeURIComponent(item.id)}`);
+          if (panel.isConnected) await load();
+        });
+      } }, "حذف فعالیت");
+    list.replaceChildren(items.length ? activityList(items, remove)
+      : h("p", { class: "muted" }, "هنوز فعالیتی برنامه‌ریزی نشده است."));
+  }
+  panel.addEventListener("toggle", () => {
+    if (panel.open) busy(summary, load);
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const payload = { title: title.value.trim(), start_at: instant(start.value), end_at: instant(end.value) };
+    busy(save, async () => {
+      await api("POST", path, payload);
+      if (!form.isConnected) return;
+      form.reset();
+      await load();
+    });
+  });
+  return panel;
 }
 
 async function renderAdmin(view) {
@@ -76,7 +132,8 @@ async function renderAdmin(view) {
       } }, label);
     return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, item.title),
       h("p", { class: "learning-text", dir: "auto" }, item.overview),
-      h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire));
+      h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire),
+      !item.retired_at && scheduleEditor(item));
   }
 
   async function load(page = 1) {
