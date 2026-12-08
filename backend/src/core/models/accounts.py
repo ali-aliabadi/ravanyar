@@ -61,6 +61,7 @@ class Document(models.TextChoices):
     TERMS = "terms"
     PRIVACY = "privacy"
     SESSION_AI = "session_ai"  # SPEC-0005: optional; the session's speech to Gemini for a summary
+    APPOINTMENT_SMS = "appointment_sms"
 
 
 class Consent(models.Model):

@@ -20,7 +20,7 @@ import { tabs as therapistTabs } from "./therapist.js";
 // from the API once versions change more than once.
 const VERSIONS = { terms: "terms-draft-0", privacy: "privacy-draft-0" };
 // SPEC-0005: optional, off until given; mirrors OPTIONAL_CONSENTS in backend settings.
-const OPTIONAL = { session_ai: "session-ai-draft-1" };
+const OPTIONAL = { session_ai: "session-ai-draft-1", appointment_sms: "appointment-sms-draft-1" };
 
 const DOCS = {
   terms: {
@@ -46,6 +46,11 @@ const DOCS = {
       "خلاصه، یا حداکثر ۱۴ روز بعد، پاک می‌شود. هر زمان می‌توانید این گزینه را خاموش کنید؛ " +
       "دستیار فوراً جلسه را ترک می‌کند و پیش‌نویس‌های تأییدنشده پاک می‌شوند. " +
       "این متن پیش‌نویس است و متن نهایی پیش از راه‌اندازی منتشر می‌شود.",
+  },
+  appointment_sms: {
+    title: "یادآور پیامکی نوبت",
+    body: "با روشن کردن این گزینه، شمارهٔ شما و روز و ساعت نوبت برای ارسال یک یادآور به کاوه‌نگار داده می‌شود. " +
+      "نام درمانگر یا جزئیات جلسه فرستاده نمی‌شود. هر زمان می‌توانید یادآورهای بعدی را خاموش کنید.",
   },
 };
 
@@ -206,14 +211,17 @@ async function renderConsents() {
   }
   if (me.role === "admin") return;
   for (const [doc, version] of Object.entries(OPTIONAL)) {
+    if (doc === "appointment_sms" && me.role !== "client") continue;
     const active = all.find((c) => c.document === doc && c.version === version && !c.withdrawn_at);
     list.append(docItem(doc, () => {
       const chip = h("span", { class: active ? "chip ok" : "chip off" }, active ? "روشن" : "خاموش");
       const btn = h("button", { class: "btn ghost small", type: "button" }, active ? "خاموش کردن" : "روشن کردن");
       btn.addEventListener("click", () => (active ? withdraw(doc, btn) : busy(btn, async () => {
+        if (doc === "appointment_sms" && !await confirmAction(DOCS[doc].title, DOCS[doc].body, "روشن کردن")) return;
+        if (!btn.isConnected) return;
         await api("POST", "/me/consents", { document: doc, version });
         await renderConsents();
-        toast("خلاصهٔ هوشمند جلسه روشن شد.", true);
+        toast(`${DOCS[doc].title} روشن شد.`, true);
       })));
       return [chip, btn];
     }));
@@ -241,12 +249,12 @@ function openDoc(doc) {
 }
 
 async function withdraw(doc, btn) {
-  const optional = doc in OPTIONAL;
+  const message = doc === "appointment_sms" ? "یادآورهای پیامکی بعدی فرستاده نمی‌شوند."
+    : doc === "session_ai" ? "دستیار یادداشت دیگر به جلسه‌های شما نمی‌پیوندد و پیش‌نویس‌های تأییدنشده پاک می‌شوند."
+    : "تا وقتی دوباره نپذیرید، به حساب خود دسترسی نخواهید داشت.";
   const ok = await confirmAction(
     `پس گرفتن رضایت «${DOCS[doc].title}»`,
-    optional
-      ? "دستیار یادداشت دیگر به جلسه‌های شما نمی‌پیوندد و پیش‌نویس‌های تأییدنشده پاک می‌شوند."
-      : "تا وقتی دوباره نپذیرید، به حساب خود دسترسی نخواهید داشت.",
+    message,
     "پس گرفتن",
   );
   if (!ok) return;

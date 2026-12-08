@@ -25,6 +25,7 @@ from core import (
 from core.access import authorize, name_location, read_name, read_phone, seal
 from core.crypto import aad, blind_index, encrypt, new_data_key, wrap
 from core.errors import (
+    AccessDeniedError,
     CodeRejectedError,
     IncompleteError,
     OutdatedVersionError,
@@ -201,10 +202,15 @@ def list_consents(account: Account) -> QuerySet[Consent]:
     return Consent.objects.filter(account=account).order_by("given_at", "id")
 
 
+@transaction.atomic
 def grant_consent(account: Account, document: Document, version: str) -> None:
     current = settings.CONSENT_VERSIONS | settings.OPTIONAL_CONSENTS
     if current.get(document) != version:
         raise OutdatedVersionError
+    if document == Document.APPOINTMENT_SMS:
+        verification.require_role(account, Role.CLIENT)
+        if not Account.objects.select_for_update().filter(pk=account.pk, is_active=True).first():
+            raise AccessDeniedError
     active = Consent.objects.filter(account=account, document=document, withdrawn_at=None)
     if not active.filter(version=version).exists():
         active.update(withdrawn_at=timezone.now())  # an older version is superseded
@@ -213,7 +219,7 @@ def grant_consent(account: Account, document: Document, version: str) -> None:
 
 def withdraw_consent(account: Account, document: Document) -> None:
     with transaction.atomic():
-        if document == Document.SESSION_AI:
+        if document in (Document.SESSION_AI, Document.APPOINTMENT_SMS):
             Account.objects.select_for_update().get(pk=account.pk)
         Consent.objects.filter(account=account, document=document, withdrawn_at=None).update(
             withdrawn_at=timezone.now()

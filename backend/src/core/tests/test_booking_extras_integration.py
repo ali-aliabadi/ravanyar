@@ -12,11 +12,12 @@ from django.test import Client
 from django.test.utils import override_settings
 from django.utils import timezone
 
-from core.models import AccessLog, Account, Booking, Purpose, Review, TherapistProfile
+from core.models import AccessLog, Account, Booking, Consent, Purpose, Review, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 JSON = "application/json"
+REMINDERS = {"document": "appointment_sms", "version": "appointment-sms-draft-1"}
 
 
 def at(days: float = 3, hours: float = 0) -> datetime:
@@ -105,8 +106,10 @@ def test_reminders_like_sign_in_codes(
     token = therapist(sign_in, 707)
     real_slot, test_slot, later = slot(token, at(0, 5)), slot(token, at(0, 6)), slot(token, at(3))
     real, test = make_phone(708), make_phone(709)
-    post("/api/bookings", sign_in(real), {"slot_id": real_slot})
-    post("/api/bookings", sign_in(test), {"slot_id": test_slot})
+    for phone, slot_id in ((real, real_slot), (test, test_slot)):
+        client = sign_in(phone)
+        assert post("/api/me/consents", client, REMINDERS).status_code == 201
+        post("/api/bookings", client, {"slot_id": slot_id})
     post("/api/bookings", sign_in(make_phone(710)), {"slot_id": later})  # 3 days out: not due
     sent: list[tuple[str, str, str]] = []
     monkeypatch.setattr(
@@ -131,6 +134,7 @@ def test_mock_staging_does_not_send_reminders(
 ) -> None:
     slot_id = slot(therapist(sign_in, 711), at(0, 5))
     client = sign_in(make_phone(712))
+    assert post("/api/me/consents", client, REMINDERS).status_code == 201
     assert post("/api/bookings", client, {"slot_id": slot_id}).status_code == 201
     sent: list[str] = []
     monkeypatch.setattr("core.sms.send_reminder", lambda phone, *_: sent.append(phone))
@@ -138,4 +142,26 @@ def test_mock_staging_does_not_send_reminders(
         call_command("send_reminders", stdout=StringIO())
     assert sent == []
     assert Booking.objects.get().reminded_at is not None
+    assert not AccessLog.objects.filter(purpose=Purpose.REMINDER).exists()
+
+
+def test_reminder_consent_is_current_optional_and_withdrawable(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    practitioner = therapist(sign_in, 713)
+    client = sign_in(make_phone(714))
+    slot_id = slot(practitioner, at(0, 5))
+    assert post("/api/bookings", client, {"slot_id": slot_id}).status_code == 201
+    assert post("/api/me/consents", practitioner, REMINDERS).status_code == 403
+    sent: list[str] = []
+    monkeypatch.setattr("core.sms.send_reminder", lambda phone, *_: sent.append(phone))
+    call_command("send_reminders", stdout=StringIO())
+    assert post("/api/me/consents", client, REMINDERS).status_code == 201
+    with override_settings(OPTIONAL_CONSENTS={"appointment_sms": "appointment-sms-draft-2"}):
+        call_command("send_reminders", stdout=StringIO())
+    assert post("/api/me/consents/appointment_sms/withdraw", client).status_code == 204
+    call_command("send_reminders", stdout=StringIO())
+    assert sent == []
+    assert Consent.objects.get(document="appointment_sms").withdrawn_at is not None
+    assert Booking.objects.get().reminded_at is None
     assert not AccessLog.objects.filter(purpose=Purpose.REMINDER).exists()
