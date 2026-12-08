@@ -26,6 +26,7 @@ class LearningPack(models.Model):
 class LearningPackAccess(models.Model):
     account = models.ForeignKey(Account, on_delete=models.CASCADE)
     pack_index = models.CharField(max_length=64)
+    completed_edition = models.PositiveIntegerField(null=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

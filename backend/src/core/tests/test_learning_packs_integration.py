@@ -182,3 +182,57 @@ def test_learning_pack_rights_are_private_and_required_for_new_editions(
         (2, "permission"),
         (1, "original"),
     ]
+
+
+def test_learning_completion_is_private_and_scoped_to_the_edition(
+    sign_in: Callable[..., str],
+) -> None:
+    admin = sign_in(make_phone(764))
+    Account.objects.filter(phone_index=blind_index(make_phone(764))).update(role="admin")
+    learner = sign_in(make_phone(765))
+    other = sign_in(make_phone(766))
+    draft = {
+        **RIGHTS,
+        "title": "آموزش نمونه",
+        "description": "توضیح نمونه",
+        "instructor": "گروه آموزش نمونه",
+        "outline": "تمرین نمونه",
+        "lesson_text": "متن تمرین نمونه",
+        "free_access": True,
+    }
+    identity = post(ADMIN, admin, draft).json()["id"]
+    publish = f"{ADMIN}/{identity}/publish"
+    access = f"{CATALOG}/{identity}/access"
+    completion = f"{CATALOG}/{identity}/completion"
+    app = Client()
+
+    def complete(token: str, edition: int, done: bool = True) -> int:
+        return app.put(
+            completion, {"edition": edition, "completed": done}, "application/json", **bearer(token)
+        ).status_code
+
+    assert post(publish, admin).status_code == 204
+    assert complete(learner, 1) == 404
+    assert post(access, learner).status_code == 204
+    assert post(access, other).status_code == 204
+    assert get(access, learner).json()["completed"] is False
+    for _ in range(2):
+        assert complete(learner, 1) == 204
+    assert get(access, learner).json()["completed"] is True
+    assert get(access, other).json()["completed"] is False
+    assert get(access, admin).json()["completed"] is False
+    assert "completed" not in get(CATALOG, learner).json()["items"][0]
+    assert app.delete(publish, **bearer(admin)).status_code == 204
+    assert complete(learner, 1) == 404
+    assert post(publish, admin).status_code == 204
+    current = get(access, learner).json()
+    assert current["edition"] == 2 and current["completed"] is False
+    assert complete(learner, 1) == 409
+    assert complete(learner, 2) == 204
+    assert get(access, learner).json()["completed"] is True
+    assert complete(learner, 2, done=False) == 204
+    assert get(access, learner).json()["completed"] is False
+    assert complete(learner, 2) == 204
+    assert app.delete(access, **bearer(learner)).status_code == 204
+    assert post(access, learner).status_code == 204
+    assert get(access, learner).json()["completed"] is False

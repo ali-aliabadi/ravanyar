@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 
 from core import learning_packs
 from core.auth import current
@@ -56,6 +56,13 @@ class EditionOut(Schema):
 class LessonOut(Schema):
     title: str
     lesson_text: str | None
+    edition: int
+    completed: bool
+
+
+class LessonCompletion(Schema):
+    edition: Annotated[int, Field(strict=True, gt=0)]
+    completed: StrictBool
 
 
 @router.get("/learning-packs", response=list[PackSummary])
@@ -79,6 +86,14 @@ def claim(request: HttpRequest, identity: UUID) -> Status[None]:
 @router.delete("/learning-packs/{identity}/access", response={204: None})
 def release(request: HttpRequest, identity: UUID) -> Status[None]:
     learning_packs.release(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.put("/learning-packs/{identity}/completion", response={204: None})
+def complete(request: HttpRequest, identity: UUID, payload: LessonCompletion) -> Status[None]:
+    learning_packs.finish_lesson(
+        current(request).account, identity, payload.edition, payload.completed
+    )
     return Status(204, None)
 
 
