@@ -215,7 +215,7 @@ export const marketplaceTab = { id: "marketplace", label: "فروشگاه", rend
   const admin = me.role === "admin";
   const client = me.role === "client";
   const [, page, identity, payment, source] = location.hash.split("/");
-  if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
+  if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox, me.role === "therapist");
   if (client && page === "cart") return renderMarketplaceCart(view);
   if (client && page === "orders") {
     if (identity === "payment" && payment) return renderOrderReceipt(view, payment, paymentSandbox, source === "return");

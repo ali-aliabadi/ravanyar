@@ -6,6 +6,13 @@ from django.db import models
 from core.models.accounts import Account
 
 
+class PackReviewStatus(models.TextChoices):
+    PENDING = "pending"
+    APPROVED = "approved"
+    CHANGES = "changes"
+    STALE = "stale"
+
+
 class LearningPack(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     title = models.CharField(max_length=120)
@@ -22,6 +29,11 @@ class LearningPack(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
     edition = models.PositiveIntegerField(default=0)
+    reviewer = models.ForeignKey(Account, on_delete=models.SET_NULL, null=True, related_name="+")
+    review_revision = models.CharField(max_length=64, blank=True, default="")
+    review_status = models.CharField(
+        max_length=8, choices=PackReviewStatus.choices, blank=True, default=""
+    )
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

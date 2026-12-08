@@ -9,6 +9,7 @@ from django.db import transaction
 from django.db.models import Case, Exists, OuterRef, Q, QuerySet, Subquery, TextField, When
 from django.utils import timezone
 
+from core import learning_pack_review
 from core.crypto import blind_index
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
 from core.models import (
@@ -19,6 +20,7 @@ from core.models import (
     LearningPackPurchase,
     Role,
 )
+from core.models.learning_pack import PackReviewStatus
 from core.verification import require_role
 
 type RightsBasis = Literal["", "original", "permission"]
@@ -103,6 +105,8 @@ def save(
         del fields["price_rial"], fields["paid_access_days"]
     if not update_objectives:
         del fields["objectives"]
+    if pack.review_revision and any(getattr(pack, name) != value for name, value in fields.items()):
+        fields["review_status"] = PackReviewStatus.STALE
     LearningPack.objects.filter(pk=identity).update(**fields)
     return pack.pk
 
@@ -117,6 +121,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
     if pack.published_at is not None:
         if not pack.rights_basis:
             raise WrongStateError
+        learning_pack_review.require_for_publication(pack)
         pack.edition += 1
         LearningPackEdition.objects.create(
             pack=pack,
@@ -129,7 +134,9 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             lesson_title=pack.title if pack.price_rial is not None else "",
             lesson_snapshot=pack.lesson_text if pack.price_rial is not None else "",
         )
-    pack.save(update_fields=["published_at", "edition"])
+    elif pack.review_revision:
+        pack.review_status = PackReviewStatus.STALE
+    pack.save(update_fields=["published_at", "edition", "review_status"])
 
 
 def editions(account: Account, identity: UUID) -> QuerySet[LearningPackEdition]:
@@ -209,3 +216,6 @@ def release(account: Account, identity: UUID) -> None:
 def forget(account: Account) -> None:
     LearningPackAccess.objects.filter(account=account).delete()
     LearningPackPurchase.objects.filter(client=account).delete()
+    LearningPack.objects.filter(reviewer=account).update(
+        reviewer=None, review_status=PackReviewStatus.STALE
+    )

@@ -1,5 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from "./lib.js";
 import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases } from "./learning-pack-checkout.js";
+import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack-reviews.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -28,8 +29,10 @@ function card(pack, controls) {
       h("p", { class: "learning-text", dir: "auto" }, pack.outline)), controls);
 }
 
-export async function renderLearningPacks(view, admin, sandbox) {
+export async function renderLearningPacks(view, admin, sandbox, therapist) {
   const identity = location.hash.slice(HASH.length + 1);
+  if (therapist && identity === "reviews") return renderPackReviews(view);
+  if (therapist && /^reviews\/[0-9a-f-]{36}$/i.test(identity)) return renderPackReviews(view, identity.slice(8));
   if (!admin && identity === "purchases") return renderPackPurchases(view);
   if (!admin && identity.startsWith("purchases/")) {
     const [, purchase, action] = identity.split("/");
@@ -45,7 +48,8 @@ export async function renderLearningPacks(view, admin, sandbox) {
     h("h1", {}, admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار"),
     h("div", { class: "row" },
       h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه"),
-      !admin && h("a", { class: "btn ghost small", href: PACK_PURCHASES }, "خریدهای آزمایشی من"))), list);
+      !admin && h("a", { class: "btn ghost small", href: PACK_PURCHASES }, "خریدهای آزمایشی من"),
+      therapist && h("a", { class: "btn ghost small", href: REVIEW_HASH }, "درخواست‌های بازبینی"))), list);
   if (editor) list.before(editor.section);
 
   async function load(page = 1) {
@@ -195,8 +199,9 @@ function packControls(pack, page, editor, load) {
   const path = `${ADMIN}/${encodeURIComponent(pack.id)}`;
   const published = Boolean(pack.published_at);
   const needsRights = !published && !pack.rights_basis;
+  const needsReview = !published && Boolean(pack.review_status) && pack.review_status !== "approved";
   const label = published ? "برداشتن از فهرست" : "تأیید و انتشار معرفی";
-  const publish = h("button", { type: "button", class: "btn ghost small", disabled: needsRights, onclick: async (event) => {
+  const publish = h("button", { type: "button", class: "btn ghost small", disabled: needsRights || needsReview, onclick: async (event) => {
     const button = event.currentTarget;
     const ok = await confirmAction(label, published ? "معرفی بسته از فهرست برداشته می‌شود."
       : "با تأیید شما، معرفی و سرفصل‌های بازبینی‌شده نمایش داده می‌شوند.", label);
@@ -214,6 +219,8 @@ function packControls(pack, page, editor, load) {
   return h("div", { class: "stack" }, h("div", { class: "row" },
     chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""), edit, publish),
     needsRights && h("small", { class: "muted" }, "برای انتشار، حقوق انتشار را در ویرایش بسته ثبت کنید."),
+    needsReview && h("small", { class: "muted" }, "انتشار پس از تأیید بازبین ممکن است."),
+    !published && assignmentPanel(path, () => load(page)),
     pack.edition > 0 && editionHistory(path));
 }
 
