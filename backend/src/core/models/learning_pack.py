@@ -16,6 +16,8 @@ class LearningPack(models.Model):
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
     free_access_days = models.PositiveSmallIntegerField(null=True)
+    price_rial = models.PositiveBigIntegerField(null=True)
+    paid_access_days = models.PositiveSmallIntegerField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
     edition = models.PositiveIntegerField(default=0)
@@ -26,7 +28,19 @@ class LearningPack(models.Model):
                 condition=models.Q(free_access_days__isnull=True)
                 | models.Q(free_access=True, free_access_days__gte=1, free_access_days__lte=365),
                 name="learning_pack_duration_requires_free_access",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(price_rial__isnull=True, paid_access_days__isnull=True)
+                | models.Q(
+                    free_access=False,
+                    price_rial__isnull=False,
+                    price_rial__gt=0,
+                    paid_access_days__isnull=False,
+                    paid_access_days__gte=1,
+                    paid_access_days__lte=365,
+                ),
+                name="learning_pack_paid_offer_has_price_and_term",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -55,6 +69,8 @@ class LearningPackEdition(models.Model):
     number = models.PositiveIntegerField()
     published_at = models.DateTimeField()
     rights_basis = models.CharField(max_length=10, blank=True, default="")
+    price_rial = models.PositiveBigIntegerField(null=True)
+    paid_access_days = models.PositiveSmallIntegerField(null=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

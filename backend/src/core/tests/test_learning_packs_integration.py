@@ -304,3 +304,44 @@ def test_learning_pack_access_expiry_is_fixed_at_claim(
     assert datetime.fromisoformat(
         get(access, learner).json()["expires_at"]
     ) == first_expiry + timedelta(days=7)
+
+
+def test_learning_pack_price_and_term_stay_on_the_published_edition(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(861)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(862))
+    draft = {
+        **RIGHTS,
+        "title": "دورهٔ ساختگی قیمت‌دار",
+        "description": "معرفی نمونه",
+        "instructor": "گروه نمونه",
+        "outline": "سرفصل نمونه",
+        "lesson_text": "متن درس نمونه",
+    }
+    offer = {"price_rial": 80000, "paid_access_days": 14}
+    assert post(ADMIN, admin, draft | {"price_rial": 80000}).status_code == 422
+    assert post(ADMIN, admin, draft | offer | {"free_access": True}).status_code == 422
+    assert post(ADMIN, admin, draft | offer | {"price_rial": 0}).status_code == 422
+    created = post(ADMIN, admin, draft | offer)
+    assert created.status_code == 201
+    identity = created.json()["id"]
+    path = f"{ADMIN}/{identity}"
+    publish = f"{path}/publish"
+    app = Client()
+    assert app.put(path, draft, "application/json", **bearer(admin)).status_code == 204
+    assert post(publish, admin).status_code == 204
+    summary = get(CATALOG, learner).json()["items"][0]
+    assert (summary["price_rial"], summary["paid_access_days"]) == (80000, 14)
+    assert post(f"{CATALOG}/{identity}/access", learner).status_code == 404
+    assert app.delete(publish, **bearer(admin)).status_code == 204
+    newer = draft | {"price_rial": 100000, "paid_access_days": 21}
+    assert app.put(path, newer, "application/json", **bearer(admin)).status_code == 204
+    assert post(publish, admin).status_code == 204
+    history = get(f"{path}/editions", admin).json()["items"]
+    assert [(item["price_rial"], item["paid_access_days"]) for item in history] == [
+        (100000, 21),
+        (80000, 14),
+    ]

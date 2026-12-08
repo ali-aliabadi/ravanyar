@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import learning_packs
+from core import learning_packs, zarinpal
 from core.auth import current
 from core.models import LearningPack, LearningPackEdition
 
@@ -26,6 +26,8 @@ class PackOverview(Schema):
     outline: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     free_access: StrictBool = False
     free_access_days: Annotated[int, Field(strict=True, ge=1, le=365)] | None = None
+    price_rial: Annotated[int, Field(strict=True, ge=zarinpal.MIN_AMOUNT, le=10**12)] | None = None
+    paid_access_days: Annotated[int, Field(strict=True, ge=1, le=365)] | None = None
 
 
 class DraftIn(PackOverview):
@@ -35,9 +37,13 @@ class DraftIn(PackOverview):
     rights_basis: learning_packs.RightsBasis | None = None
 
     @model_validator(mode="after")
-    def duration_requires_free_access(self) -> Self:
+    def access_terms_match_offer(self) -> Self:
         if self.free_access_days is not None and not self.free_access:
             raise ValueError("An access duration requires a free lesson.")
+        if (self.price_rial is None) != (self.paid_access_days is None):
+            raise ValueError("A paid offer requires a price and an access term.")
+        if self.price_rial is not None and self.free_access:
+            raise ValueError("Choose either free access or a paid offer.")
         return self
 
 
@@ -58,6 +64,8 @@ class EditionOut(Schema):
     number: int
     published_at: datetime
     rights_basis: learning_packs.RightsBasis
+    price_rial: int | None = None
+    paid_access_days: int | None = None
 
 
 class LessonOut(Schema):
@@ -113,7 +121,9 @@ def list_for_editing(request: HttpRequest, response: HttpResponse) -> QuerySet[L
     return learning_packs.editorial(current(request).account)
 
 
-@router.get("/admin/learning-packs/{identity}/editions", response=list[EditionOut])
+@router.get(
+    "/admin/learning-packs/{identity}/editions", response=list[EditionOut], exclude_defaults=True
+)
 @paginate(PageNumberPagination, page_size=20)
 def editions(
     request: HttpRequest, identity: UUID, response: HttpResponse
@@ -143,6 +153,7 @@ def edit(request: HttpRequest, identity: UUID, payload: DraftIn) -> Status[None]
         learning_packs.Content(**payload.model_dump()),
         identity,
         update_duration="free_access_days" in payload.model_fields_set,
+        update_offer=bool({"price_rial", "paid_access_days"} & payload.model_fields_set),
     )
     return Status(204, None)
 
