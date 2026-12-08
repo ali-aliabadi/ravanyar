@@ -23,6 +23,7 @@ from django.utils import timezone
 from core import rooms, search, zarinpal
 from core.access import read_name
 from core.errors import BadTimeError, NotFoundError, PaymentRequiredError, WrongStateError
+from core.mentoring_schedule import overlapping
 from core.models import (
     Account,
     Booking,
@@ -89,8 +90,8 @@ def is_bookable(slot: Slot) -> bool:
     return _bookable().filter(pk=slot.pk).exists()
 
 
-def _lock_approved(therapist: Account) -> None:
-    """The profile row lock serialises one therapist's concurrent adds, so overlap checks hold."""
+def lock_approved_schedule(therapist: Account) -> None:
+    """Serialize academic confirmations and clinical slot changes that add time commitments."""
     require_role(therapist, Role.THERAPIST)
     profile = TherapistProfile.objects.select_for_update().filter(account=therapist).first()
     if profile is None or profile.status != Review.APPROVED:
@@ -105,12 +106,13 @@ def _fits(therapist: Account, start_at: datetime) -> bool:
         start_at__gt=start_at - SESSION,
         start_at__lt=start_at + SESSION,
     )
-    return now < start_at <= now + HORIZON and not near.exists()
+    academic = overlapping(start_at, start_at + SESSION).filter(mentor=therapist)
+    return now < start_at <= now + HORIZON and not near.exists() and not academic.exists()
 
 
 @transaction.atomic
 def add_slot(therapist: Account, start_at: datetime) -> Slot:
-    _lock_approved(therapist)
+    lock_approved_schedule(therapist)
     if not _fits(therapist, start_at):
         raise BadTimeError
     return Slot.objects.create(therapist=therapist, start_at=start_at)
@@ -120,7 +122,7 @@ def add_slot(therapist: Account, start_at: datetime) -> Slot:
 def add_weekly(therapist: Account, start_at: datetime, weeks: int) -> tuple[list[Slot], int]:
     """The same time on each of `weeks` weeks. A week that overlaps or passes the horizon is
     skipped and counted; nothing fitting at all is a bad time."""
-    _lock_approved(therapist)
+    lock_approved_schedule(therapist)
     if not 1 <= weeks <= MAX_WEEKS:
         raise BadTimeError
     made = []
