@@ -34,6 +34,7 @@ class LearningPack(models.Model):
     review_status = models.CharField(
         max_length=8, choices=PackReviewStatus.choices, blank=True, default=""
     )
+    reviewed_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -83,6 +84,7 @@ class LearningPackEdition(models.Model):
     published_at = models.DateTimeField()
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     objectives = models.JSONField(default=list, blank=True)
+    reviewed_at = models.DateTimeField(null=True)
     price_rial = models.PositiveBigIntegerField(null=True)
     paid_access_days = models.PositiveSmallIntegerField(null=True)
     lesson_title = models.CharField(max_length=120, blank=True, default="")

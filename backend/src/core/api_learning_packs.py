@@ -59,10 +59,16 @@ class PackSummary(PackOverview, PackId):
     published_at: datetime | None
     edition: int
     sandbox_checkout_available: bool = False
+    reviewed_at: datetime | None = None
 
     @staticmethod
     def resolve_sandbox_checkout_available(pack: LearningPack) -> bool:
         return bool(getattr(pack, "has_priced_lesson", False) and zarinpal.enabled())
+
+    @staticmethod
+    def resolve_reviewed_at(pack: LearningPack) -> datetime | None:
+        value: datetime | None = getattr(pack, "published_reviewed_at", pack.reviewed_at)
+        return value
 
 
 class EditorialPackSummary(PackSummary):
@@ -75,6 +81,7 @@ class EditionOut(Schema):
     published_at: datetime
     rights_basis: learning_packs.RightsBasis
     objectives: list[Objective] = Field(default_factory=list, max_length=5)
+    reviewed_at: datetime | None = None
     price_rial: int | None = None
     paid_access_days: int | None = None
 
