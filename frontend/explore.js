@@ -1,4 +1,5 @@
 import { api, busy, field, h, toast } from "./lib.js";
+import { renderArts } from "./arts.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
 const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت" };
@@ -41,6 +42,7 @@ function learningQuestions(catalog) {
 }
 
 async function renderExplore(view) {
+  if (location.hash === "#explore/arts") return renderArts(view);
   const topic = h("select", {}, h("option", { value: "all" }, "همهٔ موضوع‌ها"),
     Object.entries(TOPICS).map(([value, label]) => h("option", { value }, label)));
   const format = h("select", {}, h("option", { value: "all" }, "همهٔ قالب‌ها"),
@@ -58,7 +60,8 @@ async function renderExplore(view) {
   const clear = h("button", { class: "btn ghost small", type: "button", hidden: true }, "خاموش کردن پیشنهادها");
   const form = h("form", { class: "stack" }, inputs, h("div", { class: "row" }, save, clear));
   const preferences = h("details", { class: "card" }, h("summary", {}, "تنظیم پیشنهادها"), form);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی")),
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
+    h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی")),
     preferences, h("div", { class: "card stack" }, field("موضوع", topic), field("قالب", format)), resources);
   const [catalog, settings, reading] = await Promise.all([
     api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
