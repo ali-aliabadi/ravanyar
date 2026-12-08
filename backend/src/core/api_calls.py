@@ -8,7 +8,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints
 
-from core import calls, notes, session_consent
+from core import calls, notes, session_consent, session_preparation
 from core.auth import current
 from core.models import Role
 
@@ -40,6 +40,11 @@ class NoteIn(Schema):
     follow_up: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] | None = (
         None
     )
+
+
+class PreviousFollowUp(Schema):
+    text: str | None
+    start_at: datetime | None
 
 
 class ConsentState(Schema):
@@ -94,6 +99,14 @@ def available_manual(request: HttpRequest, response: HttpResponse) -> list[NoteI
         NoteItemOut(booking_id=b.pk, start_at=b.slot.start_at, status="manual")
         for b in notes.available_for_manual(current(request).account)
     ]
+
+
+@router.get("/therapist/bookings/{booking_id}/previous-follow-up", response=PreviousFollowUp)
+def previous_follow_up(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> session_preparation.PreviousFollowUp:
+    response["Cache-Control"] = "no-store"
+    return session_preparation.previous_follow_up(current(request).account, booking_id)
 
 
 @router.get("/bookings/{booking_id}/note", response=NoteOut, exclude_none=True)

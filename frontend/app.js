@@ -311,7 +311,8 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pageshow", (event) => {
     const tab = location.hash.split("/")[0];
     if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab)
-        || location.hash.startsWith("#notes/assessment/") || location.hash === "#guide/trusted-contact"
+        || location.hash.startsWith("#notes/assessment/") || location.hash.startsWith("#slots/prepare/")
+        || location.hash === "#guide/trusted-contact"
         || location.hash.startsWith("#marketplace/learning-packs/purchases")
         || location.hash.startsWith("#workshops/payments"))) route();
   });

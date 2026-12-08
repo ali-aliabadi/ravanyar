@@ -109,7 +109,7 @@ def _summary(note: SessionNote, grant_actor: Account) -> str:
     return unseal(grant, client, _where(note.pk, "summary"), bytes(note.summary_ct)).decode()
 
 
-def _follow_up(note: SessionNote, actor: Account) -> str | None:
+def confirmed_follow_up(note: SessionNote, actor: Account) -> str | None:
     if note.follow_up_ct is None or note.status != NoteStatus.CONFIRMED:
         return None
     client = note.booking.client
@@ -168,7 +168,7 @@ def for_therapist(therapist: Account, booking_id: UUID) -> NoteContents:
         note.status,
         _summary(note, therapist),
         _transcript(note, therapist),
-        _follow_up(note, therapist),
+        confirmed_follow_up(note, therapist),
     )
 
 
@@ -269,7 +269,9 @@ def for_client(client: Account, booking_id: UUID) -> NoteContents:
     )
     if note is None:
         raise NotFoundError
-    return NoteContents(note.status, _summary(note, client), follow_up=_follow_up(note, client))
+    return NoteContents(
+        note.status, _summary(note, client), follow_up=confirmed_follow_up(note, client)
+    )
 
 
 def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:

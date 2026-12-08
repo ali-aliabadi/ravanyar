@@ -1,0 +1,51 @@
+"""Retain the thread of care when the same therapist sees a client again."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from django.db.models import Subquery
+from django.utils import timezone
+
+from core import notes
+from core.booking import CLOSES
+from core.errors import WrongStateError
+from core.exercises import booked_session
+from core.models import Account, Booking, BookingStatus, NoteStatus, SessionNote
+
+
+@dataclass(frozen=True)
+class PreviousFollowUp:
+    text: str | None = None
+    start_at: datetime | None = None
+
+
+def previous_follow_up(therapist: Account, booking_id: UUID) -> PreviousFollowUp:
+    target = booked_session(therapist, booking_id)
+    cutoff = timezone.now() - CLOSES
+    if target.slot.start_at <= cutoff:
+        raise WrongStateError
+    previous = (
+        Booking.objects.filter(
+            status=BookingStatus.BOOKED,
+            slot__therapist=therapist,
+            client_id=target.client_id,
+            slot__start_at__lt=target.slot.start_at,
+        )
+        .order_by("-slot__start_at", "-id")
+        .values("pk")[:1]
+    )
+    note = (
+        SessionNote.objects.select_related("booking__client", "booking__slot")
+        .defer("summary_ct", "transcript_ct")
+        .filter(
+            pk=Subquery(previous),
+            status=NoteStatus.CONFIRMED,
+            follow_up_ct__isnull=False,
+            booking__slot__start_at__lte=cutoff,
+        )
+        .first()
+    )
+    if note is None:
+        return PreviousFollowUp()
+    return PreviousFollowUp(notes.confirmed_follow_up(note, therapist), note.booking.slot.start_at)

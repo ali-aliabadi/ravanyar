@@ -7,6 +7,7 @@ import {
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { careGoalsPanel } from "./care-goals.js";
+import { previousFollowUpPanel } from "./session-preparation.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
 import { renderSessionAttendance } from "./session-attendance.js";
@@ -160,7 +161,7 @@ function slotItem(s, ctx) {
     }, "ورود به جلسه"),
     s.state === "booked" && future && !callOpen(s.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
     s.state === "booked" && s.booking_id && h("a", { class: "btn ghost small",
-      href: `#slots/prepare/${encodeURIComponent(s.booking_id)}` }, "مرور هدف‌های درمان"),
+      href: `#slots/prepare/${encodeURIComponent(s.booking_id)}` }, "آمادگی برای جلسه"),
     s.state === "open" && future && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
       "DELETE", `/therapist/slots/${s.id}`, "حذف شد."),
     s.state === "booked" && future && act("لغو جلسه", "این جلسه رزرو شده است. لغو شود؟ این زمان دوباره پیشنهاد نمی‌شود.",
@@ -172,7 +173,8 @@ async function renderSlots(view, ctx) {
   if (sub === "call") return renderCall(view, bookingId, "slots");
   if (sub === "prepare" && bookingId) {
     view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "آمادگی برای جلسه"),
-      h("a", { class: "btn ghost small", href: "#slots" }, "بازگشت به زمان‌ها")), careGoalsPanel({ bookingId }));
+      h("a", { class: "btn ghost small", href: "#slots" }, "بازگشت به زمان‌ها")),
+      previousFollowUpPanel(bookingId), careGoalsPanel({ bookingId }));
     return;
   }
   const p = await api("GET", "/therapist/profile");
