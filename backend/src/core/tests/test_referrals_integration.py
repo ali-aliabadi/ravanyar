@@ -251,3 +251,30 @@ def test_recipient_decisions_keep_consent_boundaries(sign_in: Callable[..., str]
     assert stored.snapshot_ct is None and stored.closed_at is not None
     assert stored.version == REFERRAL_VERSION
     assert post(PATH, sender, payload).status_code == 201
+
+
+def test_referral_access_term_is_fixed_by_the_first_approval(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 913)
+    identity = post(PATH, sender, payload).json()["id"]
+    endpoint = f"{PATH}/{identity}"
+    consent = f"{endpoint}/consent"
+    choice = {"version": REFERRAL_VERSION, "days": 3}
+    app = Client()
+    for invalid in (0, 15, True):
+        assert (
+            app.put(consent, choice | {"days": invalid}, JSON, **bearer(owner)).status_code == 422
+        )
+    assert app.put(consent, choice, JSON, **bearer(owner)).status_code == 204
+    approved = Referral.objects.get(pk=identity)
+    assert approved.shared_at is not None
+    assert approved.expires_at == approved.shared_at + timedelta(days=3)
+    assert get(endpoint, recipient).json()["summary"] == SUMMARY
+    assert app.put(consent, {"version": REFERRAL_VERSION}, JSON, **bearer(owner)).status_code == 204
+    assert Referral.objects.get(pk=identity).expires_at == approved.expires_at
+    monkeypatch.setattr(timezone, "now", lambda: approved.expires_at)
+    assert get(endpoint, recipient).status_code == 404
+    referrals.expire()
+    assert Referral.objects.get(pk=identity).snapshot_ct is None

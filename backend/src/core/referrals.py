@@ -22,7 +22,13 @@ from core.access import (
 )
 from core.booking import SESSION
 from core.crypto import aad
-from core.errors import AccessDeniedError, NotFoundError, OutdatedVersionError, WrongStateError
+from core.errors import (
+    AccessDeniedError,
+    BadDeadlineError,
+    NotFoundError,
+    OutdatedVersionError,
+    WrongStateError,
+)
 from core.models import (
     Account,
     Booking,
@@ -204,10 +210,12 @@ def lock_for_client(client: Account, identity: UUID) -> Referral:
 
 
 @transaction.atomic
-def approve(client: Account, identity: UUID, version: str) -> None:
+def approve(client: Account, identity: UUID, version: str, days: int = DURATION.days) -> None:
     item = lock_for_client(client, identity)
     if version != _consent_version(item):
         raise OutdatedVersionError
+    if not 1 <= days <= DURATION.days:
+        raise BadDeadlineError
     now = timezone.now()
     if item.expires_at <= now or not _approved().filter(pk=item.recipient_id).exists():
         raise WrongStateError
@@ -218,7 +226,7 @@ def approve(client: Account, identity: UUID, version: str) -> None:
     item.status = ReferralStatus.SHARED
     item.version = version
     item.shared_at = now
-    item.expires_at = now + DURATION
+    item.expires_at = now + timedelta(days=days)
     item.save(update_fields=["status", "version", "shared_at", "expires_at"])
 
 
