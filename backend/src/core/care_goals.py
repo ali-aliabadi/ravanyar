@@ -108,6 +108,26 @@ def for_client(client: Account, number: int) -> tuple[list[Entry], int]:
     return _page(client, client, goals, number, None)
 
 
+def review_dates(client: Account, earliest: datetime, start: date, end: date) -> list[date]:
+    require_role(client, Role.CLIENT)
+    goals = list(
+        CareGoal.objects.filter(
+            booking__client=client, booking__client__is_active=True, updated_at__gte=earliest
+        ).only("id", "payload_ct")
+    )
+    if not goals:
+        return []
+    grant = authorize(client, client, Purpose.CARE_GOAL)
+    days: set[date] = set()
+    for goal in goals:
+        payload = _read(grant, client, goal)
+        if payload["state"] == State.ACTIVE and (review := payload.get("review_on")):
+            day = date.fromisoformat(review)
+            if start <= day < end:
+                days.add(day)
+    return sorted(days)
+
+
 def for_session(therapist: Account, booking_id: UUID, number: int) -> tuple[list[Entry], int]:
     booking = booked_session(therapist, booking_id)
     goals = CareGoal.objects.filter(

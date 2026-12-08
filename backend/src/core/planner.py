@@ -12,7 +12,7 @@ from django.db import transaction
 from django.db.models import Case, QuerySet, When
 from django.utils import timezone
 
-from core import exercises, mentoring_requests
+from core import care_goals, exercises, mentoring_requests
 from core.access import Grant, active_workshop_seats, authorize, seal, unseal
 from core.calendar_files import private_event
 from core.crypto import aad, blind_index
@@ -62,6 +62,7 @@ class Agenda:
     exercises: list[exercises.Deadline]
     academic_sessions: list[Appointment]
     workshops: list[Appointment]
+    goal_reviews: list[date]
 
 
 def agenda(owner: Account, week: date) -> Agenda:
@@ -101,6 +102,7 @@ def agenda(owner: Account, week: date) -> Agenda:
         exercises.deadlines(owner, earliest, start, end),
         academic,
         [Appointment(instant) for instant in workshop_times],
+        care_goals.review_dates(owner, earliest, start.date(), end.date()),
     )
 
 
