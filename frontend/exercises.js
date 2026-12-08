@@ -1,0 +1,83 @@
+import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
+
+const MINE = "/me/exercises";
+const ASSIGNED = "/therapist/exercises";
+const PAGE_SIZE = 20; // matches the server paginator
+const sessionLabel = (date) => `${faDay(date)}، ساعت ${faTime(date)}`;
+
+async function renderExercises(view, { me }) {
+  const therapist = me.role === "therapist";
+  const panel = h("section", { class: "card stack" });
+  const list = h("div", { class: "stack" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین‌های بین جلسات")), panel);
+  let path = MINE;
+  let latestRequest = 0;
+
+  async function loadPage(page) {
+    const request = ++latestRequest;
+    const { items, count } = await api("GET", `${path}?page=${page}`);
+    if (request !== latestRequest || !panel.isConnected) return;
+    const entries = items.map((item) => {
+      const toggle = therapist ? null : h("button", { class: "btn ghost small", type: "button" },
+        item.complete ? "بازگرداندن به انجام‌نشده" : "انجام شد");
+      toggle?.addEventListener("click", () => busy(toggle, async () => {
+        await api("PUT", `${MINE}/${encodeURIComponent(item.id)}`, { complete: !item.complete });
+        if (panel.isConnected) await loadPage(page);
+      }));
+      return h("li", {}, h("div", { class: "note stack" },
+        h("div", { class: "row" }, h("small", { class: "muted" }, sessionLabel(item.session_at)),
+          chip(item.complete ? "انجام‌شده" : "در انتظار انجام", item.complete ? "ok" : "")),
+        h("p", { class: "exercise-text", dir: "auto" }, item.text),
+        toggle && h("div", {}, toggle)));
+    });
+    const nav = (target, label) => h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, () => loadPage(target)) }, label);
+    const links = [page > 1 && nav(page - 1, "صفحهٔ قبل"),
+      page * PAGE_SIZE < count && nav(page + 1, "صفحهٔ بعد")].filter(Boolean);
+    list.replaceChildren(entries.length ? h("ul", { class: "docs" }, entries)
+      : h("p", { class: "muted" }, "هنوز تمرینی ثبت نشده است."));
+    if (links.length) list.append(h("div", { class: "row" }, links));
+  }
+
+  if (!therapist) {
+    panel.append(list);
+    await loadPage(1);
+    return;
+  }
+
+  const sessions = await api("GET", `${ASSIGNED}/sessions`);
+  if (!panel.isConnected) return;
+  if (!sessions.length) {
+    panel.append(h("p", { class: "muted" }, "هنوز جلسهٔ پایان‌یافته‌ای برای تعریف تمرین ندارید."));
+    return;
+  }
+  const select = h("select", {}, sessions.map((session) =>
+    h("option", { value: session.booking_id }, sessionLabel(session.start_at))));
+  const text = h("textarea", { rows: 4, dir: "auto", required: true, maxlength: 2000 });
+  const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
+  const form = h("form", { class: "stack" }, field("متن تمرین", text), h("div", {}, send));
+  const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
+  select.addEventListener("change", () => {
+    choose();
+    text.value = "";
+    list.replaceChildren();
+    busy(select, () => loadPage(1));
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const value = text.value.trim();
+    if (!value) return;
+    const target = path;
+    busy(send, async () => {
+      await api("POST", target, { text: value });
+      if (path !== target || !panel.isConnected) return;
+      if (text.value.trim() === value) text.value = "";
+      await loadPage(1);
+    });
+  });
+  panel.append(field("جلسهٔ پایان‌یافته", select), form, list);
+  choose();
+  await loadPage(1);
+}
+
+export const exercisesTab = { id: "exercises", label: "تمرین‌ها", render: renderExercises };

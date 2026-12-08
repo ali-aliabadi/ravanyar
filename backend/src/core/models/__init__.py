@@ -12,6 +12,7 @@ from core.models.accounts import (
     SignInCode,
 )
 from core.models.booking import Booking, BookingStatus, NoteStatus, Party, SessionNote, Slot
+from core.models.exercise import Exercise
 from core.models.journal import JournalEntry
 from core.models.practice import (
     Credential,
@@ -33,6 +34,7 @@ __all__ = [
     "CredentialKind",
     "Decision",
     "Document",
+    "Exercise",
     "JournalEntry",
     "NoteStatus",
     "Party",

@@ -1,0 +1,140 @@
+"""SPEC-0012: exercises between a client and the therapist on a finished appointment."""
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TypedDict
+from uuid import UUID
+
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Q, QuerySet
+from django.utils import timezone
+
+from core.access import Grant, authorize, seal, unseal
+from core.booking import SESSION
+from core.crypto import aad
+from core.errors import NotFoundError, WrongStateError
+from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
+from core.verification import require_role
+
+
+class Payload(TypedDict):
+    text: str
+    complete: bool
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: UUID
+    session_at: datetime
+    text: str
+    complete: bool
+
+
+def _location(entry: Exercise) -> bytes:
+    return aad("core_exercise", "payload", entry.pk)
+
+
+def _payload(grant: Grant, owner: Account, entry: Exercise) -> Payload:
+    payload: Payload = json.loads(unseal(grant, owner, _location(entry), bytes(entry.payload_ct)))
+    return payload
+
+
+def _sealed(owner: Account, entry: Exercise, payload: Payload) -> bytes:
+    return seal(owner, _location(entry), json.dumps(payload, ensure_ascii=False).encode())
+
+
+def _sessions(therapist: Account) -> QuerySet[Booking]:
+    require_role(therapist, Role.THERAPIST)
+    return Booking.objects.filter(
+        slot__therapist=therapist,
+        slot__therapist__therapist_profile__status=Review.APPROVED,
+        client__is_active=True,
+    )
+
+
+def recent_sessions(therapist: Account) -> QuerySet[Booking]:
+    return (
+        _sessions(therapist)
+        .filter(status=BookingStatus.BOOKED, slot__start_at__lte=timezone.now() - SESSION)
+        .select_related("slot")
+        .order_by("-slot__start_at", "-id")[:30]
+    )
+
+
+def _finished_session(therapist: Account, booking_id: UUID) -> Booking:
+    booking = _sessions(therapist).select_related("slot", "client").filter(pk=booking_id).first()
+    if booking is None:
+        raise NotFoundError
+    if booking.status != BookingStatus.BOOKED or booking.slot.start_at > timezone.now() - SESSION:
+        raise WrongStateError
+    return booking
+
+
+@transaction.atomic
+def assign(therapist: Account, booking_id: UUID, text: str) -> UUID:
+    booking = _finished_session(therapist, booking_id)
+    # Account deletion locks its account row before removing exercises.
+    accounts = {
+        account.pk: account
+        for account in Account.objects.select_for_update()
+        .filter(pk__in=[therapist.pk, booking.client_id])
+        .order_by("pk")
+    }
+    owner = accounts[booking.client_id]
+    if not owner.is_active or not accounts[therapist.pk].is_active:
+        raise NotFoundError
+    entry = Exercise(booking=booking)
+    entry.payload_ct = _sealed(owner, entry, {"text": text, "complete": False})
+    entry.save(force_insert=True)
+    return entry.pk
+
+
+def _page(
+    actor: Account, owner: Account, entries: QuerySet[Exercise], number: int
+) -> tuple[list[Entry], int]:
+    page = Paginator(entries.select_related("booking__slot").order_by("-created_at", "-id"), 20)
+    selected = list(page.get_page(number))
+    if not selected:
+        return [], page.count
+    grant = authorize(actor, owner, Purpose.EXERCISE)
+    return [
+        Entry(entry.pk, entry.booking.slot.start_at, **_payload(grant, owner, entry))
+        for entry in selected
+    ], page.count
+
+
+def client_page(client: Account, number: int) -> tuple[list[Entry], int]:
+    require_role(client, Role.CLIENT)
+    return _page(client, client, Exercise.objects.filter(booking__client=client), number)
+
+
+def therapist_page(therapist: Account, booking_id: UUID, number: int) -> tuple[list[Entry], int]:
+    booking = _finished_session(therapist, booking_id)
+    return _page(therapist, booking.client, Exercise.objects.filter(booking=booking), number)
+
+
+@transaction.atomic
+def set_completion(client: Account, entry_id: UUID, complete: bool) -> None:
+    require_role(client, Role.CLIENT)
+    entry = (
+        Exercise.objects.select_for_update(of=("self",))
+        .select_related("booking__client")
+        .filter(pk=entry_id, booking__client=client, booking__client__is_active=True)
+        .first()
+    )
+    if entry is None:
+        raise NotFoundError
+    owner = entry.booking.client
+    grant = authorize(client, owner, Purpose.EXERCISE)
+    payload = _payload(grant, owner, entry)
+    if payload["complete"] != complete:
+        payload["complete"] = complete
+        entry.payload_ct = _sealed(owner, entry, payload)
+        entry.save(update_fields=["payload_ct"])
+
+
+def forget(account: Account) -> None:
+    mine = Q(booking__client=account) | Q(booking__slot__therapist=account)
+    Exercise.objects.filter(mine).delete()

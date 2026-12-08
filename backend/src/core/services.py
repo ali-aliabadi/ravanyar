@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import booking, journal, notes, sms, verification
+from core import booking, exercises, journal, notes, sms, verification
 from core.access import authorize, name_location, read_name, read_phone, seal
 from core.crypto import aad, blind_index, encrypt, new_data_key, wrap
 from core.errors import (
@@ -171,6 +171,7 @@ def delete_account(account: Account) -> None:
         booking.forget(account)
         notes.forget(account)
         journal.forget(account)
+        exercises.forget(account)
 
 
 def has_current_consent(account: Account) -> bool:
