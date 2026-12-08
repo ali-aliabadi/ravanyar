@@ -5,9 +5,10 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from core.models import AppointmentTechnicalReport, Booking, Slot
+from core.crypto import blind_index
+from core.models import Account, AppointmentTechnicalReport, Booking, Role, Slot
 from core.tests.conftest import bearer, make_phone
-from core.tests.test_call_integration import get, session
+from core.tests.test_call_integration import get, post, session
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 JSON = "application/json"
@@ -50,3 +51,53 @@ def test_technical_report_window_is_enforced(sign_in: Callable[..., str]) -> Non
     slot = Booking.objects.get(pk=identity).slot_id
     Slot.objects.filter(pk=slot).update(start_at=timezone.now() - timedelta(days=31))
     assert app.put(path, {"category": "connection"}, JSON, **bearer(client)).status_code == 409
+
+
+def test_technical_review_requires_current_owner_sharing_and_stops_on_change(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, identity = session(sign_in, 928, timedelta(minutes=-20))
+    admin_phone = make_phone(930)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    path = f"/api/bookings/{identity}/technical-report"
+    share = f"{path}/review"
+    queue = "/api/admin/appointment-support-reviews"
+    app = Client()
+    report = {"category": "audio"}
+    assert app.put(path, report, JSON, **bearer(client)).status_code == 204
+    assert get(queue, admin).json()["items"] == []
+    notice = get(path, client).json()["review_version"]
+    consent = {"version": notice, "category": "audio"}
+    assert app.put(share, consent | {"version": "old"}, JSON, **bearer(client)).status_code == 422
+    assert app.put(share, consent, JSON, **bearer(therapist)).status_code == 404
+    assert app.put(share, consent, JSON, **bearer(client)).status_code == 204
+    assert get(queue, client).status_code == 403
+    result = get(queue, admin)
+    assert result["Cache-Control"] == "no-store"
+    (queued,) = result.json()["items"]
+    assert set(queued) == {"id", "category", "shared_at"} and queued["category"] == "audio"
+    assert get(path, admin).status_code == 404
+    assert app.put(path, report, JSON, **bearer(client)).status_code == 204
+    assert get(path, client).json()["shared_at"] == queued["shared_at"]
+    review = f"{queue}/{queued['id']}"
+    assert post(review, therapist).status_code == 403
+    assert post(review, admin).status_code == 204
+    seen = get(path, client).json()["reviewed_at"]
+    assert seen
+    assert post(review, admin).status_code == 204
+    assert get(path, client).json()["reviewed_at"] == seen
+    assert get(queue, admin).json()["items"] == []
+    assert app.put(path, {"category": "video"}, JSON, **bearer(client)).status_code == 204
+    updated = get(path, client).json()
+    assert updated["category"] == "video" and updated["shared_at"] is None
+    assert post(review, admin).status_code == 404
+    assert app.put(share, consent, JSON, **bearer(client)).status_code == 409
+    assert (
+        app.put(share, consent | {"category": "video"}, JSON, **bearer(client)).status_code == 204
+    )
+    assert get(queue, admin).json()["items"][0]["category"] == "video"
+    assert post(review, admin).status_code == 404
+    assert app.delete(share, **bearer(client)).status_code == 204
+    assert get(path, client).json()["category"] == "video"
+    assert get(queue, admin).json()["items"] == []

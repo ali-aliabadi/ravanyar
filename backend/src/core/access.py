@@ -16,6 +16,7 @@ from core.errors import AccessDeniedError
 from core.models import (
     AccessLog,
     Account,
+    AppointmentTechnicalReport,
     Booking,
     BookingStatus,
     Decision,
@@ -154,6 +155,19 @@ def handout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
 
 
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
+    if purpose == Purpose.APPOINTMENT_SUPPORT and actor.pk != subject.pk:
+        return (
+            actor.role == Role.ADMIN
+            and resource is not None
+            and AppointmentTechnicalReport.objects.filter(
+                pk=resource,
+                reporter=subject,
+                reporter__is_active=True,
+                shared_at__isnull=False,
+                reviewed_at__isnull=True,
+                review_version=AppointmentTechnicalReport.REVIEW_VERSION,
+            ).exists()
+        )
     if purpose == Purpose.SHARED_SESSION_FEEDBACK:
         return (
             resource is not None
