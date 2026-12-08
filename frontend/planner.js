@@ -30,10 +30,11 @@ function timedAgendaRow(start_at, path, label) {
   };
 }
 
-function agendaList({ appointments, exercises, academic_sessions = [] }) {
+function agendaList({ appointments, exercises, academic_sessions = [], workshops = [] }) {
   const rows = [
     ...appointments.map(({ start_at }) => timedAgendaRow(start_at, "#bookings", "جلسه")),
     ...academic_sessions.map(({ start_at }) => timedAgendaRow(start_at, "#guide/mentoring-requests", "جلسهٔ آموزشی")),
+    ...workshops.map(({ start_at }) => timedAgendaRow(start_at, "#workshops/registrations", "کارگاه")),
   ].sort((first, second) => first.instant - second.instant);
   rows.push(...exercises.map((item) => ({
     day: item.due_on,
@@ -42,9 +43,9 @@ function agendaList({ appointments, exercises, academic_sessions = [] }) {
       item.complete && chip("انجام‌شده", "ok")),
   })));
   rows.sort((first, second) => first.day.localeCompare(second.day));
-  return h("section", { class: "stack" }, h("h2", {}, "جلسه‌ها و مهلت تمرین‌ها"),
+  return h("section", { class: "stack" }, h("h2", {}, "جلسه‌ها، کارگاه‌ها و مهلت تمرین‌ها"),
     rows.length ? h("ul", { class: "docs" }, rows.map(({ node }) => node))
-      : h("p", { class: "muted" }, "جلسه یا مهلت تمرینی در این هفته نیست."));
+      : h("p", { class: "muted" }, "جلسه، کارگاه یا مهلت تمرینی در این هفته نیست."));
 }
 
 async function renderPlanner(view) {
