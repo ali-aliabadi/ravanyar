@@ -6,6 +6,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import booking, zarinpal
@@ -113,11 +114,14 @@ def _finalize(pending: Checkout, reference: str) -> Checkout:
         owner, aad("core_checkout", "reference", current.pk), reference.encode()
     )
     current.reference_index = blind_index(f"zarinpal-sandbox:reference:{reference}")
+    current.verified_at = now
     current.status = CheckoutStatus.REVIEW
     if available:
         current.booking = Booking.objects.create(slot=slot, client=current.client)
         current.status = CheckoutStatus.BOOKED
-    current.save(update_fields=["reference_ct", "reference_index", "status", "booking"])
+    current.save(
+        update_fields=["reference_ct", "reference_index", "status", "booking", "verified_at"]
+    )
     return current
 
 
@@ -140,3 +144,34 @@ def verify(client: Account, checkout_id: UUID) -> tuple[Checkout, str | None]:
     if pending.reference_ct is None:
         return pending, None
     return pending, _read_gateway_value(pending, "reference", bytes(pending.reference_ct))
+
+
+def _receipts(client: Account) -> QuerySet[Checkout]:
+    require_role(client, Role.CLIENT)
+    return Checkout.objects.filter(
+        client=client,
+        client__is_active=True,
+        status__in=[CheckoutStatus.BOOKED, CheckoutStatus.REVIEW],
+        reference_ct__isnull=False,
+    )
+
+
+def receipts(client: Account) -> QuerySet[Checkout]:
+    return _receipts(client).defer("authority_ct", "reference_ct").order_by("-created_at", "-id")
+
+
+def has_receipts(client: Account) -> bool:
+    return client.role == Role.CLIENT and _receipts(client).exists()
+
+
+def receipt(client: Account, checkout_id: UUID) -> tuple[Checkout, str]:
+    record = (
+        _receipts(client)
+        .select_related("client")
+        .defer("authority_ct")
+        .filter(pk=checkout_id)
+        .first()
+    )
+    if record is None or record.reference_ct is None:
+        raise NotFoundError
+    return record, _read_gateway_value(record, "reference", bytes(record.reference_ct))

@@ -1,12 +1,14 @@
 from datetime import datetime
 from uuid import UUID
 
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
 
 from core import checkout, zarinpal
 from core.auth import current
-from core.models import CheckoutStatus
+from core.models import Checkout, CheckoutStatus
 
 router = Router()
 
@@ -26,6 +28,18 @@ class ResultOut(Schema):
     expires_at: datetime
     booking_id: UUID | None
     reference: str | None
+
+
+class ReceiptSummary(Schema):
+    id: UUID
+    amount: int
+    status: CheckoutStatus
+    created_at: datetime
+    verified_at: datetime | None
+
+
+class ReceiptDetail(ReceiptSummary):
+    reference: str
 
 
 @router.post("/bookings/checkouts", response={201: StartOut})
@@ -48,3 +62,18 @@ def verify(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> R
         booking_id=intent.booking_id,
         reference=reference,
     )
+
+
+@router.get("/me/payment-receipts", response=list[ReceiptSummary])
+@paginate(PageNumberPagination, page_size=20)
+def receipts(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
+    response["Cache-Control"] = "no-store"
+    return checkout.receipts(current(request).account)
+
+
+@router.get("/me/payment-receipts/{checkout_id}", response=ReceiptDetail)
+def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> ReceiptDetail:
+    response["Cache-Control"] = "no-store"
+    record, reference = checkout.receipt(current(request).account, checkout_id)
+    summary = ReceiptSummary.model_validate(record, from_attributes=True)
+    return ReceiptDetail(**summary.model_dump(), reference=reference)

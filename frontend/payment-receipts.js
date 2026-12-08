@@ -1,0 +1,45 @@
+import { api, busy, chip, fa, faDateTime, h } from "./lib.js";
+
+const PATH = "/me/payment-receipts";
+const PAGE_SIZE = 20;
+const amountLabel = (amount) => `${fa(amount.toLocaleString("fa-IR"))} ریال`;
+const dateLabel = (receipt) => receipt.verified_at
+  ? `زمان تأیید: ${faDateTime(receipt.verified_at)}`
+  : `زمان شروع پرداخت: ${faDateTime(receipt.created_at)}`;
+const outcome = (receipt) => receipt.status === "booked"
+  ? chip("پرداخت تأیید شد و نوبت ثبت شد", "ok")
+  : chip("پرداخت تأیید شد؛ نوبت نیاز به بررسی دارد", "warn");
+
+export async function renderPaymentReceipts(view, id) {
+  const body = h("section", { class: "card stack" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رسیدهای پرداخت آزمایشی"),
+    h("p", { class: "muted" }, "این رسیدها مربوط به پرداخت‌های آزمایشی هستند.")), body);
+  if (id) {
+    const receipt = await api("GET", `${PATH}/${encodeURIComponent(id)}`);
+    body.replaceChildren(h("h2", {}, amountLabel(receipt.amount)),
+      h("p", {}, dateLabel(receipt)), h("div", {}, outcome(receipt)),
+      h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
+      h("div", {}, h("a", { class: "btn ghost", href: "#bookings/receipts" }, "همهٔ رسیدها")));
+    return;
+  }
+  let latest = 0;
+  async function load(page) {
+    const request = ++latest;
+    const { items, count } = await api("GET", `${PATH}?page=${page}`);
+    if (!body.isConnected || request !== latest) return;
+    if (page > 1 && !items.length) return load(page - 1);
+    const rows = items.map((receipt) => h("li", {},
+      h("div", { class: "meta" }, h("strong", {}, amountLabel(receipt.amount)),
+        h("small", {}, dateLabel(receipt)), h("div", {}, outcome(receipt))),
+      h("a", { class: "btn ghost small", href: `#bookings/receipts/${encodeURIComponent(receipt.id)}` },
+        "باز کردن رسید")));
+    const nav = (target, label) => h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
+    body.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, "هنوز رسید پرداخت تأییدشده‌ای ندارید."),
+    h("div", { class: "row" }, page > 1 && nav(page - 1, "صفحهٔ قبل"),
+      page * PAGE_SIZE < count && nav(page + 1, "صفحهٔ بعد"),
+      h("a", { class: "btn ghost small", href: "#bookings" }, "نوبت‌های من")));
+  }
+  await load(1);
+}
