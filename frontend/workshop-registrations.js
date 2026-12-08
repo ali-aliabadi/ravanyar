@@ -2,6 +2,7 @@ import { api, busy, chip, confirmAction, download, fa, faDateTime, faDay, faTime
 import { workshopBreakoutExercise, workshopFollowUp, workshopHandout, workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 import { WORKSHOP_CHECKOUTS, workshopCheckoutButton } from "./workshop-checkout.js";
+import { workshopRosterChoice } from "./workshop-roster.js";
 
 const PAGE_SIZE = 20;
 export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
@@ -61,6 +62,7 @@ export async function renderWorkshopRegistrations(view) {
           ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
         item.participation_at && h("small", { class: "muted" }, "پذیرش قواعد در ",
           h("time", { datetime: item.participation_at }, faDateTime(item.participation_at))),
+        item.status === "reserved" && workshopRosterChoice(item.workshop_id),
         item.group_number && chip(`گروه تمرین ${fa(item.group_number)}`),
         item.status === "reserved" && Date.parse(item.end_at) > Date.now()
           && workshopInstructions(`/workshops/${id}/instructions`),

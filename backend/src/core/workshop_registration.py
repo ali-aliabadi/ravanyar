@@ -59,6 +59,7 @@ def history(owner: Account) -> QuerySet[WorkshopRegistration]:
             "code_ct",
             "code_index",
             "feedback_ct",
+            "roster_name_ct",
         )
         .order_by("-registered_at", "-id")
     )
@@ -163,4 +164,10 @@ def cancel(client: Account, identity: UUID) -> None:
     now = timezone.now()
     if workshop.start_at <= now or workshop.published_at is None:
         raise WrongStateError
-    WorkshopRegistration.objects.filter(pk=seat.pk).update(cancelled_at=now, group_number=None)
+    WorkshopRegistration.objects.filter(pk=seat.pk).update(
+        cancelled_at=now,
+        group_number=None,
+        roster_name_ct=None,
+        roster_version="",
+        roster_shared_at=None,
+    )

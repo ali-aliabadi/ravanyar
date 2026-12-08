@@ -105,6 +105,7 @@ class Purpose(models.TextChoices):
     WORKSHOP_INSTRUCTIONS = "workshop_instructions"
     WORKSHOP_HANDOUT = "workshop_handout"
     WORKSHOP_BREAKOUT = "workshop_breakout"
+    WORKSHOP_ROSTER = "workshop_roster"
     WORKSHOP_ATTENDANCE = "workshop_attendance"
     WORKSHOP_FEEDBACK = "workshop_feedback"
     WORKSHOP_CHECKOUT = "workshop_checkout"

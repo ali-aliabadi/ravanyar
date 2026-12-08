@@ -8,7 +8,14 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StrictBool, StringConstraints, model_validator
 
-from core import workshop_attendance, workshop_feedback, workshop_registration, workshops, zarinpal
+from core import (
+    workshop_attendance,
+    workshop_feedback,
+    workshop_registration,
+    workshop_roster,
+    workshops,
+    zarinpal,
+)
 from core.auth import current
 from core.models import Delivery, Workshop, WorkshopAudience, WorkshopRegistration
 
@@ -130,6 +137,23 @@ class Handout(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
 
 
+class RosterAliasIn(Schema):
+    display_name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=40, pattern=r"^[^\r\n]+$"
+        ),
+    ]
+    version: Annotated[str, StringConstraints(max_length=32)]
+
+
+class RosterConsent(Schema):
+    can_share: bool
+    display_name: str | None
+    shared_at: datetime | None
+    notice_version: str
+
+
 class HandoutFollowUpOut(Schema):
     text: str
     revision: str | None
@@ -206,6 +230,28 @@ def registration_history(
 ) -> QuerySet[WorkshopRegistration]:
     response["Cache-Control"] = "no-store"
     return workshop_registration.history(current(request).account)
+
+
+@router.get("/me/workshop-registrations/{identity}/roster-alias", response=RosterConsent)
+def roster_consent(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> workshop_roster.Consent:
+    response["Cache-Control"] = "no-store"
+    return workshop_roster.consent(current(request).account, identity)
+
+
+@router.put("/me/workshop-registrations/{identity}/roster-alias", response={204: None})
+def share_roster_alias(
+    request: HttpRequest, identity: UUID, payload: RosterAliasIn
+) -> Status[None]:
+    workshop_roster.share(current(request).account, identity, payload.version, payload.display_name)
+    return Status(204, None)
+
+
+@router.delete("/me/workshop-registrations/{identity}/roster-alias", response={204: None})
+def withdraw_roster_alias(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_roster.withdraw(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.get("/workshops/{identity}/calendar")

@@ -80,6 +80,9 @@ class WorkshopRegistration(models.Model):
     participation_at = models.DateTimeField(null=True)
     completed_handout = models.CharField(max_length=64, blank=True, default="")
     group_number = models.PositiveSmallIntegerField(null=True)
+    roster_name_ct = models.BinaryField(null=True)
+    roster_version = models.CharField(max_length=32, default="", blank=True)
+    roster_shared_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (
