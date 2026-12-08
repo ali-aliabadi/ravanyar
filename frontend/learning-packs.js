@@ -17,12 +17,18 @@ function objectiveList(objectives) {
     h("ol", {}, objectives.map((objective) => h("li", { dir: "auto" }, objective))));
 }
 
+function reviewDate(value) {
+  return value && h("small", {},
+    "بازبینی محتوا در ", h("time", { datetime: value }, faDate(value)));
+}
+
 function card(pack, controls) {
   return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, pack.title),
     h("p", { class: "exercise-text", dir: "auto" }, pack.description),
     h("div", { class: "row" }, h("small", { dir: "auto" }, `مدرس ${pack.instructor}`),
       pack.published_at && pack.edition > 0 && chip(`نسخهٔ ${fa(pack.edition)}`),
-      pack.published_at && h("small", {}, `انتشار ${faDate(pack.published_at)}`)),
+      pack.published_at && h("small", {}, `انتشار ${faDate(pack.published_at)}`),
+      pack.published_at && reviewDate(pack.reviewed_at)),
     pack.price_rial && h("p", {}, offerTerms(pack)),
     objectiveList(pack.objectives),
     h("details", {}, h("summary", {}, "سرفصل‌ها"),
@@ -238,7 +244,7 @@ function editionHistory(path) {
     list.replaceChildren(h("ul", { class: "docs" }, items.map((item) => h("li", {},
       h("span", {}, `نسخهٔ ${fa(item.number)}`), h("time", { datetime: item.published_at }, faDate(item.published_at)),
       h("small", {}, RIGHTS[item.rights_basis ?? ""]),
-      item.price_rial && h("small", {}, offerTerms(item)), objectiveList(item.objectives)))),
+      item.price_rial && h("small", {}, offerTerms(item)), reviewDate(item.reviewed_at), objectiveList(item.objectives)))),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }

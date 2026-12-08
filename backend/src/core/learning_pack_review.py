@@ -2,10 +2,12 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import QuerySet
+from django.utils import timezone
 
 from core.crypto import blind_index
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
@@ -19,6 +21,7 @@ class Assignment:
     revision: str
     reviewer_id: UUID | None
     status: str
+    reviewed_at: datetime | None
 
 
 def _eligible() -> QuerySet[Account]:
@@ -56,7 +59,7 @@ def _draft(identity: UUID, *, lock: bool = False) -> LearningPack:
 def assignment(admin: Account, identity: UUID) -> Assignment:
     require_role(admin, Role.ADMIN)
     pack = _draft(identity)
-    return Assignment(_revision(pack), pack.reviewer_id, pack.review_status)
+    return Assignment(_revision(pack), pack.reviewer_id, pack.review_status, pack.reviewed_at)
 
 
 @transaction.atomic
@@ -84,7 +87,8 @@ def assign(admin: Account, identity: UUID, revision: str, reviewer_id: UUID | No
         pack.reviewer_id = reviewer_id
         pack.review_revision = revision
         pack.review_status = PackReviewStatus.PENDING
-    pack.save(update_fields=["reviewer", "review_revision", "review_status"])
+    pack.reviewed_at = None
+    pack.save(update_fields=["reviewer", "review_revision", "review_status", "reviewed_at"])
 
 
 def inbox(reviewer: Account) -> QuerySet[LearningPack]:
@@ -120,7 +124,8 @@ def decide(reviewer: Account, identity: UUID, revision: str, *, approved: bool) 
     if revision != pack.review_revision:
         raise WrongStateError
     pack.review_status = PackReviewStatus.APPROVED if approved else PackReviewStatus.CHANGES
-    pack.save(update_fields=["review_status"])
+    pack.reviewed_at = (pack.reviewed_at or timezone.now()) if approved else None
+    pack.save(update_fields=["review_status", "reviewed_at"])
 
 
 def require_for_publication(pack: LearningPack) -> None:

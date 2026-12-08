@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from django.db.models import QuerySet
@@ -21,6 +22,7 @@ class AssignReview(ListingRevision):
 class AssignmentOut(ListingRevision):
     reviewer_id: UUID | None
     status: str
+    reviewed_at: datetime | None
 
 
 class DraftRow(Schema):

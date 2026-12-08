@@ -52,12 +52,14 @@ class Lesson:
 
 
 def catalog() -> QuerySet[LearningPack]:
-    priced_lesson = LearningPackEdition.objects.filter(
-        pack_id=OuterRef("pk"), number=OuterRef("edition"), price_rial__isnull=False
-    ).exclude(lesson_snapshot="")
+    edition = LearningPackEdition.objects.filter(pack_id=OuterRef("pk"), number=OuterRef("edition"))
+    priced_lesson = edition.filter(price_rial__isnull=False).exclude(lesson_snapshot="")
     return (
         LearningPack.objects.filter(published_at__isnull=False)
-        .annotate(has_priced_lesson=Exists(priced_lesson))
+        .annotate(
+            has_priced_lesson=Exists(priced_lesson),
+            published_reviewed_at=Subquery(edition.values("reviewed_at")[:1]),
+        )
         .defer("lesson_text")
         .order_by("-published_at", "-id")
     )
@@ -107,6 +109,7 @@ def save(
         del fields["objectives"]
     if pack.review_revision and any(getattr(pack, name) != value for name, value in fields.items()):
         fields["review_status"] = PackReviewStatus.STALE
+        fields["reviewed_at"] = None
     LearningPack.objects.filter(pk=identity).update(**fields)
     return pack.pk
 
@@ -129,6 +132,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             published_at=pack.published_at,
             rights_basis=pack.rights_basis,
             objectives=pack.objectives,
+            reviewed_at=pack.reviewed_at,
             price_rial=pack.price_rial,
             paid_access_days=pack.paid_access_days,
             lesson_title=pack.title if pack.price_rial is not None else "",
@@ -136,7 +140,8 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
         )
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
-    pack.save(update_fields=["published_at", "edition", "review_status"])
+        pack.reviewed_at = None
+    pack.save(update_fields=["published_at", "edition", "review_status", "reviewed_at"])
 
 
 def editions(account: Account, identity: UUID) -> QuerySet[LearningPackEdition]:
@@ -217,5 +222,5 @@ def forget(account: Account) -> None:
     LearningPackAccess.objects.filter(account=account).delete()
     LearningPackPurchase.objects.filter(client=account).delete()
     LearningPack.objects.filter(reviewer=account).update(
-        reviewer=None, review_status=PackReviewStatus.STALE
+        reviewer=None, review_status=PackReviewStatus.STALE, reviewed_at=None
     )

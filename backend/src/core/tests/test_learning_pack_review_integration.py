@@ -109,3 +109,62 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
         == 204
     )
     assert http.post(f"{path}/publish", **admin).status_code == 204
+
+
+def test_review_date_follows_the_published_edition(sign_in: Callable[..., str]) -> None:
+    admin_phone = make_phone(1124)
+    admin = bearer(sign_in(admin_phone))
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    reviewer_phone = make_phone(1125)
+    reviewer = bearer(sign_in(reviewer_phone, role="therapist"))
+    reviewer_id = Account.objects.get(phone_index=blind_index(reviewer_phone)).pk
+    TherapistProfile.objects.update_or_create(
+        account_id=reviewer_id, defaults={"status": Review.APPROVED}
+    )
+    app = Client()
+    body = {
+        "title": "Synthetic pack",
+        "description": "Synthetic description",
+        "instructor": "Example team",
+        "outline": "Example outline",
+        "lesson_text": "Example lesson",
+        "rights_basis": "original",
+    }
+    pack_id = app.post(ADMIN, body, JSON, **admin).json()["id"]
+    path = f"{ADMIN}/{pack_id}"
+    publish = f"{path}/publish"
+    review = f"{path}/review"
+    inbox = f"{INBOX}/{pack_id}"
+    revision = app.get(review, **admin).json()["revision"]
+    assert (
+        app.put(
+            review, {"revision": revision, "reviewer_id": str(reviewer_id)}, JSON, **admin
+        ).status_code
+        == 204
+    )
+    verdict = {"revision": revision, "approved": True}
+    assert app.put(inbox, verdict, JSON, **reviewer).status_code == 204
+    approved_at = app.get(review, **admin).json()["reviewed_at"]
+    assert approved_at
+    assert app.put(inbox, verdict, JSON, **reviewer).status_code == 204
+    assert app.get(review, **admin).json()["reviewed_at"] == approved_at
+    assert app.post(publish, **admin).status_code == 204
+    summary = app.get("/api/learning-packs", **reviewer).json()["items"][0]
+    assert summary["reviewed_at"] == approved_at and "reviewer_id" not in summary
+
+    assert app.delete("/api/me", **reviewer).status_code == 204
+    assert app.get("/api/learning-packs", **admin).json()["items"][0]["reviewed_at"] == approved_at
+    assert app.delete(publish, **admin).status_code == 204
+    draft = app.get(review, **admin).json()
+    assert draft["reviewed_at"] is None and draft["status"] == "stale"
+    assert (
+        app.put(
+            review, {"revision": draft["revision"], "reviewer_id": None}, JSON, **admin
+        ).status_code
+        == 204
+    )
+    assert app.post(publish, **admin).status_code == 204
+    assert app.get("/api/learning-packs", **admin).json()["items"][0]["reviewed_at"] is None
+    second, first = app.get(f"{path}/editions", **admin).json()["items"]
+    assert "reviewed_at" not in second and first["reviewed_at"] == approved_at
+    assert "reviewer_id" not in first
