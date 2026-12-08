@@ -50,7 +50,7 @@ export const guide = {
     if (location.hash === "#guide/cases") return renderStudyCases(view);
     if (location.hash === "#guide/research") return renderResearchReadings(view);
     if (location.hash === "#guide/mentors") return renderAcademicMentors(view, me.role);
-    if (location.hash === "#guide/mentoring-requests" || location.hash.startsWith("#guide/mentoring-requests/call/")) {
+    if (location.hash === "#guide/mentoring-requests" || location.hash.startsWith("#guide/mentoring-requests/")) {
       return renderMentoringRequests(view, me.role);
     }
     if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);

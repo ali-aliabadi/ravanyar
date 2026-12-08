@@ -25,6 +25,8 @@ class MentorRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     proposed_start = models.DateTimeField(null=True)
     confirmed_at = models.DateTimeField(null=True)
+    feedback_ct = models.BinaryField(null=True)
+    feedback_published_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (

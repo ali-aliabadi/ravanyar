@@ -7,7 +7,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, StrictBool
 
-from core import mentoring_requests
+from core import mentoring_feedback, mentoring_requests
 from core.api_calls import CallOut
 from core.auth import current
 from core.models import MentoringTopic, MentorRequest, MentorRequestStatus, Review, TherapistProfile
@@ -30,6 +30,15 @@ class ProposalIn(Schema):
 
 class ConfirmedTimeIn(Schema):
     start_at: AwareDatetime
+
+
+class FeedbackIn(Schema):
+    next_step: mentoring_feedback.NextStep
+
+
+class FeedbackOut(Schema):
+    next_step: mentoring_feedback.NextStep | None
+    published_at: datetime | None
 
 
 class RequestId(Schema):
@@ -75,6 +84,26 @@ def join_call(request: HttpRequest, response: HttpResponse, identity: UUID) -> C
     response["Cache-Control"] = "no-store"
     call = mentoring_requests.join_call(current(request).account, identity)
     return CallOut(token=call.token, role=call.role, closes_at=call.closes_at, assistant=False)
+
+
+@router.get("/mentoring-requests/{identity}/feedback", response=FeedbackOut)
+def feedback(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> mentoring_feedback.Feedback:
+    response["Cache-Control"] = "no-store"
+    return mentoring_feedback.read(current(request).account, identity)
+
+
+@router.put("/mentoring-requests/{identity}/feedback", response={204: None})
+def publish_feedback(request: HttpRequest, identity: UUID, payload: FeedbackIn) -> Status[None]:
+    mentoring_feedback.write(current(request).account, identity, payload.next_step)
+    return Status(204, None)
+
+
+@router.delete("/mentoring-requests/{identity}/feedback", response={204: None})
+def remove_feedback(request: HttpRequest, identity: UUID) -> Status[None]:
+    mentoring_feedback.write(current(request).account, identity, None)
+    return Status(204, None)
 
 
 @router.get("/me/mentoring-requests", response=list[LearnerRequestOut])

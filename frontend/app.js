@@ -314,6 +314,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash.startsWith("#notes/assessment/") || location.hash.startsWith("#slots/prepare/")
         || ["#bookings", "#notes", "#slots"].some((prefix) => location.hash.startsWith(`${prefix}/support/`))
         || location.hash === "#guide/trusted-contact"
+        || location.hash.startsWith("#guide/mentoring-requests/feedback/")
         || location.hash.startsWith("#marketplace/learning-packs/purchases")
         || location.hash.startsWith("#workshops/payments"))) route();
   });

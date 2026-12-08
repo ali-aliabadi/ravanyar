@@ -1,6 +1,7 @@
 import { api, busy, chip, confirmAction, download, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
 import { MENTORING_TOPICS } from "./academic-mentors.js";
 import { renderCall } from "./call.js";
+import { renderMentoringFeedback } from "./mentoring-feedback.js";
 
 const STATUS = {
   pending: ["در انتظار پاسخ", "warn"], accepted: ["آمادگی برای جلسه", "ok"],
@@ -13,6 +14,7 @@ const MENTORING_HASH = "guide/mentoring-requests";
 export async function renderMentoringRequests(view, role) {
   const [, , screen, identity] = location.hash.split("/");
   if (screen === "call" && identity) return renderCall(view, identity, MENTORING_HASH, { academic: true });
+  if (screen === "feedback" && identity) return renderMentoringFeedback(view, identity, role === "therapist");
   const inbox = role === "therapist";
   const path = inbox ? "/therapist/mentoring-requests" : "/me/mentoring-requests";
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
@@ -68,6 +70,8 @@ export async function renderMentoringRequests(view, role) {
     item.confirmed_at && item.status !== "ended" ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]),
     item.confirmed_at && Date.parse(item.proposed_start) > Date.now() && calendarButton(item.id),
     item.confirmed_at && callLink(item),
+    item.status === "ended" && h("a", { class: "btn ghost small",
+      href: `#${MENTORING_HASH}/feedback/${encodeURIComponent(item.id)}` }, "بازخورد آموزشی"),
     actions(item, page)));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);

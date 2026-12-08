@@ -77,7 +77,7 @@ def received(mentor: Account) -> QuerySet[MentorRequest]:
     )
 
 
-def _participant_rows(account: Account) -> QuerySet[MentorRequest]:
+def participant_rows(account: Account) -> QuerySet[MentorRequest]:
     if account.role == Role.CLIENT:
         return sent(account)
     if account.role == Role.THERAPIST:
@@ -87,7 +87,7 @@ def _participant_rows(account: Account) -> QuerySet[MentorRequest]:
 
 def calendar(account: Account, identity: UUID) -> str:
     session = (
-        _participant_rows(account)
+        participant_rows(account)
         .filter(pk=identity)
         .values_list("proposed_start", "confirmed_at")
         .first()
@@ -122,7 +122,7 @@ def _academic_room(identity: UUID, confirmed_at: datetime) -> UUID:
 
 @transaction.atomic
 def join_call(account: Account, identity: UUID) -> Call:
-    rows = _participant_rows(account).filter(learner__is_active=True, mentor__is_active=True)
+    rows = participant_rows(account).filter(learner__is_active=True, mentor__is_active=True)
     request = _locked(rows, identity)
     start = request.proposed_start
     confirmed = request.confirmed_at
