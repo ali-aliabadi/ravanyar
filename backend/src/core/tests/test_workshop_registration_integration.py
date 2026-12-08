@@ -152,3 +152,26 @@ def test_workshop_attendance_codes_are_scoped_and_idempotent(
     monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=2))
     assert post(code_path, client).status_code == 404
     assert post(submit, organizer, {"code": code}).status_code == 404
+
+
+def test_certificate_requires_ended_workshop_and_recorded_attendance(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, identity = published(sign_in, 628)
+    client, stranger = (sign_in(make_phone(number)) for number in (629, 630))
+    path = f"{LIST}/{identity}/attendance-certificate"
+    assert post(f"{LIST}/{identity}/registration", client).status_code == 204
+    workshop = Workshop.objects.get(pk=identity)
+    assert get(path, client).status_code == 404
+    seat = WorkshopRegistration.objects.get(workshop=workshop)
+    WorkshopRegistration.objects.filter(pk=seat.pk).update(attended_at=workshop.start_at)
+    assert get(path, client).status_code == 404
+    monkeypatch.setattr(timezone, "now", lambda: workshop.end_at + timedelta(minutes=1))
+    result = get(path, client)
+    assert result.status_code == 200 and result["Cache-Control"] == "no-store"
+    expected = result.json()
+    assert expected["title"] == workshop.title and len(expected["reference"]) == 24
+    assert set(expected) == {"title", "start_at", "attended_at", "reference"}
+    assert get(path, client).json() == expected
+    assert get(path, stranger).status_code == 404
+    assert get(path, organizer).status_code == 403

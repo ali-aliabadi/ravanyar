@@ -77,6 +77,16 @@ class AttendanceCode(Schema):
     code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Fa-f0-9]{16}$")]
 
 
+@router.get(
+    "/workshops/{identity}/attendance-certificate", response=workshop_attendance.Certificate
+)
+def attendance_certificate(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> workshop_attendance.Certificate:
+    response["Cache-Control"] = "no-store"
+    return workshop_attendance.certificate(current(request).account, identity)
+
+
 @router.get("/workshops", response=list[WorkshopOut])
 @paginate(PageNumberPagination, page_size=20)
 def browse(request: HttpRequest, response: HttpResponse) -> QuerySet[Workshop]:

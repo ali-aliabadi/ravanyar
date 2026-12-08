@@ -479,3 +479,26 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
   .btn:is(:hover, :focus-visible) .icon-arrow { translate: none; }
   :is(.btn, .tab):is(:hover, :focus-visible) .icon-search { rotate: none; }
 }
+
+.workshop-certificate {
+  padding: clamp(24px, 6vw, 64px);
+  text-align: center;
+  border-width: 2px;
+}
+
+@media print {
+  body:has(.workshop-certificate) { color: #171717; background: #fff; }
+  body:has(.workshop-certificate) > :not(#app),
+  #app:has(.workshop-certificate) > :not(#screen-view),
+  #screen-view:has(.workshop-certificate) > :not(.workshop-certificate) {
+    display: none !important;
+  }
+  .workshop-certificate {
+    break-inside: avoid;
+    border: 2px solid #354267;
+    background: #fff;
+    color: #171717;
+    box-shadow: none;
+  }
+  .workshop-certificate .muted { color: #424242; }
+}

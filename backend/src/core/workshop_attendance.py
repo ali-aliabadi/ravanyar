@@ -1,5 +1,7 @@
 """Registration-bound attendance codes for a running workshop."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from secrets import token_hex
 from uuid import UUID
 
@@ -13,6 +15,14 @@ from core.crypto import aad, blind_index
 from core.errors import NotFoundError
 from core.models import Account, Purpose, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
+
+
+@dataclass(frozen=True)
+class Certificate:
+    title: str
+    start_at: datetime
+    attended_at: datetime
+    reference: str
 
 
 def _running(identity: UUID, organizer: Account | None = None) -> Workshop:
@@ -64,3 +74,25 @@ def mark(organizer: Account, identity: UUID, code: str) -> None:
     updated = match.filter(attended_at=None).update(attended_at=timezone.now())
     if not updated and not match.exists():
         raise NotFoundError
+
+
+def certificate(client: Account, identity: UUID) -> Certificate:
+    require_role(client, Role.CLIENT)
+    seat = (
+        WorkshopRegistration.objects.filter(
+            workshop_id=identity,
+            client=client,
+            client__is_active=True,
+            attended_at__isnull=False,
+            cancelled_at=None,
+            workshop__end_at__lte=timezone.now(),
+        )
+        .select_related("workshop")
+        .defer("code_ct", "code_index", "workshop__instructions_ct")
+        .first()
+    )
+    if seat is None or seat.attended_at is None:
+        raise NotFoundError
+    authorize(client, client, Purpose.WORKSHOP_ATTENDANCE)
+    code = blind_index(f"workshop-certificate:{identity}:{seat.pk}")[:24].upper()
+    return Certificate(seat.workshop.title, seat.workshop.start_at, seat.attended_at, code)
