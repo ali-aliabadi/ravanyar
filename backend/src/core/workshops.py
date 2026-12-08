@@ -58,7 +58,7 @@ def public_rows(client: Account) -> QuerySet[Workshop]:
             - Count("registrations", filter=Q(registrations__cancelled_at=None)),
         )
         .select_related("organizer__therapist_profile")
-        .defer("instructions_ct", "handout_ct")
+        .defer("instructions_ct", "handout_ct", "breakout_ct")
         .order_by("start_at", "id")
     )
 
@@ -69,7 +69,11 @@ def _mine(owner: Account) -> QuerySet[Workshop]:
 
 
 def owner_rows(owner: Account) -> QuerySet[Workshop]:
-    return _mine(owner).defer("instructions_ct", "handout_ct").order_by("-start_at", "-id")
+    return (
+        _mine(owner)
+        .defer("instructions_ct", "handout_ct", "breakout_ct")
+        .order_by("-start_at", "-id")
+    )
 
 
 def _approved(owner: Account) -> None:
@@ -266,7 +270,7 @@ def forget(owner: Account) -> None:
     prior = list(seats.values_list("workshop_id", flat=True))
     seats.delete()
     Workshop.objects.filter(organizer=owner).update(
-        published_at=None, instructions_ct=None, handout_ct=None
+        published_at=None, instructions_ct=None, handout_ct=None, breakout_ct=None
     )
     Workshop.objects.filter(registrations__isnull=True).filter(
         Q(organizer=owner) | Q(pk__in=prior, organizer__is_active=False)

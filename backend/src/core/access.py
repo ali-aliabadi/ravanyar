@@ -138,6 +138,14 @@ def active_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return _published_workshop_seats(client).filter(workshop__end_at__gt=timezone.now())
 
 
+def breakout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
+    return active_workshop_seats(client).filter(
+        group_number__isnull=False,
+        workshop__group_size__isnull=False,
+        workshop__organizer__role=Role.THERAPIST,
+    )
+
+
 def handout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     return _published_workshop_seats(client).filter(
         Q(workshop__end_at__gt=timezone.now()) | Q(attended_at__isnull=False),
@@ -204,6 +212,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
         return (
             resource is not None
             and handout_workshop_seats(actor)
+            .filter(workshop_id=resource, workshop__organizer=subject)
+            .exists()
+        )
+    if purpose == Purpose.WORKSHOP_BREAKOUT:
+        return (
+            resource is not None
+            and breakout_workshop_seats(actor)
             .filter(workshop_id=resource, workshop__organizer=subject)
             .exists()
         )

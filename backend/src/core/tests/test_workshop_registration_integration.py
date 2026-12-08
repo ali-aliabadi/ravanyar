@@ -54,6 +54,59 @@ def test_workshop_breakout_groups_preserve_private_seat_assignments(
     assert get(MY, clients[2]).json()["items"][0]["group_number"] == 2
 
 
+def test_breakout_exercise_is_sealed_and_limited_to_assigned_seats(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer = therapist(sign_in, 856)
+    other_organizer = therapist(sign_in, 857)
+    client, other = (sign_in(make_phone(number)) for number in (858, 859))
+    start = timezone.now() + timedelta(days=2)
+    draft = {
+        "title": "کارگاه ساختگی",
+        "description": "معرفی عمومی",
+        "delivery": "online",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+        "capacity": 4,
+    }
+    identity = post(OWN, organizer, draft | {"group_size": 2}).json()["id"]
+    ordinary = post(OWN, organizer, draft).json()["id"]
+    owner = f"{OWN}/{identity}/breakout-exercise"
+    attendee = f"{LIST}/{identity}/breakout-exercise"
+    register = f"{LIST}/{identity}/registration"
+    brief = {"text": "در گروه خود یک گفت‌وگوی ساختگی تمرین کنید."}
+    app = Client()
+
+    def save(path: str, token: str, payload: dict[str, str]) -> int:
+        return app.put(path, payload, "application/json", **bearer(token)).status_code
+
+    assert save(f"{OWN}/{ordinary}/breakout-exercise", organizer, brief) == 409
+    assert save(owner, other_organizer, brief) == 404
+    assert get(attendee, client).status_code == 404
+    assert save(owner, organizer, brief) == 204
+    assert get(owner, organizer).json() == brief
+    stored = Workshop.objects.get(pk=identity)
+    assert stored.breakout_ct is not None
+    assert brief["text"].encode() not in bytes(stored.breakout_ct)
+    assert post(f"{OWN}/{identity}/publish", organizer).status_code == 204
+    assert post(register, client, ACKNOWLEDGEMENT).status_code == 204
+    response = get(attendee, client)
+    assert response["Cache-Control"] == "no-store" and response.json() == brief
+    assert get(attendee, other).status_code == 404
+    assert brief["text"] not in get(LIST, client).content.decode()
+    assert brief["text"] not in get(f"{LIST}/{identity}/calendar", client).content.decode()
+    assert get(f"{LIST}/{identity}/instructions", client).json() == {"text": ""}
+    assert AccessLog.objects.filter(purpose=Purpose.WORKSHOP_BREAKOUT).exists()
+    assert app.delete(register, **bearer(client)).status_code == 204
+    assert get(attendee, client).status_code == 404
+    assert post(register, client, ACKNOWLEDGEMENT).status_code == 204
+    assert save(owner, organizer, {"text": ""}) == 204
+    assert get(attendee, client).json() == {"text": ""}
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=1))
+    assert get(attendee, client).status_code == 404
+    assert save(owner, organizer, brief) == 409
+
+
 def published(sign_in: Callable[..., str], number: int) -> tuple[str, str]:
     organizer = therapist(sign_in, number)
     start = timezone.now() + timedelta(days=5)
