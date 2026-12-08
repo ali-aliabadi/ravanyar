@@ -1,7 +1,8 @@
-"""ZarinPal v4 sandbox. The caller supplies amounts from its own database."""
+"""ZarinPal v4. The caller supplies amounts from its own database."""
 
 import json
 import re
+from enum import StrEnum
 from http.client import HTTPException, HTTPSConnection
 
 from django.conf import settings
@@ -9,9 +10,21 @@ from django.conf import settings
 from core.errors import PaymentUnavailableError
 
 SANDBOX = "sandbox.zarinpal.com"
+LIVE = "payment.zarinpal.com"
 MIN_AMOUNT = 1000  # IRR, per ZarinPal's SDK
 MAX_RESPONSE = 16_384
-_AUTHORITY = re.compile(r"S[A-Za-z0-9]{35}")
+
+
+class Mode(StrEnum):
+    SANDBOX = "sandbox"
+    LIVE = "live"
+
+
+_HOSTS = {Mode.SANDBOX: SANDBOX, Mode.LIVE: LIVE}
+_AUTHORITY = {
+    Mode.SANDBOX: re.compile(r"S[A-Za-z0-9]{35}"),
+    Mode.LIVE: re.compile(r"A[A-Za-z0-9]{35}"),
+}
 
 
 def enabled() -> bool:
@@ -20,9 +33,22 @@ def enabled() -> bool:
     )
 
 
-def _request(operation: str, payload: dict[str, int | str]) -> dict[str, object]:
-    body = json.dumps({"merchant_id": settings.ZARINPAL_SANDBOX_MERCHANT_ID, **payload})
-    conn = HTTPSConnection(SANDBOX, timeout=8)
+def live_enabled() -> bool:
+    return bool(
+        not settings.PRELAUNCH and not settings.MOCK_STAGING and settings.ZARINPAL_LIVE_MERCHANT_ID
+    )
+
+
+def _request(operation: str, payload: dict[str, int | str], *, mode: Mode) -> dict[str, object]:
+    if mode == Mode.LIVE and not live_enabled():
+        raise PaymentUnavailableError
+    merchant = (
+        settings.ZARINPAL_LIVE_MERCHANT_ID
+        if mode == Mode.LIVE
+        else settings.ZARINPAL_SANDBOX_MERCHANT_ID
+    )
+    body = json.dumps({"merchant_id": merchant, **payload})
+    conn = HTTPSConnection(_HOSTS[mode], timeout=8)
     try:
         conn.request(
             "POST",
@@ -50,7 +76,7 @@ def _request(operation: str, payload: dict[str, int | str]) -> dict[str, object]
     raise PaymentUnavailableError
 
 
-def request_payment(amount: int, callback: str) -> str:
+def request_payment(amount: int, callback: str, *, mode: Mode = Mode.SANDBOX) -> str:
     result = _request(
         "request",
         {
@@ -59,23 +85,28 @@ def request_payment(amount: int, callback: str) -> str:
             "callback_url": callback,
             "description": "Ravanyar reservation",
         },
+        mode=mode,
     )
     authority = result.get("authority")
     if (
         result.get("code") != 100
         or not isinstance(authority, str)
-        or not _AUTHORITY.fullmatch(authority)
+        or not _AUTHORITY[mode].fullmatch(authority)
     ):
         raise PaymentUnavailableError
     return authority
 
 
-def payment_url(authority: str) -> str:
-    return f"https://{SANDBOX}/pg/StartPay/{authority}"
+def payment_url(authority: str, *, mode: Mode = Mode.SANDBOX) -> str:
+    if not _AUTHORITY[mode].fullmatch(authority):
+        raise PaymentUnavailableError
+    return f"https://{_HOSTS[mode]}/pg/StartPay/{authority}"
 
 
-def verify_payment(amount: int, authority: str) -> str | None:
-    result = _request("verify", {"amount": amount, "authority": authority})
+def verify_payment(amount: int, authority: str, *, mode: Mode = Mode.SANDBOX) -> str | None:
+    if not _AUTHORITY[mode].fullmatch(authority):
+        raise PaymentUnavailableError
+    result = _request("verify", {"amount": amount, "authority": authority}, mode=mode)
     code = result.get("code")
     if type(code) is not int:
         raise PaymentUnavailableError
