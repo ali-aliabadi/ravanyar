@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, faDateTime, field, h, tehranIso } from "./lib.js";
+import { api, busy, chip, confirmAction, download, faDateTime, field, h, tehranIso } from "./lib.js";
 
 const ADMIN = "/admin/workplace-programs";
 const SIZE = 20;
@@ -27,10 +27,14 @@ export function renderWorkplaceGuide(view) {
       if (!form.isConnected) return;
       code.value = "";
       const title = h("h2", { tabindex: -1, dir: "auto" }, program.title);
+      const calendar = program.schedule?.some((item) => Date.parse(item.start_at) > Date.now())
+        && h("button", { type: "button", class: "btn ghost small",
+          onclick: (event) => busy(event.currentTarget, () => download("/workplace-programs/calendar",
+            "program.ics", { method: "POST", body: { code: invitation } })) }, "دریافت تقویم برنامه");
       result.replaceChildren(h("section", { class: "card stack" }, title,
         h("p", { class: "learning-text", dir: "auto" }, program.overview),
         program.schedule?.length > 0 && h("section", { class: "stack" },
-          h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule)),
+          h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule), calendar),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
           h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))));

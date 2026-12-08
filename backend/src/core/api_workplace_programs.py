@@ -80,6 +80,15 @@ def open_program(
     return workplace_programs.open_program(current(request).account, payload.code)
 
 
+@router.post("/workplace-programs/calendar")
+def calendar(request: HttpRequest, payload: InviteCode) -> HttpResponse:
+    contents = workplace_programs.calendar(current(request).account, payload.code)
+    response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="program.ics"'
+    return response
+
+
 @router.get("/admin/workplace-programs/{identity}/schedule", response=list[ScheduledActivity])
 def schedule(
     request: HttpRequest, response: HttpResponse, identity: UUID

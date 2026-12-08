@@ -1,9 +1,18 @@
 """Serialize private calendar events whose labels and identifiers are set by the app."""
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
 type Frequency = Literal["DAILY", "WEEKLY"]
+
+
+@dataclass(frozen=True)
+class CalendarSlot:
+    uid: str
+    start: datetime
+    end: datetime | None = None
 
 
 def _timestamp(instant: datetime) -> str:
@@ -21,6 +30,31 @@ def private_event(
     reminder_minutes: int | None = None,
     recurrence: tuple[Frequency, int] | None = None,
 ) -> str:
+    slot = CalendarSlot(uid, start, end)
+    return _calendar(product, _event(slot, summary, created, reminder_minutes, recurrence))
+
+
+def private_schedule(
+    *,
+    product: str,
+    summary: str,
+    created: datetime,
+    slots: Iterable[CalendarSlot],
+    reminder_minutes: int,
+) -> str:
+    events: list[str] = []
+    for slot in slots:
+        events.extend(_event(slot, summary, created, reminder_minutes))
+    return _calendar(product, events)
+
+
+def _event(
+    slot: CalendarSlot,
+    summary: str,
+    created: datetime,
+    reminder_minutes: int | None,
+    recurrence: tuple[Frequency, int] | None = None,
+) -> tuple[str, ...]:
     alarm = (
         ()
         if reminder_minutes is None
@@ -32,23 +66,29 @@ def private_event(
             "END:VALARM",
         )
     )
-    end_line = (f"DTEND:{_timestamp(end)}",) if end is not None else ()
+    end_line = (f"DTEND:{_timestamp(slot.end)}",) if slot.end is not None else ()
     rule = (f"RRULE:FREQ={recurrence[0]};COUNT={recurrence[1]}",) if recurrence else ()
+    return (
+        "BEGIN:VEVENT",
+        f"UID:{slot.uid}",
+        f"DTSTAMP:{_timestamp(created)}",
+        f"DTSTART:{_timestamp(slot.start)}",
+        *end_line,
+        *rule,
+        f"SUMMARY:{summary}",
+        "CLASS:PRIVATE",
+        *alarm,
+        "END:VEVENT",
+    )
+
+
+def _calendar(product: str, events: Iterable[str]) -> str:
     return "\r\n".join(
         (
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
             f"PRODID:-//{product}//EN",
-            "BEGIN:VEVENT",
-            f"UID:{uid}",
-            f"DTSTAMP:{_timestamp(created)}",
-            f"DTSTART:{_timestamp(start)}",
-            *end_line,
-            *rule,
-            f"SUMMARY:{summary}",
-            "CLASS:PRIVATE",
-            *alarm,
-            "END:VEVENT",
+            *events,
             "END:VCALENDAR",
             "",
         )

@@ -88,3 +88,47 @@ def test_workplace_schedule_uses_the_existing_invitation(
     revoke = f"{ADMIN}/{created['id']}/invite"
     assert Client().delete(revoke, **bearer(admin)).status_code == 204
     assert post(REDEEM, learner, invite).status_code == 404
+
+
+def test_workplace_calendar_has_private_stable_events_and_requires_valid_invite(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(874)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner, other = (sign_in(make_phone(number)) for number in (875, 876))
+    issued = post(ADMIN, admin, {"title": "نام سازمان ساختگی", "overview": "شرح برنامه"}).json()
+    schedule = f"{ADMIN}/{issued['id']}/schedule"
+    path = "/api/workplace-programs/calendar"
+    invitation = {"code": issued["code"]}
+    assert post(path, admin, invitation).status_code == 403
+    assert post(path, learner, invitation).status_code == 409
+    assert post(path, learner, {"code": "x" * 32}).status_code == 404
+    now = timezone.now()
+    for day in (1, 2):
+        start = now + timedelta(days=day)
+        payload = {
+            "title": "نشست داخلی",
+            "start_at": start.isoformat(),
+            "end_at": (start + timedelta(hours=2)).isoformat(),
+        }
+        assert post(schedule, admin, payload).status_code == 201
+
+    response = post(path, learner, invitation)
+    assert response.status_code == 200 and response["Content-Type"].startswith("text/calendar")
+    assert response["Cache-Control"] == "no-store"
+    assert response["Content-Disposition"] == 'attachment; filename="program.ics"'
+    file = response.content.decode()
+    assert file.count("BEGIN:VEVENT") == 2
+    assert file.count("TRIGGER:-PT30M") == 2
+    assert file.count("SUMMARY:Scheduled activity") == 2
+    assert "نشست داخلی" not in file and "نام سازمان ساختگی" not in file
+    assert issued["code"] not in file
+
+    def uids(content: bytes) -> list[str]:
+        return [line for line in content.decode().splitlines() if line.startswith("UID:")]
+
+    assert uids(response.content) == uids(post(path, learner, invitation).content)
+    assert not set(uids(response.content)) & set(uids(post(path, other, invitation).content))
+    assert Client().delete(f"{ADMIN}/{issued['id']}/invite", **bearer(admin)).status_code == 204
+    assert post(path, learner, invitation).status_code == 404

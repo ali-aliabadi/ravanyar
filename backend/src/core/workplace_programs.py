@@ -10,6 +10,7 @@ from django.db.models import QuerySet
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from core.calendar_files import CalendarSlot, private_schedule
 from core.crypto import blind_index
 from core.errors import BadTimeError, NotFoundError, WrongStateError
 from core.models import Account, Role, WorkplaceActivity, WorkplaceProgram
@@ -71,6 +72,29 @@ def _future(program_id: UUID) -> QuerySet[WorkplaceActivity]:
     return WorkplaceActivity.objects.filter(
         program_id=program_id, end_at__gt=timezone.now()
     ).order_by("start_at", "id")
+
+
+def calendar(client: Account, code: str) -> str:
+    program = open_program(client, code)
+    now = timezone.now()
+    slots = [
+        CalendarSlot(
+            f"{blind_index(f'workplace-calendar:{client.pk}:{activity.pk}')[:32]}@program.invalid",
+            activity.start_at,
+            activity.end_at,
+        )
+        for activity in program.schedule
+        if activity.start_at > now
+    ]
+    if not slots:
+        raise WrongStateError
+    return private_schedule(
+        product="Program Calendar",
+        summary="Scheduled activity",
+        created=now,
+        slots=slots,
+        reminder_minutes=30,
+    )
 
 
 def schedule(admin: Account, identity: UUID) -> QuerySet[WorkplaceActivity]:
