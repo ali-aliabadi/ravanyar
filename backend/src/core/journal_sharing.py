@@ -1,0 +1,149 @@
+"""SPEC-0020: explicitly share one private text entry with a booked therapist."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from core.access import JOURNAL_SHARE_VERSION, active_journal_shares, authorize
+from core.booking import SESSION
+from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
+from core.journal import open_body
+from core.models import (
+    Account,
+    Booking,
+    BookingStatus,
+    JournalEntry,
+    JournalShare,
+    Purpose,
+    Review,
+    Role,
+)
+from core.verification import require_role
+
+
+@dataclass(frozen=True)
+class Recipient:
+    booking_id: UUID
+    therapist: str
+    start_at: datetime
+
+
+@dataclass(frozen=True)
+class Receipt:
+    id: UUID
+    recipient: Recipient
+
+
+@dataclass(frozen=True)
+class State:
+    version: str
+    active: Receipt | None
+    choices: list[Recipient]
+
+
+def _recipients(owner: Account) -> QuerySet[Booking]:
+    return Booking.objects.filter(
+        client=owner,
+        status=BookingStatus.BOOKED,
+        slot__start_at__lte=timezone.now() - SESSION,
+        slot__therapist__is_active=True,
+        slot__therapist__therapist_profile__status=Review.APPROVED,
+    ).select_related("slot__therapist__therapist_profile")
+
+
+def _recipient(booking: Booking) -> Recipient:
+    profile = booking.slot.therapist.therapist_profile
+    name = profile.display_name if profile.status == Review.APPROVED else ""
+    return Recipient(booking_id=booking.pk, therapist=name, start_at=booking.slot.start_at)
+
+
+def _entries(owner: Account) -> QuerySet[JournalEntry]:
+    require_role(owner, Role.CLIENT)
+    return JournalEntry.objects.filter(owner=owner, owner__is_active=True, audio_format=None).defer(
+        "body_ct", "audio_ct"
+    )
+
+
+def state(owner: Account, entry_id: UUID) -> State:
+    if not _entries(owner).filter(pk=entry_id).exists():
+        raise NotFoundError
+    active = (
+        JournalShare.objects.filter(entry_id=entry_id, withdrawn_at=None)
+        .select_related("booking__slot__therapist__therapist_profile")
+        .first()
+    )
+    if active:
+        return State(JOURNAL_SHARE_VERSION, Receipt(active.pk, _recipient(active.booking)), [])
+    bookings = _recipients(owner).order_by("-slot__start_at", "-id")[:30]
+    return State(JOURNAL_SHARE_VERSION, None, [_recipient(booking) for booking in bookings])
+
+
+@transaction.atomic
+def share(owner: Account, entry_id: UUID, booking_id: UUID, version: str) -> UUID:
+    entries = _entries(owner)
+    if version != JOURNAL_SHARE_VERSION:
+        raise OutdatedVersionError
+    therapist_id = (
+        _recipients(owner)
+        .filter(pk=booking_id)
+        .values_list("slot__therapist_id", flat=True)
+        .first()
+    )
+    if therapist_id is None:
+        raise NotFoundError
+    # Account deletion locks an account before removing its grants.
+    locked = list(
+        Account.objects.select_for_update()
+        .filter(pk__in=[owner.pk, therapist_id], is_active=True)
+        .order_by("pk")
+    )
+    if len(locked) != 2 or not _recipients(owner).filter(pk=booking_id).exists():
+        raise NotFoundError
+    entry = entries.select_for_update(of=("self",)).filter(pk=entry_id).first()
+    if entry is None:
+        raise NotFoundError
+    existing = JournalShare.objects.filter(entry=entry, withdrawn_at=None).first()
+    if existing is not None:
+        if existing.booking_id == booking_id and existing.version == version:
+            return existing.pk
+        raise WrongStateError
+    return JournalShare.objects.create(entry=entry, booking_id=booking_id, version=version).pk
+
+
+def withdraw(owner: Account, entry_id: UUID, share_id: UUID) -> None:
+    require_role(owner, Role.CLIENT)
+    selected = JournalShare.objects.filter(pk=share_id, entry_id=entry_id, entry__owner=owner)
+    if not selected.exists():
+        raise NotFoundError
+    selected.filter(withdrawn_at=None).update(withdrawn_at=timezone.now())
+
+
+def received(therapist: Account) -> QuerySet[JournalShare]:
+    require_role(therapist, Role.THERAPIST)
+    return (
+        active_journal_shares(therapist)
+        .select_related("entry", "booking__slot")
+        .defer("entry__body_ct", "entry__audio_ct")
+        .order_by("-given_at", "-id")
+    )
+
+
+@transaction.atomic
+def read(therapist: Account, share_id: UUID) -> str:
+    require_role(therapist, Role.THERAPIST)
+    row = (
+        active_journal_shares(therapist)
+        .select_for_update(of=("self",))
+        .select_related("entry__owner")
+        .defer("entry__audio_ct")
+        .filter(pk=share_id)
+        .first()
+    )
+    if row is None:
+        raise NotFoundError
+    grant = authorize(therapist, row.entry.owner, Purpose.JOURNAL_SHARE, resource=row.entry_id)
+    return open_body(grant, row.entry)
