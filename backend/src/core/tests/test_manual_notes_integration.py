@@ -107,3 +107,49 @@ def test_confirmed_follow_up_is_private_and_an_older_editor_preserves_it(
     assert edited.status_code == 204 and "follow_up" not in get(path, client).json()
     stored.refresh_from_db()
     assert stored.follow_up_ct is None
+
+
+def test_preparation_shows_follow_up_from_only_the_immediately_prior_session(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, previous = session(sign_in, 914, timedelta(hours=-4))
+    other_client = sign_in(make_phone(916))
+    other_therapist = sign_in(make_phone(917), role="therapist")
+    now = timezone.now()
+
+    def book(token: str, offset: timedelta) -> str:
+        start = (now + timedelta(days=3) + offset).isoformat()
+        slot = post("/api/therapist/slots", therapist, {"start_at": start}).json()["id"]
+        identity: str = post("/api/bookings", token, {"slot_id": slot}).json()["id"]
+        Slot.objects.filter(pk=slot).update(start_at=now + offset)
+        return identity
+
+    focus = "موضوع ساختگی جلسه پیش"
+    assert (
+        post(
+            f"/api/bookings/{previous}/note/manual",
+            therapist,
+            {"summary": SUMMARY, "follow_up": focus},
+        ).status_code
+        == 204
+    )
+    foreign = book(other_client, timedelta(hours=-3))
+    assert (
+        post(
+            f"/api/bookings/{foreign}/note/manual",
+            therapist,
+            {"summary": SUMMARY, "follow_up": "دیگری"},
+        ).status_code
+        == 204
+    )
+    upcoming = book(client, timedelta(days=2))
+    path = f"/api/therapist/bookings/{upcoming}/previous-follow-up"
+    result = get(path, therapist)
+    assert result.status_code == 200 and result["Cache-Control"] == "no-store"
+    assert result.json()["text"] == focus and result.json()["start_at"]
+    assert get(path, client).status_code == 403
+    assert get(path, other_therapist).status_code == 404
+    book(client, timedelta(hours=-2))
+    assert get(path, therapist).json() == {"text": None, "start_at": None}
+    assert post(f"/api/bookings/{upcoming}/cancel", client).status_code == 200
+    assert get(path, therapist).status_code == 409
