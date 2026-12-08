@@ -7,14 +7,17 @@ from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from core import booking, mentoring, mentoring_schedule
+from core import booking, mentoring, mentoring_schedule, rooms
 from core.calendar_files import private_event
+from core.calls import Call
 from core.crypto import blind_index
 from core.errors import BadTimeError, NotFoundError, WrongStateError
 from core.models import Account, MentoringTopic, MentorRequest, MentorRequestStatus, Role, Slot
 from core.verification import require_role
 
 OPEN = (MentorRequestStatus.PENDING, MentorRequestStatus.ACCEPTED)
+EARLY_ENTRY = timedelta(minutes=5)
+TOKEN_LIFE = timedelta(seconds=90)
 
 
 def _listed(mentor_id: UUID, topic: MentoringTopic) -> None:
@@ -58,14 +61,21 @@ def received(mentor: Account) -> QuerySet[MentorRequest]:
     )
 
 
-def calendar(account: Account, identity: UUID) -> str:
+def _participant_rows(account: Account) -> QuerySet[MentorRequest]:
     if account.role == Role.CLIENT:
-        rows = sent(account)
-    elif account.role == Role.THERAPIST:
-        rows = received(account)
-    else:
-        raise NotFoundError
-    session = rows.filter(pk=identity).values_list("proposed_start", "confirmed_at").first()
+        return sent(account)
+    if account.role == Role.THERAPIST:
+        return received(account)
+    raise NotFoundError
+
+
+def calendar(account: Account, identity: UUID) -> str:
+    session = (
+        _participant_rows(account)
+        .filter(pk=identity)
+        .values_list("proposed_start", "confirmed_at")
+        .first()
+    )
     if session is None:
         raise NotFoundError
     start, confirmed = session
@@ -88,6 +98,37 @@ def _locked(rows: QuerySet[MentorRequest], identity: UUID) -> MentorRequest:
     if request is None:
         raise NotFoundError
     return request
+
+
+def _academic_room(identity: UUID, confirmed_at: datetime) -> UUID:
+    return UUID(blind_index(f"academic-call:{identity}:{confirmed_at.isoformat()}")[:32])
+
+
+@transaction.atomic
+def join_call(account: Account, identity: UUID) -> Call:
+    rows = _participant_rows(account).filter(learner__is_active=True, mentor__is_active=True)
+    request = _locked(rows, identity)
+    start = request.proposed_start
+    confirmed = request.confirmed_at
+    if start is None or confirmed is None:
+        raise WrongStateError
+    now, closes = timezone.now(), start + mentoring_schedule.ACADEMIC_SESSION
+    if not start - EARLY_ENTRY <= now < closes:
+        raise WrongStateError
+    role = "learner" if account.role == Role.CLIENT else "mentor"
+    token = rooms.token(role, _academic_room(request.pk, confirmed), min(closes, now + TOKEN_LIFE))
+    return Call(token, role, closes, assistant=False)
+
+
+def _close_active_call(request: MentorRequest, now: datetime) -> None:
+    start, confirmed = request.proposed_start, request.confirmed_at
+    if (
+        start
+        and confirmed
+        and start - EARLY_ENTRY <= now < start + mentoring_schedule.ACADEMIC_SESSION
+    ):
+        room = _academic_room(request.pk, confirmed)
+        transaction.on_commit(lambda: rooms.end_room(room))
 
 
 @transaction.atomic
@@ -169,6 +210,7 @@ def cancel_confirmation(mentor: Account, identity: UUID, start: datetime) -> Non
         return
     if request.proposed_start != start:
         raise WrongStateError
+    _close_active_call(request, timezone.now())
     request.proposed_start = None
     request.confirmed_at = None
     request.save(update_fields=["proposed_start", "confirmed_at"])
@@ -181,6 +223,7 @@ def withdraw(learner: Account, identity: UUID) -> None:
         return
     if request.status not in OPEN:
         raise WrongStateError
+    _close_active_call(request, timezone.now())
     request.status = MentorRequestStatus.WITHDRAWN
     request.proposed_start = None
     request.confirmed_at = None
@@ -188,4 +231,12 @@ def withdraw(learner: Account, identity: UUID) -> None:
 
 
 def forget(account: Account) -> None:
-    MentorRequest.objects.filter(Q(learner=account) | Q(mentor=account)).delete()
+    requests = MentorRequest.objects.filter(Q(learner=account) | Q(mentor=account))
+    now = timezone.now()
+    for request in requests.filter(
+        confirmed_at__isnull=False,
+        proposed_start__gt=now - mentoring_schedule.ACADEMIC_SESSION,
+        proposed_start__lte=now + EARLY_ENTRY,
+    ):
+        _close_active_call(request, now)
+    requests.delete()

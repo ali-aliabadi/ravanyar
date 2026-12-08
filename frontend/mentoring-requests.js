@@ -1,13 +1,17 @@
 import { api, busy, chip, confirmAction, download, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
 import { MENTORING_TOPICS } from "./academic-mentors.js";
+import { renderCall } from "./call.js";
 
 const STATUS = {
   pending: ["در انتظار پاسخ", "warn"], accepted: ["آمادگی برای جلسه", "ok"],
   declined: ["رد شده", "off"], withdrawn: ["پس‌گرفته‌شده", "off"],
 };
 const SIZE = 20;
+const MENTORING_HASH = "guide/mentoring-requests";
 
 export async function renderMentoringRequests(view, role) {
+  const [, , screen, identity] = location.hash.split("/");
+  if (screen === "call" && identity) return renderCall(view, identity, MENTORING_HASH, { academic: true });
   const inbox = role === "therapist";
   const path = inbox ? "/therapist/mentoring-requests" : "/me/mentoring-requests";
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
@@ -61,6 +65,7 @@ export async function renderMentoringRequests(view, role) {
         `${faDay(item.proposed_start)}، ساعت ${faTime(item.proposed_start)} تهران`)),
     item.confirmed_at ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]),
     item.confirmed_at && Date.parse(item.proposed_start) > Date.now() && calendarButton(item.id),
+    item.confirmed_at && callLink(item),
     actions(item, page)));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
@@ -70,6 +75,16 @@ export async function renderMentoringRequests(view, role) {
       page * SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
   await load();
+}
+
+function callLink(item) {
+  const start = Date.parse(item.proposed_start);
+  const now = Date.now();
+  if (now >= start - 5 * 60_000 && now < start + 30 * 60_000) {
+    return h("a", { class: "btn primary small", href: `#${MENTORING_HASH}/call/${encodeURIComponent(item.id)}` },
+      "ورود به جلسهٔ آموزشی");
+  }
+  if (start > now) return h("small", { class: "muted" }, "ورود از ۵ دقیقه پیش از آغاز جلسه ممکن است.");
 }
 
 function calendarButton(identity) {
