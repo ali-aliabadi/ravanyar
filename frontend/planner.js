@@ -1,5 +1,5 @@
-import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay } from "./lib.js";
-import { currentWeek, dayLabel, deadlineOptions, shiftDay } from "./planner-dates.js";
+import { api, busy, chip, confirmAction, faDay, faTime, field, h, tehranDay } from "./lib.js";
+import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
@@ -29,9 +29,11 @@ async function renderPlanner(view) {
   const title = h("input", { type: "text", name: "title", maxlength: 200, required: true, dir: "auto" });
   const due = h("select", { name: "due_on" });
   const high = h("input", { type: "checkbox", name: "high" });
-  const repeat = h("select", { name: "weeks" }, h("option", { value: 1 }, "یک بار"),
-    Array.from({ length: 7 }, (_, i) => h("option", { value: i + 2 }, `${fa(i + 2)} هفتهٔ متوالی`)));
-  const repetition = field("تکرار هفتگی", repeat);
+  const repeat = h("select", { name: "cadence" }, h("option", { value: "once" }, "یک بار"),
+    h("option", { value: "daily" }, "هر روز"), h("option", { value: "weekly" }, "هر هفته"));
+  const count = h("input", { name: "occurrences", type: "number", min: 2, step: 1, required: true });
+  const countField = field("تعداد نوبت‌ها با احتساب اولین روز", count);
+  const repetition = h("div", { class: "stack" }, field("تکرار", repeat), countField);
   const save = h("button", { class: "btn primary small", type: "submit" }, "ذخیرهٔ کار");
   const cancel = h("button", { class: "btn ghost small", type: "button" }, "انصراف");
   const summary = h("summary", {}, "افزودن کار شخصی");
@@ -49,24 +51,35 @@ async function renderPlanner(view) {
   let page = 1;
   let latest = 0;
 
+  function updateDates(selected) {
+    const recurring = repeat.value !== "once";
+    const daily = repeat.value === "daily";
+    const max = daily ? MAX_DAILY_OCCURRENCES : 8;
+    count.max = max;
+    count.disabled = countField.hidden = !recurring;
+    due.required = recurring;
+    const occurrences = Math.max(2, Math.min(max, Number(count.value) || 2));
+    deadlineOptions(due, selected, recurring ? (occurrences - 1) * (daily ? 1 : 7) : 0);
+  }
+
   function setEditor(item) {
     editing = item?.id ?? null;
     title.value = item?.title ?? "";
     high.checked = item?.priority === "high";
-    repeat.value = "1";
+    repeat.value = "once";
+    count.value = "";
     repetition.hidden = Boolean(item);
-    due.required = false;
-    deadlineOptions(due, item?.due_on ?? "");
+    updateDates(item?.due_on ?? "");
     summary.textContent = item ? "ویرایش کار شخصی" : "افزودن کار شخصی";
     editor.open = Boolean(item);
     if (item) title.focus();
   }
   setEditor(null);
   repeat.addEventListener("change", () => {
-    const weeks = Number(repeat.value);
-    deadlineOptions(due, due.value, weeks);
-    due.required = weeks > 1;
+    count.value = repeat.value === "daily" ? "7" : "2";
+    updateDates(due.value);
   });
+  count.addEventListener("change", () => updateDates(due.value));
   cancel.addEventListener("click", () => { setEditor(null); summary.focus(); });
 
   form.addEventListener("submit", (event) => {
@@ -75,7 +88,8 @@ async function renderPlanner(view) {
     if (!text) return;
     const id = editing;
     const payload = { title: text, priority: high.checked ? "high" : "normal", due_on: due.value || null };
-    if (!id) payload.weeks = Number(repeat.value);
+    if (!id && repeat.value === "weekly") payload.weeks = Number(count.value);
+    if (!id && repeat.value === "daily") payload.days = Number(count.value);
     busy(save, async () => {
       await api(id ? "PUT" : "POST", id ? `${PATH}/${encodeURIComponent(id)}` : PATH, payload);
       if (!panel.isConnected) return;
@@ -128,7 +142,7 @@ async function renderPlanner(view) {
     const stop = item.series_id && !item.complete && item.due_on >= tehranDay(Date.now())
       && h("button", { class: "btn ghost small", type: "button" }, "توقف تکرار");
     if (stop) stop.addEventListener("click", async () => {
-      const ok = await confirmAction("توقف تکرار هفتگی",
+      const ok = await confirmAction("توقف تکرار",
         "کارهای انجام‌نشدهٔ این برنامه از امروز به بعد حذف می‌شوند.", "توقف تکرار");
       if (!ok || !panel.isConnected) return;
       await busy(stop, async () => {
@@ -141,7 +155,7 @@ async function renderPlanner(view) {
     return h("li", {}, h("div", { class: "note stack" },
       h("div", { class: "row" }, h("strong", { dir: "auto" }, item.title),
         item.priority === "high" && chip("اولویت بالا", "warn"),
-        item.series_id && chip("هفتگی"),
+        item.series_id && chip(item.cadence === "daily" ? "روزانه" : "هفتگی"),
         item.complete && chip("انجام‌شده", "ok")),
       item.due_on && h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
       h("div", { class: "row" }, status, edit, remove, stop)));

@@ -4,11 +4,11 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import Field, StrictBool, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import planner
 from core.auth import current
-from core.planner import Priority
+from core.planner import Cadence, Priority
 
 router = Router()
 Page = Annotated[int, Field(ge=1)]
@@ -26,11 +26,19 @@ class TaskIn(Schema):
 
 class CreateTaskIn(TaskIn):
     weeks: Annotated[int, Field(strict=True, ge=1, le=8)] = 1
+    days: Annotated[int, Field(strict=True, ge=1, le=61)] = 1
+
+    @model_validator(mode="after")
+    def one_cadence(self) -> "CreateTaskIn":
+        if self.weeks > 1 and self.days > 1:
+            raise ValueError("Choose daily or weekly recurrence")
+        return self
 
 
 class TaskOut(TaskIn, TaskId):
     complete: bool
     series_id: UUID | None
+    cadence: Cadence | None
 
 
 class TaskPage(Schema):
@@ -80,7 +88,12 @@ def tasks(
 def create(request: HttpRequest, response: HttpResponse, payload: CreateTaskIn) -> Status[TaskId]:
     response["Cache-Control"] = "no-store"
     identity = planner.create(
-        current(request).account, payload.title, payload.priority, payload.due_on, payload.weeks
+        current(request).account,
+        payload.title,
+        payload.priority,
+        payload.due_on,
+        payload.weeks,
+        payload.days,
     )
     return Status(201, TaskId(id=identity))
 
