@@ -1,7 +1,8 @@
-import { api, busy, confirmAction, faDateTime, field, h, toast } from "./lib.js";
+import { api, busy, confirmAction, download, faDateTime, field, h, tehranDay, toast } from "./lib.js";
 import { journalShareButton } from "./journal-sharing.js";
 import { moodCheckIn } from "./mood-checkin.js";
 import { voiceComposer } from "./voice-journal.js";
+import { shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/journal";
 const PAGE_SIZE = 20; // matches api_journal.py
@@ -12,6 +13,28 @@ function categorySelect(empty, selected = "") {
   return h("select", { name: "category" }, h("option", { value: "" }, empty),
     Object.entries(CATEGORIES).map(([value, label]) =>
       h("option", { value, selected: value === selected }, label)));
+}
+
+function calendarReminder() {
+  const today = tehranDay(Date.now());
+  const day = h("input", { type: "date", min: today, max: shiftDay(today, 60), required: true });
+  day.value = shiftDay(today, 1);
+  const at = h("input", { type: "time", required: true });
+  const frequency = h("select", {},
+    h("option", { value: "daily" }, "هر روز تا چهار هفته"),
+    h("option", { value: "weekly" }, "هفته‌ای یک بار تا هشت هفته"));
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "دریافت فایل تقویم");
+  const form = h("form", { class: "stack" },
+    field("روز شروع", day), field("ساعت به وقت تهران", at), field("تکرار", frequency),
+    h("p", { class: "muted" }, "فایل را در تقویم خود باز کنید. عنوان اعلان «یادآور شخصی» است."),
+    h("div", {}, save));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    busy(save, () => download(`${PATH}/reminder`, "reminder.ics", {
+      method: "POST", body: { start_on: day.value, at: at.value, frequency: frequency.value },
+    }));
+  });
+  return h("details", { class: "card" }, h("summary", {}, "یادآور نوشتن در تقویم"), form);
 }
 
 function voiceTextEditor(path, initial) {
@@ -168,7 +191,7 @@ async function renderJournal(view) {
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
     h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
-  mood.panel, form, panel);
+    mood.panel, form, calendarReminder(), panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!availability?.enabled || !active || !panel.isConnected) return;
     voice = voiceComposer(showLatest);

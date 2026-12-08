@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Annotated
 from uuid import UUID
 
@@ -42,6 +42,12 @@ class AudioText(Schema):
 
 class VoiceAvailability(Schema):
     enabled: bool
+
+
+class ReminderIn(Schema):
+    start_on: date
+    at: Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+    frequency: journal.ReminderFrequency
 
 
 class MoodIn(Schema):
@@ -139,6 +145,20 @@ def mood_delete(request: HttpRequest, response: HttpResponse, day: date) -> Stat
     response["Cache-Control"] = "no-store"
     mood.delete(current(request).account, day)
     return Status(204, None)
+
+
+@router.post("/me/journal/reminder")
+def reminder(request: HttpRequest, payload: ReminderIn) -> HttpResponse:
+    event = journal.reminder(
+        current(request).account,
+        payload.start_on,
+        time.fromisoformat(payload.at),
+        payload.frequency,
+    )
+    response = HttpResponse(event, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="reminder.ics"'
+    return response
 
 
 @router.get("/me/journal/{entry_id}", response=EntryOut)

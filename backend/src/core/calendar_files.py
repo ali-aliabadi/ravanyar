@@ -1,6 +1,9 @@
 """Serialize private calendar events whose labels and identifiers are set by the app."""
 
 from datetime import UTC, datetime
+from typing import Literal
+
+type Frequency = Literal["DAILY", "WEEKLY"]
 
 
 def _timestamp(instant: datetime) -> str:
@@ -16,6 +19,7 @@ def private_event(
     start: datetime,
     end: datetime | None = None,
     reminder_minutes: int | None = None,
+    recurrence: tuple[Frequency, int] | None = None,
 ) -> str:
     alarm = (
         ()
@@ -29,6 +33,7 @@ def private_event(
         )
     )
     end_line = (f"DTEND:{_timestamp(end)}",) if end is not None else ()
+    rule = (f"RRULE:FREQ={recurrence[0]};COUNT={recurrence[1]}",) if recurrence else ()
     return "\r\n".join(
         (
             "BEGIN:VCALENDAR",
@@ -39,6 +44,7 @@ def private_event(
             f"DTSTAMP:{_timestamp(created)}",
             f"DTSTART:{_timestamp(start)}",
             *end_line,
+            *rule,
             f"SUMMARY:{summary}",
             "CLASS:PRIVATE",
             *alarm,

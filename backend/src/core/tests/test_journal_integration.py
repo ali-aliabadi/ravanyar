@@ -1,7 +1,9 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core.crypto import blind_index
 from core.models import AccessLog, Account, JournalEntry, Purpose, Role
@@ -64,3 +66,37 @@ def test_account_deletion_removes_journal(sign_in: Callable[..., str]) -> None:
     entry = app.post(ENDPOINT, {"body": BODY}, JSON, **owner).json()
     assert app.delete("/api/me", **owner).status_code == 204
     assert not JournalEntry.objects.filter(pk=entry["id"]).exists()
+
+
+def test_journal_reminder_exports_discreet_bounded_calendar(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Client()
+    owner = bearer(sign_in(make_phone(836)))
+    therapist = bearer(sign_in(make_phone(837), role="therapist"))
+    created = app.post(ENDPOINT, {"body": BODY}, JSON, **owner).json()["id"]
+    now = timezone.now().replace(hour=5, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    start = now.astimezone(UTC).date().isoformat()
+    path = f"{ENDPOINT}/reminder"
+    payload = {"start_on": start, "at": "20:15", "frequency": "daily"}
+    assert app.post(path, payload, JSON).status_code == 401
+    assert app.post(path, payload, JSON, **therapist).status_code == 403
+    assert app.post(path, payload | {"at": "00:00"}, JSON, **owner).status_code == 409
+    assert app.post(path, payload | {"frequency": "hourly"}, JSON, **owner).status_code == 422
+    assert app.post(path, payload | {"start_on": "2099-01-01"}, JSON, **owner).status_code == 422
+    for frequency, count in (("daily", 28), ("weekly", 8)):
+        downloaded = app.post(path, payload | {"frequency": frequency}, JSON, **owner)
+        assert downloaded.status_code == 200 and downloaded["Content-Type"].startswith(
+            "text/calendar"
+        )
+        assert downloaded["Cache-Control"] == "no-store"
+        assert downloaded["Content-Disposition"] == 'attachment; filename="reminder.ics"'
+        calendar = downloaded.content.decode()
+        assert f"DTSTART:{datetime.fromisoformat(start):%Y%m%d}T164500Z" in calendar
+        assert f"RRULE:FREQ={frequency.upper()};COUNT={count}" in calendar
+        assert "SUMMARY:Personal reminder" in calendar and "TRIGGER:PT0S" in calendar
+        assert (
+            created not in calendar and BODY not in calendar and "journal" not in calendar.lower()
+        )
+    assert JournalEntry.objects.count() == 1
