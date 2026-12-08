@@ -2,6 +2,8 @@ import { chip, fa, faDate, h } from "./lib.js";
 
 export const KINDS = { book: "کتاب", course: "دورهٔ آموزشی", tool: "ابزار آموزشی" };
 export const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر", family: "خدمات مکمل خانواده" };
+export const CONTACT_MODES = { online: "غیرحضوری", in_person: "حضوری" };
+export const SERVICE_MODES = { ...CONTACT_MODES, both: "حضوری و غیرحضوری" };
 
 export function product(item, controls, linkSeller = false) {
   return h("article", { class: "card stack" }, h("div", { class: "row" },
@@ -12,6 +14,9 @@ export function product(item, controls, linkSeller = false) {
       : `${fa(item.price_rial.toLocaleString("fa-IR"))} ریال`)),
   item.provider_url && h("div", {}, h("a", { class: "btn ghost small", href: item.provider_url,
     target: "_blank", rel: "noopener noreferrer" }, "وب‌سایت ارائه‌دهنده")),
+  (item.service_mode || item.service_area) && h("div", { class: "row" },
+    item.service_mode && chip(SERVICE_MODES[item.service_mode]),
+    item.service_area && h("small", { dir: "auto" }, item.service_area)),
   item.provider_reviewed_at && h("small", { class: "muted" },
     "بازبینی اطلاعات فهرست در ", h("time", { datetime: item.provider_reviewed_at }, faDate(item.provider_reviewed_at))),
   item.quality_reviewed_at && h("small", { class: "muted" },

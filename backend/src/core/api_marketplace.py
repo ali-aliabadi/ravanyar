@@ -11,6 +11,7 @@ from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_valida
 from core import catalog_sellers, marketplace, marketplace_cart
 from core.auth import current
 from core.models import CatalogProduct, CatalogSeller, ProductKind, SellerKind
+from core.models.catalog_product import ServiceMode
 
 router = Router()
 
@@ -50,6 +51,8 @@ class SellerDraft(SellerOut):
 
 class CatalogIn(ProductIn):
     provider_url: HttpUrl | None = None
+    service_mode: ServiceMode = ServiceMode.UNSPECIFIED
+    service_area: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
 
     @model_validator(mode="after")
     def service_has_link(self) -> "CatalogIn":
@@ -57,8 +60,8 @@ class CatalogIn(ProductIn):
         if self.kind in marketplace.SERVICE_KINDS:
             if link is None or link.scheme != "https" or link.username or link.password:
                 raise ValueError("Use a public HTTPS provider page without embedded credentials")
-        elif link is not None:
-            raise ValueError("Provider links are available for service listings")
+        elif link is not None or self.service_mode or self.service_area:
+            raise ValueError("Contact details are available for service listings")
         return self
 
 
@@ -74,6 +77,8 @@ class ProductOut(ProductIn, ProductId):
 
 class ServiceOut(ProductIn, ProductId):
     provider_url: str
+    service_mode: ServiceMode
+    service_area: str
     provider_reviewed_at: datetime | None
     provider_listing_revision: str | None
 
@@ -173,8 +178,12 @@ def browse(
 
 @router.get("/professional-services", response=list[ServiceOut])
 @paginate(PageNumberPagination, page_size=20)
-def directory(request: HttpRequest, kind: ProductKind | None = None) -> QuerySet[CatalogProduct]:
-    return marketplace.browse(kind, services=True)
+def directory(
+    request: HttpRequest,
+    kind: ProductKind | None = None,
+    mode: marketplace.ContactMode | None = None,
+) -> QuerySet[CatalogProduct]:
+    return marketplace.service_directory(kind, mode)
 
 
 @router.get("/professional-services/{identity}/report", response=ReportState)
