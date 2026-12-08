@@ -21,6 +21,11 @@ class WorkshopAudience(models.TextChoices):
     PROFESSIONALS = "professionals"
 
 
+class StudyCase(models.TextChoices):
+    NEW_JOB = "new-job"
+    STUDENT_GROUP = "student-group"
+
+
 class Workshop(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     organizer = models.ForeignKey(Account, on_delete=models.PROTECT)
@@ -41,6 +46,7 @@ class Workshop(models.Model):
     handout_ct = models.BinaryField(null=True)
     breakout_ct = models.BinaryField(null=True)
     breakout_round_ends_at = models.DateTimeField(null=True)
+    study_case = models.CharField(max_length=16, choices=StudyCase.choices, blank=True, default="")
 
     class Meta:
         constraints = (

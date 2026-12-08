@@ -19,6 +19,7 @@ from core.models import (
     Purpose,
     Review,
     Role,
+    StudyCase,
     Workshop,
     WorkshopAudience,
     WorkshopCheckout,
@@ -66,7 +67,9 @@ def checkout_holds(now: datetime) -> QuerySet[WorkshopCheckout]:
     )
 
 
-def public_rows(client: Account, audience: WorkshopAudience | None = None) -> QuerySet[Workshop]:
+def public_rows(
+    client: Account, audience: WorkshopAudience | None = None, *, study_only: bool = False
+) -> QuerySet[Workshop]:
     require_role(client, Role.CLIENT)
     current = WorkshopRegistration.objects.filter(
         workshop_id=OuterRef("pk"), client=client, cancelled_at=None
@@ -76,6 +79,8 @@ def public_rows(client: Account, audience: WorkshopAudience | None = None) -> Qu
     listings = available()
     if audience is not None:
         listings = listings.filter(audience=audience)
+    if study_only:
+        listings = listings.exclude(study_case="")
     return (
         listings.annotate(
             registered=Exists(current),
@@ -147,6 +152,20 @@ def save(
         values.pop("audience")
     Workshop.objects.filter(pk=identity).update(**values)
     return identity
+
+
+@transaction.atomic
+def set_study_case(owner: Account, identity: UUID, case: StudyCase | None) -> None:
+    _approved(owner)
+    workshop = _one(owner, identity)
+    if (
+        workshop.published_at is not None
+        or workshop.start_at <= timezone.now()
+        or workshop.registrations.exists()
+    ):
+        raise WrongStateError
+    workshop.study_case = case or ""
+    workshop.save(update_fields=["study_case"])
 
 
 @transaction.atomic

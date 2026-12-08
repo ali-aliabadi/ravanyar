@@ -47,7 +47,8 @@ export const guide = {
   id: "guide",
   label: "راهنمای شروع",
   render(view, { me }) {
-    if (location.hash === "#guide/cases") return renderStudyCases(view);
+    const [, section, choice] = location.hash.split("/");
+    if (section === "cases") return renderStudyCases(view, choice, me.role === "client");
     if (location.hash === "#guide/research") return renderResearchReadings(view);
     if (location.hash === "#guide/mentors") return renderAcademicMentors(view, me.role);
     if (location.hash === "#guide/mentoring-requests" || location.hash.startsWith("#guide/mentoring-requests/")) {
