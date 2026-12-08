@@ -1,5 +1,6 @@
 """A program-scoped encrypted tally without individual answer records."""
 
+from enum import StrEnum
 from struct import pack, unpack
 
 from django.conf import settings
@@ -9,6 +10,14 @@ from core.errors import WrongStateError
 from core.models import Account, WorkplaceFeedbackReceipt, WorkplaceProgram
 
 VERSION = "workplace-usefulness-draft-1"
+MIN_GROUP = 5
+
+
+class Band(StrEnum):
+    SUPPRESSED = "suppressed"
+    MOSTLY_HELPFUL = "mostly_helpful"
+    MIXED = "mixed"
+    MOSTLY_UNHELPFUL = "mostly_unhelpful"
 
 
 def _location(program: WorkplaceProgram, field: str) -> bytes:
@@ -38,6 +47,18 @@ def _counts(program: WorkplaceProgram, key: bytes) -> tuple[int, int]:
 
 def tally(program: WorkplaceProgram) -> tuple[int, int]:
     return _counts(program, _key(program))
+
+
+def band(program: WorkplaceProgram) -> Band:
+    yes, no = tally(program)
+    if min(yes, no) < MIN_GROUP:
+        return Band.SUPPRESSED
+    total = yes + no
+    if yes * 5 >= total * 3:
+        return Band.MOSTLY_HELPFUL
+    if no * 5 >= total * 3:
+        return Band.MOSTLY_UNHELPFUL
+    return Band.MIXED
 
 
 def prepare(program: WorkplaceProgram) -> None:

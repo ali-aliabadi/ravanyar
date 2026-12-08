@@ -164,6 +164,7 @@ def test_workplace_feedback_keeps_only_a_sealed_tally_and_opaque_receipts(
     assert post(path, other, vote | {"helpful": False}).status_code == 204
     row.refresh_from_db()
     assert tally(row) == (1, 1)
+
     assert set(WorkplaceFeedbackReceipt.objects.values().first() or {}) == {
         "id",
         "program_id",
@@ -181,3 +182,33 @@ def test_workplace_feedback_keeps_only_a_sealed_tally_and_opaque_receipts(
     assert post(path, learner, vote).status_code == 404
     assert not WorkplaceFeedbackReceipt.objects.filter(program=row).exists()
     assert tally(row) == (1, 1)
+
+
+def test_only_closed_programs_with_enough_responses_in_each_group_have_a_report(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(883)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    clients = [sign_in(make_phone(number)) for number in range(884, 897)]
+    draft = {"title": "آموزش نمونه", "overview": "معرفی ساختگی", "collect_feedback": True}
+    eligible = post(ADMIN, admin, draft).json()
+    small_cell = post(ADMIN, admin, draft).json()
+    feedback = "/api/workplace-programs/feedback"
+    for program, yes in ((eligible, 8), (small_cell, 10)):
+        code = {"code": program["code"]}
+        overview = post(REDEEM, clients[0], code).json()
+        for index, token in enumerate(clients):
+            vote = code | {"version": overview["feedback_version"], "helpful": index < yes}
+            assert post(feedback, token, vote).status_code == 204
+        path = f"{ADMIN}/{program['id']}/feedback-report"
+        assert get(path, clients[0]).status_code == 403
+        assert get(path, admin).status_code == 409
+        assert (
+            Client().delete(f"{ADMIN}/{program['id']}/invite", **bearer(admin)).status_code == 204
+        )
+        result = get(path, admin)
+        assert result.status_code == 200 and result["Cache-Control"] == "no-store"
+        expected = "mostly_helpful" if program == eligible else "suppressed"
+        assert result.json() == {"band": expected}
+        assert get(path, admin).json() == result.json()
