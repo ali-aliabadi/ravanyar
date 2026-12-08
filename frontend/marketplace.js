@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
 import { renderLearningPacks } from "./learning-packs.js";
 
 const PATH = "/marketplace";
@@ -7,6 +7,7 @@ const SERVICES = "/professional-services";
 const PAGE_SIZE = 20;
 const KINDS = { book: "کتاب", course: "دورهٔ آموزشی", tool: "ابزار آموزشی" };
 const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر", family: "خدمات مکمل خانواده" };
+const REVIEW_SOURCES = { "": "ثبت نشده", website: "وب‌سایت ارائه‌دهنده", registry: "فهرست عمومی حرفه‌ای" };
 const options = (labels) => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
 const learningLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/learning-packs" },
   admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار");
@@ -19,7 +20,10 @@ function product(item, controls) {
     item.price_rial !== null && h("strong", {}, item.price_rial === 0 ? "رایگان"
       : `${fa(item.price_rial.toLocaleString("fa-IR"))} ریال`)),
   item.provider_url && h("div", {}, h("a", { class: "btn ghost small", href: item.provider_url,
-    target: "_blank", rel: "noopener noreferrer" }, "وب‌سایت ارائه‌دهنده")), controls);
+    target: "_blank", rel: "noopener noreferrer" }, "وب‌سایت ارائه‌دهنده")),
+  item.provider_reviewed_at && h("small", { class: "muted" },
+    "بازبینی اطلاعات فهرست در ", h("time", { datetime: item.provider_reviewed_at }, faDate(item.provider_reviewed_at))),
+  controls);
 }
 
 function listingPanel(list, path, render) {
@@ -50,6 +54,22 @@ async function renderCatalog(view) {
       services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false)),
     h("div", { class: "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind)), list);
   await load(1);
+}
+
+function providerReview(item, refresh) {
+  const path = `${ADMIN}/${encodeURIComponent(item.id)}/provider-review`;
+  const source = h("select", {}, options(REVIEW_SOURCES));
+  source.value = item.provider_review_source;
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ بازبینی");
+  const form = h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    busy(save, async () => {
+      await api("PUT", path, { revision: item.provider_review_revision, source: source.value || null });
+      if (form.isConnected) await refresh();
+    });
+  } }, field("منبع بررسی اطلاعات عمومی", source,
+    "با انتخاب «ثبت نشده»، تاریخ بازبینی از فهرست برداشته می‌شود."), save);
+  return h("details", {}, h("summary", {}, "بازبینی اطلاعات ارائه‌دهنده"), form);
 }
 
 async function renderAdministration(view) {
@@ -110,8 +130,10 @@ async function renderAdministration(view) {
         if (list.isConnected) await load(page);
       });
     });
-    return h("div", { class: "row" }, chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""),
-      !published && h("button", { type: "button", class: "btn ghost small", onclick: () => draft(item) }, "ویرایش"), toggle);
+    return h("div", { class: "stack" }, h("div", { class: "row" },
+      chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""),
+      !published && h("button", { type: "button", class: "btn ghost small", onclick: () => draft(item) }, "ویرایش"), toggle),
+    item.provider_review_revision && providerReview(item, () => load(page)));
   }
 
   const load = listingPanel(list, ADMIN, (item, page) => product(item, controls(item, page)));

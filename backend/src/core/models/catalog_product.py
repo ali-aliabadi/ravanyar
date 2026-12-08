@@ -22,6 +22,8 @@ class CatalogProduct(models.Model):
     price_rial = models.PositiveBigIntegerField(null=True)
     sponsored = models.BooleanField(default=False)
     provider_url = models.URLField(max_length=2048, blank=True)
+    provider_reviewed_at = models.DateTimeField(null=True)
+    provider_review_source = models.CharField(max_length=12, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
 

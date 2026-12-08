@@ -52,10 +52,22 @@ class ProductOut(ProductIn, ProductId):
 
 class ServiceOut(ProductOut):
     provider_url: str
+    provider_reviewed_at: datetime | None
 
 
 class AdminProduct(ServiceOut):
     published_at: datetime | None
+    provider_review_source: str
+    provider_review_revision: str | None
+
+    @staticmethod
+    def resolve_provider_review_revision(product: CatalogProduct) -> str | None:
+        return marketplace.review_revision(product)
+
+
+class ProviderReviewIn(Schema):
+    revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    source: marketplace.ReviewSource | None
 
 
 @router.get("/marketplace", response=list[ProductOut])
@@ -104,4 +116,12 @@ def publish(request: HttpRequest, identity: UUID) -> Status[None]:
 @router.delete("/admin/marketplace/{identity}/publish", response={204: None})
 def withdraw(request: HttpRequest, identity: UUID) -> Status[None]:
     marketplace.set_publication(current(request).account, identity, False)
+    return Status(204, None)
+
+
+@router.put("/admin/marketplace/{identity}/provider-review", response={204: None})
+def review_provider(
+    request: HttpRequest, identity: UUID, payload: ProviderReviewIn
+) -> Status[None]:
+    marketplace.review(current(request).account, identity, payload.revision, payload.source)
     return Status(204, None)
