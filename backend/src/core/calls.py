@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from django.db import transaction
 from django.utils import timezone
 
 from core import notes, rooms
@@ -24,10 +25,12 @@ class Call:
     assistant: bool  # both agreed to the AI summary, so the note-taker may join
 
 
+@transaction.atomic
 def join(account: Account, booking_id: UUID) -> Call:
-    booking, role = participant(account, booking_id)
+    booking, role = participant(account, booking_id, lock=True)
     start, now = booking.slot.start_at, timezone.now()
     if booking.status != BookingStatus.BOOKED or not start - OPENS <= now < start + CLOSES:
         raise WrongStateError
     closes = start + CLOSES
+    rooms.ensure_room(booking.pk)
     return Call(rooms.token(role, booking.pk, closes), role, closes, notes.assisted(booking))

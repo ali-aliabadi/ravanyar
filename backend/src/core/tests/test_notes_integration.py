@@ -17,7 +17,11 @@ from core.models import AccessLog, Account, Purpose, SessionAiConsent, SessionNo
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
-pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.django_db,
+    pytest.mark.usefixtures("livekit_rooms"),
+]
 JSON = "application/json"
 AI = {"document": "session_ai", "version": settings.OPTIONAL_CONSENTS["session_ai"]}
 SAID = "[00:02] حالم بهتر است"  # an invented line

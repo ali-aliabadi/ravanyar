@@ -9,10 +9,15 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
+from core.errors import RoomUnavailableError
 from core.models import Account, Review, Slot, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 
-pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.django_db,
+    pytest.mark.usefixtures("livekit_rooms"),
+]
 JSON = "application/json"
 
 
@@ -37,16 +42,34 @@ def session(sign_in: Callable[..., str], n: int, starts_in: timedelta) -> tuple[
     return therapist, client, booking_id
 
 
-def test_parties_join_inside_the_window(sign_in: Callable[..., str]) -> None:
+def test_parties_join_inside_the_window(
+    sign_in: Callable[..., str], livekit_rooms: list[UUID]
+) -> None:
     therapist, client, booking_id = session(sign_in, 800, timedelta(minutes=5))
     mine = get(f"/api/bookings/{booking_id}/call", client)
     assert mine.status_code == 200
+    assert mine["Cache-Control"] == "no-store"
     assert (mine.json()["role"], mine.json()["assistant"]) == ("client", False)
     theirs = get(f"/api/bookings/{booking_id}/call", therapist).json()
     assert theirs["role"] == "therapist"
     assert theirs["closes_at"] == mine.json()["closes_at"]
+    assert livekit_rooms == [UUID(booking_id)] * 2
     slots = get("/api/therapist/slots", therapist).json()
     assert slots[0]["booking_id"] == booking_id  # the therapist's join button has an id
+
+
+def test_call_waits_for_room_control(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, booking_id = session(sign_in, 1151, timedelta(minutes=5))
+
+    def fail(room: UUID) -> None:
+        raise RoomUnavailableError
+
+    monkeypatch.setattr("core.rooms.ensure_room", fail)
+    response = get(f"/api/bookings/{booking_id}/call", client)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "room_unavailable"}
 
 
 @pytest.mark.parametrize("starts_in", [timedelta(minutes=11), timedelta(minutes=-61)])

@@ -132,7 +132,9 @@ def join_call(account: Account, identity: UUID) -> Call:
     if not start - EARLY_ENTRY <= now < closes:
         raise WrongStateError
     role = "learner" if account.role == Role.CLIENT else "mentor"
-    token = rooms.token(role, _academic_room(request.pk, confirmed), min(closes, now + TOKEN_LIFE))
+    room = _academic_room(request.pk, confirmed)
+    rooms.ensure_room(room)
+    token = rooms.token(role, room, min(closes, now + TOKEN_LIFE))
     return Call(token, role, closes, assistant=False)
 
 

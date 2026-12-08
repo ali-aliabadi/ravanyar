@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from typing import Any
+from uuid import UUID
 
 import pytest
 from django.conf import settings
@@ -29,6 +30,13 @@ def django_db_setup(django_db_blocker: pytest.FixtureRequest) -> Iterator[None]:
 def make_phone(n: int) -> str:
     """An invented number. Built from parts so no whole number sits in the repo for gitleaks."""
     return "+98" + "912" + f"{n:07d}"
+
+
+@pytest.fixture
+def livekit_rooms(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
+    rooms: list[UUID] = []
+    monkeypatch.setattr("core.rooms.ensure_room", rooms.append)
+    return rooms
 
 
 @pytest.fixture

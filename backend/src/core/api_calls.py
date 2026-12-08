@@ -105,7 +105,8 @@ def update_booking_consent(
 
 
 @router.get("/bookings/{booking_id}/call", response=CallOut)
-def join_call(request: HttpRequest, booking_id: UUID) -> CallOut:
+def join_call(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> CallOut:
+    response["Cache-Control"] = "no-store"
     call = calls.join(current(request).account, booking_id)
     return CallOut(
         token=call.token, role=call.role, closes_at=call.closes_at, assistant=call.assistant
