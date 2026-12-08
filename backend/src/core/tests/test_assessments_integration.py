@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -5,6 +6,8 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
+from core.access import seal
+from core.crypto import aad
 from core.models import AssessmentResult, Booking, Review, Slot, TherapistProfile
 from core.planner_dates import tehran_today
 from core.tests.conftest import bearer
@@ -51,6 +54,12 @@ def test_assessment_result_is_confirmed_and_scoped_to_its_appointment(
         result["instrument"].encode() not in sealed and result["assessed_on"].encode() not in sealed
     )
     assert result["result"].encode() not in sealed
+    record.payload_ct = seal(
+        record.booking.client,
+        aad("core_assessmentresult", "payload", record.pk),
+        json.dumps(result).encode(),
+    )
+    record.save(update_fields=["payload_ct"])
     assert get(path, clinician)["Cache-Control"] == "no-store"
     assert get(path, clinician).json()["assessment"] == result
     visible = get(OWN, client)
@@ -70,10 +79,15 @@ def test_assessment_result_is_confirmed_and_scoped_to_its_appointment(
     TherapistProfile.objects.filter(pk=profile.pk).update(status=Review.REJECTED)
     assert get(path, clinician).status_code == 404
     TherapistProfile.objects.filter(pk=profile.pk).update(status=Review.APPROVED)
-    changed = result | {"result": "اصلاح نتیجهٔ ساختگی"}
+    version = "نسخهٔ ساختگی ۲"
+    changed = result | {"result": "اصلاح نتیجهٔ ساختگی", "instrument_version": version}
     assert save(path, clinician, changed) == 204
     assert AssessmentResult.objects.get().pk == record.pk
+    assert version.encode() not in bytes(AssessmentResult.objects.get().payload_ct)
+    assert get(path, clinician).json()["assessment"] == changed
     assert get(OWN, client).json()["items"] == [changed]
+    assert save(path, clinician, changed | {"instrument_version": " "}) == 204
+    assert "instrument_version" not in get(OWN, client).json()["items"][0]
     assert app.delete(path, **bearer(other)).status_code == 404
     assert app.delete(path, **bearer(clinician)).status_code == 204
     assert get(OWN, client).json()["items"] == []
