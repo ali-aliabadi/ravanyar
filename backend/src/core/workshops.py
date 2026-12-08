@@ -8,8 +8,10 @@ from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
 from django.utils import timezone
 
+from core.access import active_workshop_seats, authorize, seal, unseal
+from core.crypto import aad
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
-from core.models import Account, Delivery, Review, Role, Workshop, WorkshopRegistration
+from core.models import Account, Delivery, Purpose, Review, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
 
 
@@ -45,6 +47,7 @@ def public_rows(client: Account) -> QuerySet[Workshop]:
             - Count("registrations", filter=Q(registrations__cancelled_at=None)),
         )
         .select_related("organizer__therapist_profile")
+        .defer("instructions_ct")
         .order_by("start_at", "id")
     )
 
@@ -55,7 +58,7 @@ def _mine(owner: Account) -> QuerySet[Workshop]:
 
 
 def owner_rows(owner: Account) -> QuerySet[Workshop]:
-    return _mine(owner).order_by("-start_at", "-id")
+    return _mine(owner).defer("instructions_ct").order_by("-start_at", "-id")
 
 
 def _approved(owner: Account) -> None:
@@ -114,11 +117,62 @@ def withdraw(owner: Account, identity: UUID) -> None:
         workshop.save(update_fields=["published_at"])
 
 
+def _instructions_location(workshop: Workshop) -> bytes:
+    return aad("core_workshop", "instructions", workshop.pk)
+
+
+def _open_instructions(actor: Account, workshop: Workshop) -> str:
+    owner = workshop.organizer
+    grant = authorize(actor, owner, Purpose.WORKSHOP_INSTRUCTIONS, resource=workshop.pk)
+    if workshop.instructions_ct is None:
+        return ""
+    return unseal(
+        grant, owner, _instructions_location(workshop), bytes(workshop.instructions_ct)
+    ).decode()
+
+
+def own_instructions(owner: Account, identity: UUID) -> str:
+    workshop = (
+        _mine(owner)
+        .filter(pk=identity, organizer__therapist_profile__status=Review.APPROVED)
+        .select_related("organizer")
+        .first()
+    )
+    if workshop is None:
+        raise NotFoundError
+    return _open_instructions(owner, workshop)
+
+
+def attendee_instructions(client: Account, identity: UUID) -> str:
+    require_role(client, Role.CLIENT)
+    seat = (
+        active_workshop_seats(client)
+        .filter(workshop_id=identity)
+        .select_related("workshop__organizer")
+        .first()
+    )
+    if seat is None:
+        raise NotFoundError
+    return _open_instructions(client, seat.workshop)
+
+
+@transaction.atomic
+def write_instructions(owner: Account, identity: UUID, text: str) -> None:
+    _approved(owner)
+    workshop = _one(owner, identity)
+    if workshop.end_at <= timezone.now():
+        raise WrongStateError
+    workshop.instructions_ct = (
+        seal(workshop.organizer, _instructions_location(workshop), text.encode()) if text else None
+    )
+    workshop.save(update_fields=["instructions_ct"])
+
+
 def forget(owner: Account) -> None:
     seats = WorkshopRegistration.objects.filter(client=owner)
     prior = list(seats.values_list("workshop_id", flat=True))
     seats.delete()
-    Workshop.objects.filter(organizer=owner).update(published_at=None)
+    Workshop.objects.filter(organizer=owner).update(published_at=None, instructions_ct=None)
     Workshop.objects.filter(registrations__isnull=True).filter(
         Q(organizer=owner) | Q(pk__in=prior, organizer__is_active=False)
     ).delete()

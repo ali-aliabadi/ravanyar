@@ -48,6 +48,7 @@ class RegistrationOut(Schema):
     workshop_id: UUID
     title: str
     start_at: datetime
+    end_at: datetime
     status: workshop_registration.State
 
     @staticmethod
@@ -59,8 +60,16 @@ class RegistrationOut(Schema):
         return row.workshop.start_at
 
     @staticmethod
+    def resolve_end_at(row: WorkshopRegistration) -> datetime:
+        return row.workshop.end_at
+
+    @staticmethod
     def resolve_status(row: WorkshopRegistration) -> workshop_registration.State:
         return workshop_registration.state(row)
+
+
+class Instructions(Schema):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
 @router.get("/workshops", response=list[WorkshopOut])
@@ -88,6 +97,26 @@ def reserve(request: HttpRequest, identity: UUID) -> Status[None]:
 @router.delete("/workshops/{identity}/registration", response={204: None})
 def cancel(request: HttpRequest, identity: UUID) -> Status[None]:
     workshop_registration.cancel(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.get("/workshops/{identity}/instructions", response=Instructions)
+def attendee_instructions(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> Instructions:
+    response["Cache-Control"] = "no-store"
+    return Instructions(text=workshops.attendee_instructions(current(request).account, identity))
+
+
+@router.get("/therapist/workshops/{identity}/instructions", response=Instructions)
+def own_instructions(request: HttpRequest, response: HttpResponse, identity: UUID) -> Instructions:
+    response["Cache-Control"] = "no-store"
+    return Instructions(text=workshops.own_instructions(current(request).account, identity))
+
+
+@router.put("/therapist/workshops/{identity}/instructions", response={204: None})
+def write_instructions(request: HttpRequest, identity: UUID, payload: Instructions) -> Status[None]:
+    workshops.write_instructions(current(request).account, identity, payload.text)
     return Status(204, None)
 
 
