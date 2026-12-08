@@ -4,6 +4,7 @@ import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
 import { listingPanel } from "./catalog-listing.js";
 import { renderCatalogSellers, sellerAssignment } from "./catalog-sellers.js";
 import { KINDS, SERVICE_KINDS, product } from "./catalog-product.js";
+import { renderOrderDrafts } from "./marketplace-orders.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
@@ -198,6 +199,7 @@ export const marketplaceTab = { id: "marketplace", label: "فروشگاه", rend
   const [, page, identity] = location.hash.split("/");
   if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
   if (client && page === "cart") return renderMarketplaceCart(view);
+  if (client && page === "orders") return renderOrderDrafts(view, identity);
   if (page === "sellers") return renderCatalogSellers(view, { admin, client, identity });
   return admin ? renderAdministration(view) : renderCatalog(view, client);
 } };

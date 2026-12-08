@@ -21,6 +21,7 @@ from core import (
     journal,
     learning_packs,
     marketplace,
+    marketplace_orders,
     mentoring_requests,
     notes,
     planner,
@@ -211,6 +212,7 @@ def delete_account(account: Account) -> None:
         workshops.forget(account)
         learning_packs.forget(account)
         marketplace.forget(account)
+        marketplace_orders.forget(account)
         mentoring_requests.forget(account)
         editorial_resources.forget(account)
 

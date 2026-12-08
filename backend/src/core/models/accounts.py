@@ -92,6 +92,7 @@ class Purpose(models.TextChoices):
     MENTOR_FEEDBACK = "mentor_feedback"
     LEARNING_PURCHASE = "learning_purchase"
     MARKETPLACE_CART = "marketplace_cart"
+    MARKETPLACE_ORDER = "marketplace_order"
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder
     SESSION_NOTE = "session_note"  # SPEC-0005: a therapist reads a session's transcript or draft
     JOURNAL = "journal"

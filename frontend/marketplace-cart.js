@@ -1,8 +1,8 @@
-import { api, busy, fa, field, h, toast } from "./lib.js";
+import { api, busy, confirmAction, fa, field, h, toast } from "./lib.js";
 
 const CART = "/me/marketplace-cart";
 const itemPath = (id) => `${CART}/${encodeURIComponent(id)}`;
-const priceLabel = (amount) => amount === 0 ? "رایگان" : `${fa(amount.toLocaleString("fa-IR"))} ریال`;
+export const priceLabel = (amount) => amount === 0 ? "رایگان" : `${fa(amount.toLocaleString("fa-IR"))} ریال`;
 
 export function addToCart(id) {
   const button = h("button", { type: "button", class: "btn ghost small",
@@ -19,7 +19,7 @@ export async function renderMarketplaceCart(view) {
 
   async function load() {
     const request = ++latest;
-    const { items, subtotal_rial } = await api("GET", `${CART}/quote`);
+    const { items, subtotal_rial, revision } = await api("GET", `${CART}/quote`);
     if (!list.isConnected || request !== latest) return;
     const rows = items.map((item) => {
       const qty = h("input", { type: "number", min: 1, max: 9, value: item.quantity, required: true });
@@ -43,15 +43,31 @@ export async function renderMarketplaceCart(view) {
         item.line_total_rial !== null && h("strong", {}, `جمع محصول ${priceLabel(item.line_total_rial)}`),
         item.title && quantity, remove);
     });
-    if (rows.length) rows.push(h("div", { class: "card" }, subtotal_rial === null
+    const draft = h("button", { type: "button", class: "btn primary small", onclick: async () => {
+      if (!await confirmAction("ذخیرهٔ پیش‌نویس سفارش",
+        "پیش‌نویس خصوصی با قیمت‌های فعلی در حساب شما ذخیره می‌شود.", "ذخیرهٔ پیش‌نویس") || !draft.isConnected) return;
+      await busy(draft, async () => {
+        try {
+          const result = await api("POST", "/me/marketplace-orders", { revision });
+          if (draft.isConnected) location.hash = `marketplace/orders/${encodeURIComponent(result.id)}`;
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          if (!draft.isConnected) return;
+          await load();
+          toast("قیمت یا محتویات سبد به‌روز شد. پیش‌نویس را دوباره مرور کنید.");
+        }
+      });
+    } }, "ذخیرهٔ پیش‌نویس سفارش");
+    if (rows.length) rows.push(h("div", { class: "card row" }, subtotal_rial === null
       ? h("p", {}, "برخی محصولات در دسترس نیستند یا قیمت ندارند. جمع سبد هنوز مشخص نیست.")
-      : h("strong", {}, `جمع سبد خرید ${fa(subtotal_rial.toLocaleString("fa-IR"))} ریال`)));
+      : h("strong", {}, `جمع سبد خرید ${fa(subtotal_rial.toLocaleString("fa-IR"))} ریال`),
+    revision && draft));
     else rows.push(h("p", { class: "muted" }, "سبد خرید خالی است."));
     list.replaceChildren(...rows);
   }
 
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "سبد خرید"),
     h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه"),
-    h("p", {}, "این سبد برای ذخیره و بررسی محصولات است. خرید و پرداخت هنوز در دسترس نیست.")), list);
+    h("a", { class: "btn ghost small", href: "#marketplace/orders" }, "پیش‌نویس‌های سفارش")), list);
   await load();
 }
