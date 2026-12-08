@@ -5,7 +5,7 @@ const CLIENT = "/me/record/goals";
 const PAGE_SIZE = 20;
 const STATES = { active: "در حال پیگیری", reached: "به هدف رسیدیم", closed: "بسته شد" };
 
-export function careGoalsPanel(therapist = false) {
+export function careGoalsPanel({ therapist = false, bookingId } = {}) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const body = h("div", { class: "stack" });
   const title = "هدف‌های درمان";
@@ -91,8 +91,9 @@ export function careGoalsPanel(therapist = false) {
     busy(summary, () => {
       if (therapist) return showTherapist();
       body.append(list);
-      return load(CLIENT, 1);
+      return load(bookingId ? `${CLINICIAN}/${encodeURIComponent(bookingId)}` : CLIENT, 1);
     });
   });
+  if (bookingId) panel.open = true;
   return panel;
 }

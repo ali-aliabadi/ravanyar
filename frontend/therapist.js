@@ -154,6 +154,8 @@ function slotItem(s, ctx) {
       class: "btn primary small", onclick: () => { location.hash = `slots/call/${s.booking_id}`; },
     }, "ورود به جلسه"),
     s.state === "booked" && future && !callOpen(s.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
+    s.state === "booked" && s.booking_id && h("a", { class: "btn ghost small",
+      href: `#slots/prepare/${encodeURIComponent(s.booking_id)}` }, "مرور هدف‌های درمان"),
     s.state === "open" && future && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
       "DELETE", `/therapist/slots/${s.id}`, "حذف شد."),
     s.state === "booked" && future && act("لغو جلسه", "این جلسه رزرو شده است. لغو شود؟ این زمان دوباره پیشنهاد نمی‌شود.",
@@ -163,6 +165,11 @@ function slotItem(s, ctx) {
 async function renderSlots(view, ctx) {
   const [, sub, bookingId] = location.hash.split("/"); // #slots/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "slots");
+  if (sub === "prepare" && bookingId) {
+    view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "آمادگی برای جلسه"),
+      h("a", { class: "btn ghost small", href: "#slots" }, "بازگشت به زمان‌ها")), careGoalsPanel({ bookingId }));
+    return;
+  }
   const p = await api("GET", "/therapist/profile");
   const hero = h("div", { class: "hero" }, h("h1", {}, "زمان‌های من"),
     h("p", { class: "muted" }, "زمان‌هایی که برای جلسه آزادید. ساعت‌ها به وقت تهران و هر جلسه ۵۰ دقیقه است."));
@@ -250,7 +257,8 @@ async function openNote(item, n, ctx) {
 
 async function renderNotes(view, ctx) {
   const panel = h("section", { class: "card" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel, careGoalsPanel(true));
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel,
+    careGoalsPanel({ therapist: true }));
   const [notes, manual] = await Promise.all([api("GET", "/therapist/notes"), api("GET", "/therapist/notes/manual")]);
   if (!panel.isConnected) return;
   const list = [...notes, ...manual].sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
