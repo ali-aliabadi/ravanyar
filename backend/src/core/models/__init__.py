@@ -21,6 +21,7 @@ from core.models.booking import (
     Slot,
 )
 from core.models.care_goal import CareGoal
+from core.models.catalog_product import CatalogProduct, ProductKind
 from core.models.checkout import Checkout, CheckoutStatus
 from core.models.exercise import Exercise
 from core.models.journal import JournalAudioFormat, JournalEntry, JournalShare, MoodCheckIn
@@ -44,6 +45,7 @@ __all__ = [
     "Booking",
     "BookingStatus",
     "CareGoal",
+    "CatalogProduct",
     "Checkout",
     "CheckoutStatus",
     "Consent",
@@ -60,6 +62,7 @@ __all__ = [
     "NoteStatus",
     "Party",
     "PersonalTask",
+    "ProductKind",
     "Purpose",
     "Referral",
     "ReferralStatus",

@@ -1,0 +1,24 @@
+from uuid import uuid4
+
+from django.db import models
+
+
+class ProductKind(models.TextChoices):
+    BOOK = "book"
+    COURSE = "course"
+    TOOL = "tool"
+
+
+class CatalogProduct(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    title = models.CharField(max_length=120)
+    description = models.TextField(max_length=1600)
+    seller_name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=12, choices=ProductKind.choices)
+    price_rial = models.PositiveBigIntegerField(null=True)
+    sponsored = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    published_at = models.DateTimeField(null=True)
+
+    def __str__(self) -> str:
+        return str(self.pk)
