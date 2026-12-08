@@ -53,6 +53,7 @@ from core.models.workplace_program import (
 )
 from core.models.workshop import (
     Delivery,
+    StudyCase,
     Workshop,
     WorkshopAudience,
     WorkshopCheckout,
@@ -112,6 +113,7 @@ __all__ = [
     "SignInCode",
     "Slot",
     "Specialty",
+    "StudyCase",
     "TherapistProfile",
     "WorkplaceActivity",
     "WorkplaceFeedbackReceipt",

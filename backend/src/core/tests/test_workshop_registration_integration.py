@@ -18,6 +18,59 @@ MY = "/api/me/workshop-registrations"
 ACKNOWLEDGEMENT = {"version": PARTICIPATION_VERSION}
 
 
+def test_fictional_case_filter_reuses_workshop_scope_and_registration(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer = therapist(sign_in, 956)
+    other = therapist(sign_in, 957)
+    learner = sign_in(make_phone(958))
+    start = timezone.now() + timedelta(days=5)
+    draft = {
+        "title": "کارگاه نمونهٔ مطالعهٔ موردی",
+        "description": "گفت‌وگو دربارهٔ روایت ساختگی",
+        "delivery": "online",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+        "capacity": 4,
+    }
+    ordinary = post(OWN, organizer, draft | {"title": "کارگاه عمومی نمونه"}).json()["id"]
+    identity = post(OWN, organizer, draft).json()["id"]
+    item = f"{OWN}/{identity}"
+    choice = f"{item}/study-case"
+    tagged = f"{LIST}?study_only=true"
+    body = {"case": "new-job"}
+    app = Client()
+    assert app.put(choice, body, "application/json", **bearer(other)).status_code == 404
+    assert app.put(choice, body, "application/json", **bearer(learner)).status_code == 403
+    assert (
+        app.put(
+            choice, {"case": "private-file"}, "application/json", **bearer(organizer)
+        ).status_code
+        == 422
+    )
+    assert app.put(choice, body, "application/json", **bearer(organizer)).status_code == 204
+    assert app.put(item, draft, "application/json", **bearer(organizer)).status_code == 204
+    assert get(tagged, learner).json()["count"] == 0
+    assert post(f"{OWN}/{ordinary}/publish", organizer).status_code == 204
+    assert post(f"{item}/publish", organizer).status_code == 204
+    assert (
+        app.put(choice, {"case": None}, "application/json", **bearer(organizer)).status_code == 409
+    )
+    assert get(LIST, learner).json()["count"] == 2
+    response = get(tagged, learner)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json()["count"] == 1
+    (visible,) = response.json()["items"]
+    assert visible["id"] == identity and visible["study_case"] == "new-job"
+    assert post(f"{LIST}/{identity}/registration", learner, ACKNOWLEDGEMENT).status_code == 204
+    assert get(MY, learner).json()["items"][0]["workshop_id"] == identity
+    assert app.delete(f"{item}/publish", **bearer(organizer)).status_code == 204
+    assert (
+        app.put(choice, {"case": None}, "application/json", **bearer(organizer)).status_code == 409
+    )
+    assert get(tagged, learner).json()["count"] == 0
+
+
 def test_workshop_breakout_groups_preserve_private_seat_assignments(
     sign_in: Callable[..., str],
 ) -> None:

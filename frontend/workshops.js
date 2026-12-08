@@ -7,6 +7,7 @@ import { privateRating } from "./private-rating.js";
 import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 import { workshopOrganizerRoster } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
+import { STUDY_CASE_TITLES } from "./study-cases.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -19,6 +20,21 @@ const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tehran", hour: "
 const local = (iso) => `${tehranDay(iso)}T${time.format(new Date(iso))}`;
 const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
 
+function caseEditor(item, refresh) {
+  const choice = h("select", {}, h("option", { value: "" }, "بدون پروندهٔ آموزشی"),
+    Object.entries(STUDY_CASE_TITLES).map(([id, title]) => h("option", { value: id }, title)));
+  choice.value = item.study_case ?? "";
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ پروندهٔ آموزشی");
+  const form = h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    busy(save, async () => {
+      await api("PUT", `${OWN}/${encodeURIComponent(item.id)}/study-case`, { case: choice.value || null });
+      if (form.isConnected) await refresh();
+    });
+  } }, field("روایت ساختگی روان‌یار", choice), save);
+  return h("details", {}, h("summary", {}, "پیوند مطالعهٔ موردی"), form);
+}
+
 async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
   const [, sub, identity, source] = location.hash.split("/");
@@ -30,6 +46,7 @@ async function renderWorkshops(view, ctx) {
     question: "تجربهٔ شما از کارگاه", removeText: "امتیاز این کارگاه حذف می‌شود.",
   });
   if (!own && location.hash === "#workshops/registrations") return renderWorkshopRegistrations(view);
+  const study = !own && sub === "study-cases";
   const listing = h("section", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
   const description = h("textarea", { rows: 4, maxlength: 2000, required: true, dir: "auto" });
@@ -54,7 +71,9 @@ async function renderWorkshops(view, ctx) {
     h("div", { class: "row" }, save, newDraft));
   const label = h("summary", {}, "کارگاه تازه");
   const editor = h("details", { class: "card", hidden: true }, label, form);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "کارگاه‌های آموزشی"),
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, study ? "گروه‌های مطالعهٔ موردی" : "کارگاه‌های آموزشی"),
+    !own && h("a", { class: "btn ghost small", href: study ? "#workshops" : "#workshops/study-cases" },
+      study ? "همهٔ کارگاه‌ها" : "گروه‌های مطالعهٔ موردی"),
     !own && h("a", { class: "btn ghost small", href: "#workshops/registrations" }, "رزروهای کارگاه")),
     own ? editor : h("div", { class: "card" }, field("مخاطب کارگاه", filter)), listing);
   let editing = "";
@@ -130,11 +149,14 @@ async function renderWorkshops(view, ctx) {
     currentPage = page;
     const query = new URLSearchParams({ page });
     if (!own && filter.value) query.set("audience", filter.value);
+    if (study) query.set("study_only", "true");
     const { items, count } = await api("GET", `${own ? OWN : PUBLIC}?${query}`);
     if (latest !== request || !listing.isConnected) return;
     const cards = items.map((item) => h("article", { class: "card stack" },
       h("h2", { dir: "auto" }, item.title),
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
+      item.study_case && h("a", { class: "btn ghost small", href: `#guide/cases/${encodeURIComponent(item.study_case)}` },
+        STUDY_CASE_TITLES[item.study_case]),
       item.objectives?.length && h("div", {},
         h("h3", {}, "هدف‌های یادگیری"),
         h("ul", {}, item.objectives.map((goal) => h("li", { dir: "auto" }, goal)))),
@@ -145,6 +167,8 @@ async function renderWorkshops(view, ctx) {
         item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(currentPage), ctx.paymentSandbox),
+      own && approved && !item.published_at && Date.parse(item.start_at) > Date.now()
+        && caseEditor(item, () => load(page)),
       own && approved && item.published_at && Date.parse(item.end_at) > Date.now()
         && workshopOrganizerRoster(item.id),
       own && approved && Date.parse(item.end_at) > Date.now()
