@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, download, fa, faDay, faTime, h } from "./lib.js";
+import { api, busy, chip, confirmAction, download, fa, faDateTime, faDay, faTime, h } from "./lib.js";
 import { workshopHandout, workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 
@@ -13,14 +13,18 @@ export function registrationControls(item, refresh) {
   const registered = item.status === "reserved" || item.registered;
   const path = `/workshops/${encodeURIComponent(id)}/registration`;
   const action = h("button", { type: "button", class: "btn ghost small" }, registered ? "لغو رزرو" : "رزرو رایگان");
-  action.addEventListener("click", async () => {
-    if (registered && !await confirmAction("لغو رزرو کارگاه", "با لغو رزرو، صندلی شما آزاد می‌شود.", "لغو رزرو")) return;
-    if (!action.isConnected) return;
-    await busy(action, async () => {
-      await api(registered ? "DELETE" : "POST", path);
-      if (action.isConnected) await refresh();
-    });
-  });
+  action.addEventListener("click", () => busy(action, async () => {
+    if (registered) {
+      if (!await confirmAction("لغو رزرو کارگاه", "با لغو رزرو، صندلی شما آزاد می‌شود.", "لغو رزرو") || !action.isConnected) return;
+      await api("DELETE", path);
+    } else {
+      const { version, text } = await api("GET", "/workshops/participation-rules");
+      if (!action.isConnected) return;
+      if (!await confirmAction("قواعد شرکت در کارگاه", text, "پذیرش و رزرو") || !action.isConnected) return;
+      await api("POST", path, { version });
+    }
+    if (action.isConnected) await refresh();
+  }));
   const vacancy = item.seats_remaining;
   const calendar = registered && h("button", { type: "button", class: "btn ghost small",
     onclick: (event) => busy(event.currentTarget, () => download(`/workshops/${encodeURIComponent(id)}/calendar`, "workshop.ics")) }, "افزودن به تقویم");
@@ -48,6 +52,8 @@ export async function renderWorkshopRegistrations(view) {
         DELIVERY[item.delivery] && chip(DELIVERY[item.delivery])),
         item.status === "reserved" && Date.parse(item.start_at) > Date.now()
           ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
+        item.participation_at && h("small", { class: "muted" }, "پذیرش قواعد در ",
+          h("time", { datetime: item.participation_at }, faDateTime(item.participation_at))),
         item.status === "reserved" && Date.parse(item.end_at) > Date.now()
           && workshopInstructions(`/workshops/${id}/instructions`),
         item.status === "reserved" && (!ended || attended) && workshopHandout(`/workshops/${id}/handout`),

@@ -52,6 +52,8 @@ class RegistrationOut(Schema):
     end_at: datetime
     status: workshop_registration.State
     attended_at: datetime | None
+    participation_version: str
+    participation_at: datetime | None
 
     @staticmethod
     def resolve_title(row: WorkshopRegistration) -> str:
@@ -80,6 +82,15 @@ class Instructions(Schema):
 
 class Handout(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
+class ParticipationIn(Schema):
+    version: Annotated[str, StringConstraints(max_length=32)] | None = None
+
+
+class ParticipationRules(Schema):
+    version: str
+    text: str
 
 
 class AttendanceCode(Schema):
@@ -148,9 +159,20 @@ def calendar(request: HttpRequest, identity: UUID) -> HttpResponse:
 
 
 @router.post("/workshops/{identity}/registration", response={204: None})
-def reserve(request: HttpRequest, identity: UUID) -> Status[None]:
-    workshop_registration.reserve(current(request).account, identity)
+def reserve(
+    request: HttpRequest, identity: UUID, payload: ParticipationIn | None = None
+) -> Status[None]:
+    workshop_registration.reserve(
+        current(request).account, identity, payload.version if payload else None
+    )
     return Status(204, None)
+
+
+@router.get("/workshops/participation-rules", response=ParticipationRules)
+def participation_rules(request: HttpRequest, response: HttpResponse) -> ParticipationRules:
+    response["Cache-Control"] = "no-store"
+    version, rules = workshop_registration.participation_rules(current(request).account)
+    return ParticipationRules(version=version, text=rules)
 
 
 @router.delete("/workshops/{identity}/registration", response={204: None})

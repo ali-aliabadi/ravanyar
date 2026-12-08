@@ -9,9 +9,20 @@ from django.utils import timezone
 
 from core import workshops
 from core.calendar_files import private_event
-from core.errors import NotFoundError, WorkshopFullError, WrongStateError
+from core.errors import NotFoundError, OutdatedVersionError, WorkshopFullError, WrongStateError
 from core.models import Account, Review, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
+
+PARTICIPATION_VERSION = "workshop-rules-draft-1"
+PARTICIPATION_RULES = (
+    "کارگاه برای یادگیری گروهی است. اطلاعات شخصی دیگر شرکت‌کنندگان را محرمانه نگه دارید. "
+    "ضبط یا انتشار اطلاعات شخصی دیگران به رضایت جداگانه نیاز دارد."
+)
+
+
+def participation_rules(client: Account) -> tuple[str, str]:
+    require_role(client, Role.CLIENT)
+    return PARTICIPATION_VERSION, PARTICIPATION_RULES
 
 
 class State(StrEnum):
@@ -71,7 +82,7 @@ def calendar(owner: Account, identity: UUID) -> str:
 
 
 @transaction.atomic
-def reserve(client: Account, identity: UUID) -> None:
+def reserve(client: Account, identity: UUID, version: str | None) -> None:
     require_role(client, Role.CLIENT)
     if not Account.objects.select_for_update().filter(pk=client.pk, is_active=True).first():
         raise NotFoundError
@@ -81,14 +92,31 @@ def reserve(client: Account, identity: UUID) -> None:
     seat = workshop.registrations.filter(client=client).first()
     if seat is not None and seat.cancelled_at is None:
         return
+    if version != PARTICIPATION_VERSION:
+        raise OutdatedVersionError
     if workshop.registrations.filter(cancelled_at=None).count() >= workshop.capacity:
         raise WorkshopFullError
+    accepted = timezone.now()
     if seat is None:
-        WorkshopRegistration.objects.create(workshop=workshop, client=client)
+        WorkshopRegistration.objects.create(
+            workshop=workshop,
+            client=client,
+            participation_version=PARTICIPATION_VERSION,
+            participation_at=accepted,
+        )
     else:
         seat.cancelled_at = None
-        seat.registered_at = timezone.now()
-        seat.save(update_fields=["cancelled_at", "registered_at"])
+        seat.registered_at = accepted
+        seat.participation_version = PARTICIPATION_VERSION
+        seat.participation_at = accepted
+        seat.save(
+            update_fields=[
+                "cancelled_at",
+                "registered_at",
+                "participation_version",
+                "participation_at",
+            ]
+        )
 
 
 @transaction.atomic

@@ -9,11 +9,13 @@ from core.models import Review, TherapistProfile, Workshop
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
+from core.workshop_registration import PARTICIPATION_VERSION
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 MINE = "/api/therapist/workshops"
 BROWSE = "/api/workshops"
 JSON = "application/json"
+ACKNOWLEDGEMENT = {"version": PARTICIPATION_VERSION}
 
 
 def test_workshops_are_public_only_while_published_and_approved(
@@ -92,8 +94,8 @@ def test_hybrid_workshops_use_shared_capacity_and_private_instructions(
     assert "example.test" not in str(listed)
     access = f"{BROWSE}/{identity}/instructions"
     assert get(access, client).status_code == 404
-    assert post(f"{BROWSE}/{identity}/registration", client).status_code == 204
-    assert post(f"{BROWSE}/{identity}/registration", other).status_code == 409
+    assert post(f"{BROWSE}/{identity}/registration", client, ACKNOWLEDGEMENT).status_code == 204
+    assert post(f"{BROWSE}/{identity}/registration", other, ACKNOWLEDGEMENT).status_code == 409
     assert get(access, other).status_code == 404
     assert get(access, client).json() == private
     (seat,) = get("/api/me/workshop-registrations", client).json()["items"]
