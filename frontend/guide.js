@@ -1,3 +1,4 @@
+import { renderEmotionsActivity } from "./emotions-activity.js";
 import { h } from "./lib.js";
 import { renderResearchReadings } from "./research-readings.js";
 import { renderStudyCases } from "./study-cases.js";
@@ -29,12 +30,14 @@ export const guide = {
   render(view, { me }) {
     if (location.hash === "#guide/cases") return renderStudyCases(view);
     if (location.hash === "#guide/research") return renderResearchReadings(view);
+    if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
     const { title, steps } = GUIDES[me.role];
     view.replaceChildren(
       h("div", { class: "hero" }, h("h1", {}, title),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
-          h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"))),
+          h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
+          h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"))),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),
       h("section", { class: "card stack" }, h("h2", {}, "نصب روان‌یار"),
