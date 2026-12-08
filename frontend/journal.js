@@ -1,0 +1,80 @@
+import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
+
+const PATH = "/me/journal";
+const PAGE_SIZE = 20; // matches api_journal.py
+
+async function renderJournal(view) {
+  const text = h("textarea", { required: true, maxlength: 4000, rows: 5, dir: "auto" });
+  const save = h("button", { class: "btn primary", type: "submit" }, "ذخیرهٔ یادداشت");
+  const list = h("div", { class: "stack" });
+  const detail = h("div", { hidden: true });
+  const panel = h("section", { class: "card stack" }, h("h2", {}, "یادداشت‌های شما"), list, detail);
+  const form = h("form", { class: "card stack" }, field("یادداشت تازه", text), h("div", {}, save));
+  let page = 1;
+  let selection = 0;
+  let pageRequest = 0;
+
+  function closeEntry() {
+    selection++;
+    detail.hidden = true;
+    detail.replaceChildren();
+  }
+
+  async function openEntry(entry) {
+    closeEntry();
+    const request = selection;
+    const path = `${PATH}/${encodeURIComponent(entry.id)}`;
+    const opened = await api("GET", path);
+    if (request !== selection || !panel.isConnected) return;
+    const close = h("button", { class: "btn ghost small", type: "button", onclick: closeEntry }, "بستن");
+    const remove = h("button", { class: "btn danger small", type: "button" }, "حذف یادداشت");
+    remove.addEventListener("click", async () => {
+      const ok = await confirmAction("حذف یادداشت", "این یادداشت برای همیشه حذف می‌شود.", "حذف یادداشت");
+      if (!ok || !panel.isConnected) return;
+      await busy(remove, async () => {
+        await api("DELETE", path);
+        await showPage(page);
+      });
+    });
+    detail.replaceChildren(h("article", { class: "note stack" },
+      h("h3", {}, faDateTime(opened.created_at)), h("p", { dir: "auto" }, opened.body),
+      h("div", { class: "row" }, close, remove)));
+    detail.hidden = false;
+  }
+
+  async function showPage(number) {
+    const request = ++pageRequest;
+    closeEntry();
+    const { items, count } = await api("GET", `${PATH}?page=${number}`);
+    if (request !== pageRequest || !panel.isConnected) return;
+    if (!items.length && number > 1) return showPage(number - 1);
+    page = number;
+    const rows = items.map((entry) => {
+      const button = h("button", { class: "btn ghost small", type: "button" }, "باز کردن");
+      button.addEventListener("click", () => busy(button, () => openEntry(entry)));
+      return h("li", {}, h("time", { datetime: entry.created_at }, faDateTime(entry.created_at)), button);
+    });
+    const pageButton = (target, label) => h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, () => showPage(target)) }, label);
+    list.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, "هنوز یادداشتی ننوشته‌اید."),
+    h("div", { class: "row" }, page > 1 && pageButton(page - 1, "صفحهٔ قبل"),
+      page * PAGE_SIZE < count && pageButton(page + 1, "صفحهٔ بعد")));
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const body = text.value.trim();
+    if (!body) return;
+    busy(save, async () => {
+      await api("POST", PATH, { body });
+      if (text.value.trim() === body) text.value = "";
+      await showPage(1);
+    });
+  });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
+    h("p", { class: "muted" }, "یادداشت‌های این دفترچه فقط برای شما نمایش داده می‌شوند.")), form, panel);
+  await showPage(1);
+}
+
+export const journalTab = { id: "journal", label: "دفترچهٔ خصوصی", render: renderJournal };

@@ -7,6 +7,7 @@ import { tabs as adminTabs } from "./admin.js";
 import { leaveCall } from "./call.js";
 import { tabs as clientTabs } from "./client.js";
 import { guide } from "./guide.js";
+import { journalTab } from "./journal.js";
 import { tabs as therapistTabs } from "./therapist.js";
 
 // shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
@@ -44,7 +45,7 @@ const DOCS = {
 
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
-const TABS = { client: [...clientTabs, guide], therapist: [...therapistTabs, guide], admin: adminTabs };
+const TABS = { client: [...clientTabs, journalTab, guide], therapist: [...therapistTabs, guide], admin: adminTabs };
 const TAB_ICONS = { find: "search", bookings: "calendar", account: "person" };
 
 let phone = "";
@@ -82,11 +83,12 @@ async function route() {
   if (!me) return;
   leaveCall(); // any navigation ends a call; the call screen starts its own again
   const tab = renderTabs();
+  const view = $("screen-view");
   if (tab === ACCOUNT) {
+    view.replaceChildren();
     await renderConsents();
     return show("account");
   }
-  const view = $("screen-view");
   view.replaceChildren(h("p", { class: "view-state", role: "status" }, "در حال بارگذاری…"));
   show("view");
   try {
@@ -102,6 +104,7 @@ async function route() {
 
 function signedOut() {
   leaveCall();
+  $("screen-view").replaceChildren();
   store.del("token");
   me = null;
   show("phone");

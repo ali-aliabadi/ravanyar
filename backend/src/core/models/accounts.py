@@ -80,6 +80,7 @@ class Purpose(models.TextChoices):
     BOOKING = "booking"  # SPEC-0004: a therapist reads the first name of a client booked with them
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder
     SESSION_NOTE = "session_note"  # SPEC-0005: a therapist reads a session's transcript or draft
+    JOURNAL = "journal"
 
 
 class Decision(models.TextChoices):
