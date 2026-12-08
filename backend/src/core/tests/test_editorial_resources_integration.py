@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from django.test import Client
@@ -8,7 +9,7 @@ from core import resources
 from core.crypto import blind_index
 from core.models import Account, ResourceEditorialReview
 from core.tests.conftest import bearer, make_phone
-from core.tests.test_call_integration import get
+from core.tests.test_call_integration import get, post, session
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 REVIEWS = "/api/admin/resource-reviews"
@@ -50,3 +51,57 @@ def test_explore_editorial_review_is_bound_to_catalog_version(
     assert app.put(path, fresh, "application/json", **bearer(admin)).status_code == 204
     assert app.delete("/api/me", **bearer(admin)).status_code == 204
     assert ResourceEditorialReview.objects.get(pk=RESOURCE).reviewed_by_id is None
+
+
+def test_withdrawal_hides_existing_exercise_links_until_reviewed_restoration(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = sign_in(make_phone(832))
+    Account.objects.filter(phone_index=blind_index(make_phone(832))).update(role="admin")
+    therapist, client, booking_id = session(sign_in, 833, timedelta(hours=-2))
+    exercise_path = f"/api/therapist/exercises/{booking_id}"
+    editor_path = f"{REVIEWS}/{RESOURCE}"
+    app = Client()
+
+    def editorial() -> dict[str, object]:
+        return next(
+            item for item in get(REVIEWS, admin).json() if item["resource"]["id"] == RESOURCE
+        )
+
+    def catalog_ids() -> list[str]:
+        return [item["id"] for item in get("/api/resources", client).json()]
+
+    draft = {"resource_id": RESOURCE, "text": "تمرین ساختگی"}
+    created = post(exercise_path, therapist, draft)
+    assert created.status_code == 201
+    entry = created.json()["id"]
+    assert (
+        app.put(
+            f"/api/me/exercises/{entry}", {"complete": True}, "application/json", **bearer(client)
+        ).status_code
+        == 204
+    )
+    review = {"catalog_fingerprint": editorial()["catalog_fingerprint"]}
+    assert post(f"{editor_path}/withdraw", client).status_code == 403
+    assert post(f"{editor_path}/restore", client, review).status_code == 403
+    assert post(f"{editor_path}/withdraw", admin).status_code == 204
+    assert RESOURCE not in catalog_ids()
+    assert editorial()["withdrawn_at"] is not None
+    assert app.delete(editor_path, **bearer(admin)).status_code == 204
+    assert app.put(editor_path, review, "application/json", **bearer(admin)).status_code == 409
+    assert post(exercise_path, therapist, draft).status_code == 409
+    item = get("/api/me/exercises", client).json()["items"][0]
+    assert item["text"] == draft["text"] and item["complete"] is True and item["resource"] is None
+    assert get(exercise_path, therapist).json()["items"][0]["resource"] is None
+
+    monkeypatch.setitem(
+        resources.CATALOG, RESOURCE, replace(resources.CATALOG[RESOURCE], title="عنوان بازبینی‌شده")
+    )
+    assert post(f"{editor_path}/restore", admin, review).status_code == 409
+    assert RESOURCE not in catalog_ids()
+    current = {"catalog_fingerprint": editorial()["catalog_fingerprint"]}
+    assert post(f"{editor_path}/restore", admin, current).status_code == 204
+    assert RESOURCE in catalog_ids()
+    restored = get("/api/me/exercises", client).json()["items"][0]
+    assert restored["resource"]["id"] == RESOURCE
+    assert restored["complete"] is True

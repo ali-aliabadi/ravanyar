@@ -14,10 +14,11 @@ from django.utils import timezone
 from core.access import Grant, authorize, seal, unseal
 from core.booking import SESSION
 from core.crypto import aad
+from core.editorial_resources import catalog, require_published
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
 from core.planner_dates import tehran_today, validate_deadline
-from core.resources import CATALOG, Resource, ResourceId
+from core.resources import Resource, ResourceId
 from core.verification import require_role
 
 
@@ -118,6 +119,7 @@ def assign(
     entry = Exercise(booking=booking)
     payload: Payload = {"text": text, "complete": False}
     if resource_id is not None:
+        require_published(resource_id)
         payload["resource_id"] = resource_id
     if due_on is not None:
         payload["due_on"] = due_on.isoformat()
@@ -135,11 +137,12 @@ def _page(
         return [], page.count
     grant = authorize(actor, owner, Purpose.EXERCISE)
     today = tehran_today()
+    published: dict[str, Resource] = {resource.id: resource for resource in catalog()}
     items = []
     for entry in selected:
         payload = _payload(grant, owner, entry)
         resource_id = payload.get("resource_id")
-        resource = CATALOG.get(resource_id) if resource_id else None
+        resource = published.get(resource_id) if resource_id else None
         due_field = payload.get("due_on")
         due_on = date.fromisoformat(due_field) if due_field else None
         items.append(
@@ -175,14 +178,15 @@ def deadlines(
     if not exercises:
         return []
     grant = authorize(client, client, Purpose.EXERCISE)
+    published: dict[str, Resource] = {resource.id: resource for resource in catalog()}
     items = []
     for entry in exercises:
         payload = _payload(grant, client, entry)
         if value := payload.get("due_on"):
             due = date.fromisoformat(value)
             if start.date() <= due < end.date():
-                resource = CATALOG.get(payload.get("resource_id", ""))
-                label = resource.title if resource else payload["text"][:120]
+                resource = published.get(payload.get("resource_id", ""))
+                label = resource.title if resource else payload["text"][:120] or "تمرین"
                 items.append(Deadline(entry.pk, due, payload["complete"], label))
     return sorted(items, key=lambda item: item.due_on)
 

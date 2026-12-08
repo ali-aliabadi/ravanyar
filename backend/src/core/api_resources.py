@@ -65,6 +65,20 @@ def clear_review(request: HttpRequest, identity: ResourceId) -> Status[None]:
     return Status(204, None)
 
 
+@router.post("/admin/resource-reviews/{identity}/withdraw", response={204: None})
+def withdraw(request: HttpRequest, identity: ResourceId) -> Status[None]:
+    editorial_resources.withdraw(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.post("/admin/resource-reviews/{identity}/restore", response={204: None})
+def restore(request: HttpRequest, identity: ResourceId, payload: EditorReviewIn) -> Status[None]:
+    editorial_resources.mark_reviewed(
+        current(request).account, identity, payload.catalog_fingerprint, restore=True
+    )
+    return Status(204, None)
+
+
 @router.get("/me/explore-preferences", response=Topics)
 def own_topics(request: HttpRequest, response: HttpResponse) -> Topics:
     response["Cache-Control"] = "no-store"
