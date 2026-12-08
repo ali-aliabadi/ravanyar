@@ -36,6 +36,10 @@ class CategoryChoice(Schema):
     category: journal.Category | None
 
 
+class AudioText(Schema):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
 class VoiceAvailability(Schema):
     enabled: bool
 
@@ -157,6 +161,15 @@ def change_category(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     journal.set_category(current(request).account, entry_id, payload.category)
+    return Status(204, None)
+
+
+@router.put("/me/journal/{entry_id}/audio-text", response={204: None})
+def edit_audio_text(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, payload: AudioText
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    journal.set_audio_text(current(request).account, entry_id, payload.body)
     return Status(204, None)
 
 

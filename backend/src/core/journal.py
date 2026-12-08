@@ -139,6 +139,17 @@ def set_category(owner: Account, entry_id: UUID, category: Category | None) -> N
         raise NotFoundError
 
 
+def set_audio_text(owner: Account, entry_id: UUID, body: str) -> None:
+    entry = _own_entry(owner, entry_id, "body_ct", "audio_ct", "category_ct")
+    if not entry.audio_format:
+        raise NotFoundError
+    updated = JournalEntry.objects.filter(pk=entry.pk, owner=owner, owner__is_active=True).update(
+        body_ct=seal(entry.owner, _location(entry.pk, "body"), body.encode())
+    )
+    if not updated:
+        raise NotFoundError
+
+
 def open_body(grant: Grant, entry: JournalEntry) -> str:
     if grant.purpose == Purpose.JOURNAL_SHARE and grant.resource != entry.pk:
         raise AccessDeniedError

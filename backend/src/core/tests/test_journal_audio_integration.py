@@ -74,3 +74,31 @@ def test_voice_uploads_can_be_disabled_without_removing_playback(
         path = f"/api/me/journal/{saved.json()['id']}/audio"
         assert app.get(path, **owner).content == OGG
     assert JournalEntry.objects.count() == 1
+
+
+def test_owner_can_write_private_text_on_existing_voice_entry(sign_in: Callable[..., str]) -> None:
+    app = Client()
+    owner = bearer(sign_in(make_phone(87)))
+    other = bearer(sign_in(make_phone(88)))
+    summary = "متن خصوصی ساختگی کنار صدا"
+    voice = app.post(AP, {"audio": SimpleUploadedFile("memo.ogg", OGG)}, **owner)
+    voice_path = f"/api/me/journal/{voice.json()['id']}"
+    plain = app.post("/api/me/journal", {"body": "نمونه"}, "application/json", **owner)
+    plain_path = f"/api/me/journal/{plain.json()['id']}"
+    companion = f"{voice_path}/audio-text"
+    with override_settings(VOICE_JOURNAL_UPLOADS=False):
+        assert app.put(companion, {"body": summary}, "application/json", **other).status_code == 404
+        saved = app.put(companion, {"body": summary}, "application/json", **owner)
+        assert saved.status_code == 204 and saved["Cache-Control"] == "no-store"
+    assert (
+        app.put(
+            f"{plain_path}/audio-text", {"body": summary}, "application/json", **owner
+        ).status_code
+        == 404
+    )
+    stored = JournalEntry.objects.get(pk=voice.json()["id"])
+    assert summary.encode() not in bytes(stored.body_ct)
+    assert app.get(voice_path, **owner).json()["body"] == summary
+    assert app.get(f"{voice_path}/audio", **owner).content == OGG
+    assert app.put(companion, {"body": ""}, "application/json", **owner).status_code == 204
+    assert app.get(voice_path, **owner).json()["body"] == ""
