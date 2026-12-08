@@ -5,6 +5,7 @@ import { renderCall } from "./call.js";
 const STATUS = {
   pending: ["در انتظار پاسخ", "warn"], accepted: ["آمادگی برای جلسه", "ok"],
   declined: ["رد شده", "off"], withdrawn: ["پس‌گرفته‌شده", "off"],
+  ended: ["زمان جلسه گذشته است", "off"],
 };
 const SIZE = 20;
 const MENTORING_HASH = "guide/mentoring-requests";
@@ -20,6 +21,7 @@ export async function renderMentoringRequests(view, role) {
   let latest = 0;
   function actions(item, page) {
     const target = `${path}/${encodeURIComponent(item.id)}`;
+    if (item.status === "ended") return;
     if (inbox && item.status === "pending") {
       const reply = (accepted, label) => h("button", { class: "btn ghost small", type: "button",
         onclick: (event) => busy(event.currentTarget, async () => {
@@ -63,7 +65,7 @@ export async function renderMentoringRequests(view, role) {
       h("time", { datetime: item.created_at }, faDateTime(item.created_at)),
       item.proposed_start && h("time", { datetime: item.proposed_start },
         `${faDay(item.proposed_start)}، ساعت ${faTime(item.proposed_start)} تهران`)),
-    item.confirmed_at ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]),
+    item.confirmed_at && item.status !== "ended" ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]),
     item.confirmed_at && Date.parse(item.proposed_start) > Date.now() && calendarButton(item.id),
     item.confirmed_at && callLink(item),
     actions(item, page)));
