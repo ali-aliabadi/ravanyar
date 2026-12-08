@@ -4,6 +4,7 @@ from ninja import NinjaAPI
 from ninja.errors import ValidationError
 
 from core.api import router as core_router
+from core.api_assessment_instruments import router as assessment_instruments_router
 from core.api_booking import router as booking_router
 from core.api_calls import router as calls_router
 from core.api_checkout import router as checkout_router
@@ -36,6 +37,7 @@ api.add_router("", checkout_router)
 api.add_router("", resources_router)
 api.add_router("", planner_router)
 api.add_router("", record_router)
+api.add_router("", assessment_instruments_router)
 api.add_router("", referrals_router)
 api.add_router("", workshop_router)
 api.add_router("", marketplace_router)
