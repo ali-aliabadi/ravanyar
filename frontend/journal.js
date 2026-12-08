@@ -1,4 +1,4 @@
-import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
+import { api, busy, confirmAction, faDateTime, field, h, toast } from "./lib.js";
 import { journalShareButton } from "./journal-sharing.js";
 import { moodCheckIn } from "./mood-checkin.js";
 import { voiceComposer } from "./voice-journal.js";
@@ -12,6 +12,23 @@ function categorySelect(empty, selected = "") {
   return h("select", { name: "category" }, h("option", { value: "" }, empty),
     Object.entries(CATEGORIES).map(([value, label]) =>
       h("option", { value, selected: value === selected }, label)));
+}
+
+function voiceTextEditor(path, initial) {
+  const text = h("textarea", { rows: 4, maxlength: 4000, dir: "auto" });
+  text.value = initial;
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ متن صوت");
+  const form = h("form", { class: "stack" }, field("متن خصوصی همراه یادداشت صوتی", text),
+    h("div", {}, save));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const body = text.value.trim();
+    busy(save, async () => {
+      await api("PUT", `${path}/audio-text`, { body });
+      if (form.isConnected) toast("متن خصوصی ذخیره شد.", true);
+    });
+  });
+  return form;
 }
 
 export function leaveJournal() {
@@ -96,6 +113,7 @@ async function renderJournal(view) {
     }
     detail.replaceChildren(h("article", { class: "note stack" },
       h("h3", {}, faDateTime(opened.created_at)), content,
+      opened.audio_format && voiceTextEditor(path, opened.body),
       relabel,
       !opened.audio_format && journalShareButton(path),
       h("div", { class: "row" }, close, remove)));
