@@ -1,8 +1,8 @@
-import { api, busy, confirmAction, download, faDateTime, field, h, tehranDay, toast } from "./lib.js";
+import { api, busy, confirmAction, download, fa, faDateTime, field, h, tehranDay, toast } from "./lib.js";
 import { journalShareButton } from "./journal-sharing.js";
 import { moodCheckIn } from "./mood-checkin.js";
 import { voiceComposer } from "./voice-journal.js";
-import { shiftDay } from "./planner-dates.js";
+import { dayLabel, shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/journal";
 const PAGE_SIZE = 20; // matches api_journal.py
@@ -13,6 +13,41 @@ function categorySelect(empty, selected = "") {
   return h("select", { name: "category" }, h("option", { value: "" }, empty),
     Object.entries(CATEGORIES).map(([value, label]) =>
       h("option", { value, selected: value === selected }, label)));
+}
+
+function activityPanel() {
+  const summary = h("summary", {}, "روند دسته‌های یادداشت");
+  const content = h("div", { class: "stack", "aria-live": "polite" });
+  const panel = h("details", { class: "card" }, summary, content);
+  let latest = 0;
+
+  async function load() {
+    const request = ++latest;
+    const windows = await api("GET", `${PATH}/activity`);
+    if (!panel.isConnected || !panel.open || request !== latest) return;
+    const refresh = h("button", { class: "btn ghost small", type: "button",
+      onclick: () => busy(refresh, load) }, "بازخوانی روند");
+    const periods = windows.map((window) => {
+      const counts = Object.entries(CATEGORIES).map(([category, label]) => [label, window.categories[category]]);
+      counts.push(["بدون دسته", window.uncategorized]);
+      const used = counts.filter(([, count]) => count > 0);
+      return h("li", { class: "stack" },
+        h("strong", {}, `${dayLabel(window.start_on)} تا ${dayLabel(window.end_on)}`),
+        used.length ? h("ul", { class: "docs" }, used.map(([label, count]) =>
+          h("li", {}, `${label} · ${fa(count)} یادداشت`))) : h("small", {}, "یادداشتی ثبت نشده است."));
+    });
+    content.replaceChildren(h("p", {}, "تعداد یادداشت‌ها بر اساس دسته‌هایی که در ۲۸ روز اخیر انتخاب کرده‌اید."),
+      h("ul", { class: "docs" }, periods), h("div", {}, refresh));
+  }
+
+  panel.addEventListener("toggle", () => {
+    if (panel.open) busy(summary, load);
+    else {
+      latest++;
+      content.replaceChildren();
+    }
+  });
+  return panel;
 }
 
 function calendarReminder() {
@@ -191,7 +226,7 @@ async function renderJournal(view) {
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
     h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
-    mood.panel, form, calendarReminder(), panel);
+    mood.panel, form, calendarReminder(), activityPanel(), panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!availability?.enabled || !active || !panel.isConnected) return;
     voice = voiceComposer(showLatest);
