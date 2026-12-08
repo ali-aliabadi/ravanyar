@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -28,6 +28,8 @@ class ExerciseOut(ExerciseId):
     text: str
     complete: bool
     resource: Resource | None
+    due_on: date | None
+    overdue: bool
 
 
 class ExercisePage(Schema):
@@ -38,6 +40,7 @@ class ExercisePage(Schema):
 class AssignIn(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
     resource_id: ResourceId | None = None
+    due_on: date | None = None
 
     @model_validator(mode="after")
     def has_content(self) -> "AssignIn":
@@ -62,7 +65,7 @@ def sessions(request: HttpRequest, response: HttpResponse) -> list[SessionOut]:
 @router.post("/therapist/exercises/{booking_id}", response={201: ExerciseId})
 def assign(request: HttpRequest, booking_id: UUID, payload: AssignIn) -> Status[ExerciseId]:
     assigned = exercises.assign(
-        current(request).account, booking_id, payload.text, payload.resource_id
+        current(request).account, booking_id, payload.text, payload.resource_id, payload.due_on
     )
     return Status(201, ExerciseId(id=assigned))
 

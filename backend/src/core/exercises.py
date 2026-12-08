@@ -2,9 +2,10 @@
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import NotRequired, TypedDict
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -14,16 +15,20 @@ from django.utils import timezone
 from core.access import Grant, authorize, seal, unseal
 from core.booking import SESSION
 from core.crypto import aad
-from core.errors import NotFoundError, WrongStateError
+from core.errors import BadDeadlineError, NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
 from core.resources import CATALOG, Resource, ResourceId
 from core.verification import require_role
+
+_TEHRAN = ZoneInfo("Asia/Tehran")
+_DEADLINE_HORIZON = timedelta(days=60)
 
 
 class Payload(TypedDict):
     text: str
     complete: bool
     resource_id: NotRequired[str]
+    due_on: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,8 @@ class Entry:
     text: str
     complete: bool
     resource: Resource | None
+    due_on: date | None
+    overdue: bool
 
 
 def _location(entry: Exercise) -> bytes:
@@ -77,9 +84,17 @@ def _finished_session(therapist: Account, booking_id: UUID) -> Booking:
 
 @transaction.atomic
 def assign(
-    therapist: Account, booking_id: UUID, text: str, resource_id: ResourceId | None = None
+    therapist: Account,
+    booking_id: UUID,
+    text: str,
+    resource_id: ResourceId | None = None,
+    due_on: date | None = None,
 ) -> UUID:
     booking = _finished_session(therapist, booking_id)
+    if due_on is not None:
+        today = timezone.localdate(timezone=_TEHRAN)
+        if not today <= due_on <= today + _DEADLINE_HORIZON:
+            raise BadDeadlineError
     # Account deletion locks its account row before removing exercises.
     accounts = {
         account.pk: account
@@ -94,6 +109,8 @@ def assign(
     payload: Payload = {"text": text, "complete": False}
     if resource_id is not None:
         payload["resource_id"] = resource_id
+    if due_on is not None:
+        payload["due_on"] = due_on.isoformat()
     entry.payload_ct = _sealed(owner, entry, payload)
     entry.save(force_insert=True)
     return entry.pk
@@ -107,11 +124,14 @@ def _page(
     if not selected:
         return [], page.count
     grant = authorize(actor, owner, Purpose.EXERCISE)
+    today = timezone.localdate(timezone=_TEHRAN)
     items = []
     for entry in selected:
         payload = _payload(grant, owner, entry)
         resource_id = payload.get("resource_id")
         resource = CATALOG.get(resource_id) if resource_id else None
+        due_field = payload.get("due_on")
+        due_on = date.fromisoformat(due_field) if due_field else None
         items.append(
             Entry(
                 entry.pk,
@@ -119,6 +139,8 @@ def _page(
                 payload["text"],
                 payload["complete"],
                 resource,
+                due_on,
+                due_on is not None and due_on < today and not payload["complete"],
             )
         )
     return items, page.count
