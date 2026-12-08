@@ -108,9 +108,14 @@ class TimelinePage(Schema):
 
 
 @router.get("/me/record/timeline", response=TimelinePage)
-def timeline(request: HttpRequest, response: HttpResponse, page: Page = 1) -> TimelinePage:
+def timeline(
+    request: HttpRequest,
+    response: HttpResponse,
+    page: Page = 1,
+    kind: record_timeline.Kind | None = None,
+) -> TimelinePage:
     response["Cache-Control"] = "no-store"
-    items, count = record_timeline.for_client(current(request).account, page)
+    items, count = record_timeline.for_client(current(request).account, page, kind)
     return TimelinePage(items=[TimelineEvent.model_validate(item) for item in items], count=count)
 
 
