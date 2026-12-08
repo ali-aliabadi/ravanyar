@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, fa, faDay, faTime, h } from "./lib.js";
+import { api, busy, chip, confirmAction, download, fa, faDay, faTime, h } from "./lib.js";
 import { workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 
@@ -21,10 +21,12 @@ export function registrationControls(item, refresh) {
     });
   });
   const vacancy = item.seats_remaining;
+  const calendar = registered && h("button", { type: "button", class: "btn ghost small",
+    onclick: (event) => busy(event.currentTarget, () => download(`/workshops/${encodeURIComponent(id)}/calendar`, "workshop.ics")) }, "افزودن به تقویم");
   return h("div", { class: "row" }, registered && chip("رزرو شده", "ok"),
     !registered && vacancy === 0 && chip("ظرفیت تکمیل", "off"),
     !registered && vacancy > 0 && h("small", {}, `${fa(vacancy)} صندلی آزاد`),
-    (registered || vacancy > 0) && action);
+    (registered || vacancy > 0) && action, calendar);
 }
 
 export async function renderWorkshopRegistrations(view) {

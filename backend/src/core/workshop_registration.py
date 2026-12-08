@@ -8,6 +8,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import workshops
+from core.calendar_files import private_event
 from core.errors import NotFoundError, WorkshopFullError, WrongStateError
 from core.models import Account, Review, Role, Workshop, WorkshopRegistration
 from core.verification import require_role
@@ -41,6 +42,25 @@ def history(owner: Account) -> QuerySet[WorkshopRegistration]:
         .select_related("workshop__organizer__therapist_profile")
         .defer("workshop__instructions_ct", "code_ct", "code_index")
         .order_by("-registered_at", "-id")
+    )
+
+
+def calendar(owner: Account, identity: UUID) -> str:
+    seat = history(owner).filter(workshop_id=identity).first()
+    if seat is None:
+        raise NotFoundError
+    workshop = seat.workshop
+    now = timezone.now()
+    if state(seat) != State.RESERVED or workshop.start_at <= now:
+        raise WrongStateError
+    return private_event(
+        uid=f"{seat.pk}@workshop.invalid",
+        summary="Workshop",
+        product="Workshop Calendar",
+        created=now,
+        start=workshop.start_at,
+        end=workshop.end_at,
+        reminder_minutes=30,
     )
 
 
