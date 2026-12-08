@@ -13,6 +13,11 @@ router = Router()
 class ShortlistedService(Schema):
     id: UUID
     listing: ServiceOut | None
+    status: service_shortlist.Progress
+
+
+class FollowUp(ListingRevision):
+    status: service_shortlist.Progress
 
 
 @router.get("/me/service-shortlist", response=list[ShortlistedService])
@@ -34,4 +39,15 @@ def save(
 def remove(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
     response["Cache-Control"] = "no-store"
     service_shortlist.remove(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.put("/me/service-shortlist/{identity}/status", response={204: None})
+def set_status(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: FollowUp
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    service_shortlist.change_status(
+        current(request).account, identity, payload.revision, payload.status
+    )
     return Status(204, None)

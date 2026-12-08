@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from typing import Literal, TypedDict
 from uuid import UUID
 
 from django.db import transaction
@@ -13,12 +14,22 @@ from core.errors import AccessDeniedError, NotFoundError, WrongStateError
 from core.models import Account, CatalogProduct, Purpose, Role
 
 MAX_LISTINGS = 20
+type Progress = Literal["saved", "contacted", "completed"]
+
+
+class FollowUp(TypedDict):
+    revision: str
+    status: Progress
+
+
+type Saved = dict[str, str | FollowUp]
 
 
 @dataclass(frozen=True)
 class Entry:
     id: UUID
     listing: CatalogProduct | None
+    status: Progress
 
 
 def _owner(actor: Account, *, lock: bool = False) -> Account:
@@ -36,16 +47,16 @@ def _location(owner: Account) -> bytes:
     return aad("core_account", "service_shortlist", owner.pk)
 
 
-def _saved(owner: Account) -> dict[str, str]:
+def _saved(owner: Account) -> Saved:
     if owner.service_shortlist_ct is None:
         return {}
     grant = authorize(owner, owner, Purpose.SERVICE_SHORTLIST)
     raw = unseal(grant, owner, _location(owner), bytes(owner.service_shortlist_ct))
-    values: dict[str, str] = json.loads(raw)
+    values: Saved = json.loads(raw)
     return values
 
 
-def _store(owner: Account, saved: dict[str, str]) -> None:
+def _store(owner: Account, saved: Saved) -> None:
     owner.service_shortlist_ct = (
         seal(owner, _location(owner), json.dumps(saved).encode()) if saved else None
     )
@@ -56,18 +67,21 @@ def entries(actor: Account) -> list[Entry]:
     saved = _saved(_owner(actor))
     listings = marketplace.browse(None, services=True).in_bulk(saved)
     entries = []
-    for key, revision in saved.items():
+    for key, value in saved.items():
+        follow_up = _follow_up(value)
         identity = UUID(key)
         listing = listings.get(identity)
-        if listing is not None and marketplace.review_revision(listing) != revision:
+        if listing is not None and marketplace.review_revision(listing) != follow_up["revision"]:
             listing = None
-        entries.append(Entry(identity, listing))
+        entries.append(Entry(identity, listing, follow_up["status"]))
     return entries
 
 
-@transaction.atomic
-def save(actor: Account, identity: UUID, revision: str) -> None:
-    owner = _owner(actor, lock=True)
+def _follow_up(value: str | FollowUp) -> FollowUp:
+    return {"revision": value, "status": "saved"} if isinstance(value, str) else value
+
+
+def _require_current_listing(identity: UUID, revision: str) -> None:
     listing = (
         marketplace.browse(None, services=True).select_for_update().filter(pk=identity).first()
     )
@@ -75,12 +89,37 @@ def save(actor: Account, identity: UUID, revision: str) -> None:
         raise NotFoundError
     if marketplace.review_revision(listing) != revision:
         raise WrongStateError
+
+
+@transaction.atomic
+def save(actor: Account, identity: UUID, revision: str) -> None:
+    owner = _owner(actor, lock=True)
+    _require_current_listing(identity, revision)
     saved = _saved(owner)
     key = str(identity)
-    if key not in saved and len(saved) >= MAX_LISTINGS:
+    previous = saved.get(key)
+    if previous is not None and _follow_up(previous)["revision"] == revision:
+        return
+    if previous is None and len(saved) >= MAX_LISTINGS:
         raise WrongStateError
-    if saved.get(key) != revision:
-        saved[key] = revision
+    saved[key] = revision
+    _store(owner, saved)
+
+
+@transaction.atomic
+def change_status(actor: Account, identity: UUID, revision: str, status: Progress) -> None:
+    owner = _owner(actor, lock=True)
+    saved = _saved(owner)
+    key = str(identity)
+    previous = saved.get(key)
+    if previous is None:
+        raise NotFoundError
+    follow_up = _follow_up(previous)
+    if follow_up["revision"] != revision:
+        raise WrongStateError
+    _require_current_listing(identity, revision)
+    if follow_up["status"] != status:
+        saved[key] = revision if status == "saved" else {"revision": revision, "status": status}
         _store(owner, saved)
 
 
