@@ -27,6 +27,7 @@ from core.models import (
 )
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
+VISIBLE_CLINICAL_READS = (Purpose.SESSION_NOTE, Purpose.EXERCISE, Purpose.JOURNAL_SHARE)
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,28 @@ def authorize(
     if not allowed:
         raise AccessDeniedError
     return Grant(actor.pk, subject.pk, purpose, resource)
+
+
+def own_clinical_history(client: Account) -> QuerySet[AccessLog]:
+    if client.role != Role.CLIENT:
+        raise AccessDeniedError
+    return (
+        AccessLog.objects.filter(
+            subject=client,
+            actor__role=Role.THERAPIST,
+            purpose__in=VISIBLE_CLINICAL_READS,
+            decision=Decision.ALLOWED,
+        )
+        .select_related("actor__therapist_profile")
+        .only(
+            "at",
+            "purpose",
+            "actor__is_active",
+            "actor__therapist_profile__status",
+            "actor__therapist_profile__display_name",
+        )
+        .order_by("-at", "-id")
+    )
 
 
 def read_phone(grant: Grant, account: Account) -> str:
