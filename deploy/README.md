@@ -47,6 +47,11 @@ an invented account to exercise the sandbox redirect and verify an appointment. 
 health response reports `payment_sandbox: true`. The mode uses only ZarinPal's sandbox. Keep the
 merchant ID stable while testing outstanding checkouts.
 
+For the live gateway return, apply the exact `/api/payments/zarinpal/return` location from
+`nginx-margin.conf`. Check that every proxy in front of it omits return query parameters from
+its access logs. ZarinPal adds its authority to the browser's return URL. The app discards
+that parameter before access logging and uses the stored authority for signed-in verification.
+
 ## Calls and AI summaries (SPEC-0005)
 
 - **Firewall:** open TCP 7881, UDP 7882 and UDP 3478 to the world. Port 7880 stays on

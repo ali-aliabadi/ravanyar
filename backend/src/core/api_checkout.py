@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from django.db.models import QuerySet
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field
@@ -63,6 +63,20 @@ class PaymentReview(Schema):
     amount: int
     verified_at: datetime
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+
+
+@router.get(zarinpal.LIVE_RETURN_PATH.removeprefix("/api"), auth=None)
+def live_return(
+    request: HttpRequest, checkout: UUID | None = None, status: str | None = None
+) -> HttpResponse:
+    destination = "/#bookings"
+    if checkout is not None and zarinpal.live_enabled():
+        step = "return" if status == "OK" else "cancelled"
+        destination += f"/checkout/{checkout}/{step}"
+    response = HttpResponseRedirect(destination, status=303)
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @router.post("/bookings/checkouts", response={201: StartOut})

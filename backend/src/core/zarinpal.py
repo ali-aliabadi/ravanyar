@@ -11,6 +11,7 @@ from core.errors import PaymentUnavailableError
 
 SANDBOX = "sandbox.zarinpal.com"
 LIVE = "payment.zarinpal.com"
+LIVE_RETURN_PATH = "/api/payments/zarinpal/return"
 MIN_AMOUNT = 1000  # IRR, per ZarinPal's SDK
 MAX_RESPONSE = 16_384
 
