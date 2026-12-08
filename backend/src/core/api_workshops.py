@@ -47,6 +47,7 @@ class OwnWorkshop(WorkshopIn, WorkshopId):
 class RegistrationOut(Schema):
     workshop_id: UUID
     title: str
+    delivery: Delivery
     start_at: datetime
     end_at: datetime
     status: workshop_registration.State
@@ -55,6 +56,10 @@ class RegistrationOut(Schema):
     @staticmethod
     def resolve_title(row: WorkshopRegistration) -> str:
         return row.workshop.title
+
+    @staticmethod
+    def resolve_delivery(row: WorkshopRegistration) -> str:
+        return row.workshop.delivery
 
     @staticmethod
     def resolve_start_at(row: WorkshopRegistration) -> datetime:
