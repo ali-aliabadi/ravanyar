@@ -10,6 +10,7 @@ pytestmark = pytest.mark.unit
 PUBLIC = {
     ("get", "/api/health"),
     ("get", "/api/ready"),
+    ("get", "/api/payments/zarinpal/return"),  # Only redirects; verification requires the owner.
     ("post", "/api/auth/code"),
     ("post", "/api/auth/verify"),
 }

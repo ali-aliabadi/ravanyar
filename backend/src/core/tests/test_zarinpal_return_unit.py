@@ -1,0 +1,73 @@
+import asyncio
+from uuid import UUID
+
+import pytest
+from asgiref.typing import ASGIReceiveEvent, ASGISendEvent, HTTPScope
+from django.test import Client, override_settings
+
+from config.asgi import _checkout_return_query, application
+from core.zarinpal import LIVE_RETURN_PATH
+
+pytestmark = pytest.mark.unit
+CHECKOUT = UUID("00000000-0000-4000-8000-000000000171")
+FOREIGN = "synthetic-hidden-authority"
+
+
+def test_return_query_discards_untrusted_fields_and_ambiguity() -> None:
+    query = f"checkout={CHECKOUT}&Authority={FOREIGN}&Status=OK&next=//bad.example"
+    assert _checkout_return_query(query.encode()) == f"checkout={CHECKOUT}&status=OK".encode()
+    ambiguous = f"checkout={CHECKOUT}&Status=NOK&Status=OK"
+    assert _checkout_return_query(ambiguous.encode()) == f"checkout={CHECKOUT}".encode()
+    assert _checkout_return_query(b"checkout=//bad.example&Authority=fixture") == b""
+    assert _checkout_return_query(b"checkout=" + b"X" * 3000) == b""
+
+
+@override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
+def test_callback_sanitizes_asgi_scope_before_return() -> None:
+    async def run() -> None:
+        scope: HTTPScope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "scheme": "https",
+            "method": "GET",
+            "path": LIVE_RETURN_PATH,
+            "raw_path": LIVE_RETURN_PATH.encode(),
+            "query_string": f"checkout={CHECKOUT}&Authority={FOREIGN}&Status=OK".encode(),
+            "headers": [(b"host", b"testserver")],
+            "server": ("testserver", 443),
+            "client": ("127.0.0.1", 1000),
+            "root_path": "",
+            "extensions": None,
+        }
+        delivered = asyncio.Event()
+        messages: list[ASGISendEvent] = []
+
+        async def receive() -> ASGIReceiveEvent:
+            if not delivered.is_set():
+                delivered.set()
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await asyncio.Event().wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: ASGISendEvent) -> None:
+            messages.append(message)
+
+        await application(scope, receive, send)
+        first = messages[0]
+        assert first["type"] == "http.response.start" and first["status"] == 303
+        headers = {name.lower(): value for name, value in first["headers"]}
+        assert headers[b"location"] == f"/#bookings/checkout/{CHECKOUT}/return".encode()
+        assert headers[b"cache-control"] == b"no-store"
+        assert headers[b"referrer-policy"] == b"no-referrer"
+        assert scope["query_string"] == f"checkout={CHECKOUT}&status=OK".encode()
+
+    asyncio.run(run())
+
+
+@override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
+def test_unconfirmed_callback_leads_to_cancelled_view() -> None:
+    callback = Client().get(LIVE_RETURN_PATH, {"checkout": str(CHECKOUT), "status": "NOK"})
+    assert callback.status_code == 303
+    assert callback["Location"] == f"/#bookings/checkout/{CHECKOUT}/cancelled"
+    assert Client().get(LIVE_RETURN_PATH)["Location"] == "/#bookings"
