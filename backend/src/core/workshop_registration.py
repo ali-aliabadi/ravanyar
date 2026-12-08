@@ -12,6 +12,7 @@ from core import workshops
 from core.calendar_files import private_event
 from core.errors import NotFoundError, OutdatedVersionError, WorkshopFullError, WrongStateError
 from core.models import Account, Review, Role, Workshop, WorkshopRegistration
+from core.models.workshop import DISCUSSION_CLEARED
 from core.verification import require_role
 
 PARTICIPATION_VERSION = "workshop-rules-draft-1"
@@ -60,6 +61,8 @@ def history(owner: Account) -> QuerySet[WorkshopRegistration]:
             "code_index",
             "feedback_ct",
             "roster_name_ct",
+            "discussion_topic_ct",
+            "discussion_topic_index",
         )
         .order_by("-registered_at", "-id")
     )
@@ -170,4 +173,5 @@ def cancel(client: Account, identity: UUID) -> None:
         roster_name_ct=None,
         roster_version="",
         roster_shared_at=None,
+        **DISCUSSION_CLEARED,
     )

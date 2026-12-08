@@ -304,6 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const hash = location.hash;
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
         || hash === "#record/assessments" || hash === "#guide/trusted-contact"
+        || hash === "#workshops/registrations"
         || hash === "#marketplace/cart" || hash.startsWith("#marketplace/orders")
         || hash.startsWith("#marketplace/learning-packs/purchases")) {
       $("screen-view").replaceChildren();

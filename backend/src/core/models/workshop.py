@@ -7,6 +7,13 @@ from django.db.models import F, Q
 from core.models.accounts import Account
 from core.models.checkout import CheckoutStatus
 
+DISCUSSION_CLEARED = {
+    "discussion_topic_ct": None,
+    "discussion_topic_index": "",
+    "discussion_version": "",
+    "discussion_shared_at": None,
+}
+
 
 class Delivery(models.TextChoices):
     ONLINE = "online"
@@ -99,6 +106,10 @@ class WorkshopRegistration(models.Model):
     roster_name_ct = models.BinaryField(null=True)
     roster_version = models.CharField(max_length=32, default="", blank=True)
     roster_shared_at = models.DateTimeField(null=True)
+    discussion_topic_ct = models.BinaryField(null=True)
+    discussion_topic_index = models.CharField(max_length=64, blank=True, default="")
+    discussion_version = models.CharField(max_length=32, blank=True, default="")
+    discussion_shared_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (

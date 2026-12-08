@@ -8,6 +8,7 @@ import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 import { workshopOrganizerRoster } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
 import { workshopAgenda } from "./workshop-agenda.js";
+import { workshopDiscussion } from "./workshop-discussion.js";
 import { STUDY_CASE_TITLES, studyCaseLink } from "./study-cases.js";
 import { READING_TITLES, researchReadingLink } from "./research-readings.js";
 
@@ -189,6 +190,8 @@ async function renderWorkshops(view, ctx) {
       own && approved && Date.parse(item.start_at) > Date.now() && workshopAgenda(item.id, true),
       own && approved && item.published_at && Date.parse(item.end_at) > Date.now()
         && workshopOrganizerRoster(item.id),
+      own && approved && item.published_at && Date.parse(item.end_at) > Date.now()
+        && (item.study_case || item.research_reading) && workshopDiscussion(item.id, true),
       own && approved && Date.parse(item.end_at) > Date.now()
         && workshopInstructions(`${OWN}/${encodeURIComponent(item.id)}/instructions`, {
           edit: true, hybrid: item.delivery === "hybrid",
