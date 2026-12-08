@@ -7,6 +7,7 @@ from core.api import router as core_router
 from core.api_assessment_instruments import router as assessment_instruments_router
 from core.api_booking import router as booking_router
 from core.api_calls import router as calls_router
+from core.api_centre_training import router as centre_training_router
 from core.api_checkout import router as checkout_router
 from core.api_exercises import router as exercises_router
 from core.api_journal import router as journal_router
@@ -37,6 +38,7 @@ api.add_router("", verification_router)
 api.add_router("", search_router)
 api.add_router("", booking_router)
 api.add_router("", calls_router)
+api.add_router("", centre_training_router)
 api.add_router("", journal_router)
 api.add_router("", exercises_router)
 api.add_router("", checkout_router)

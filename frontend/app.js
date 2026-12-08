@@ -303,7 +303,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", () => {
     const hash = location.hash;
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
-        || hash === "#record/assessments" || hash === "#guide/trusted-contact"
+        || hash === "#record/assessments" || hash === "#guide/trusted-contact" || hash === "#guide/child-centres"
         || hash === "#workshops/registrations"
         || hash === "#marketplace/cart" || hash.startsWith("#marketplace/orders")
         || hash.startsWith("#marketplace/learning-packs/purchases")) {
@@ -316,6 +316,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash.startsWith("#notes/assessment/") || location.hash.startsWith("#slots/prepare/")
         || ["#bookings", "#notes", "#slots"].some((prefix) => location.hash.startsWith(`${prefix}/support/`))
         || location.hash === "#guide/trusted-contact"
+        || location.hash === "#guide/child-centres"
         || location.hash.startsWith("#guide/mentoring-requests/feedback/")
         || location.hash === "#marketplace/cart" || location.hash.startsWith("#marketplace/orders")
         || location.hash.startsWith("#marketplace/learning-packs/purchases")

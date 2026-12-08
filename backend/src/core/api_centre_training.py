@@ -1,0 +1,51 @@
+from datetime import datetime
+from typing import Annotated
+
+from django.http import HttpRequest, HttpResponse
+from ninja import Router, Schema, Status
+from pydantic import StringConstraints
+
+from core import centre_training
+from core.auth import current
+
+router = Router()
+
+
+class Answers(Schema):
+    edition: Annotated[str, StringConstraints(max_length=32)]
+    answers: centre_training.Answers
+
+
+class Completion(Schema):
+    module: centre_training.Module
+    edition: str
+    completed_at: datetime
+
+
+class Result(Schema):
+    score: int
+    total: int
+    completed_at: datetime | None
+
+
+@router.get("/me/child-centre-training", response=list[Completion])
+def completions(request: HttpRequest, response: HttpResponse) -> list[centre_training.Completion]:
+    response["Cache-Control"] = "no-store"
+    return centre_training.completions(current(request).account)
+
+
+@router.post("/me/child-centre-training/{module}", response=Result)
+def check(
+    request: HttpRequest, response: HttpResponse, module: centre_training.Module, payload: Answers
+) -> centre_training.Result:
+    response["Cache-Control"] = "no-store"
+    return centre_training.check(current(request).account, module, payload.edition, payload.answers)
+
+
+@router.delete("/me/child-centre-training/{module}", response={204: None})
+def clear(
+    request: HttpRequest, response: HttpResponse, module: centre_training.Module
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    centre_training.clear(current(request).account, module)
+    return Status(204, None)
