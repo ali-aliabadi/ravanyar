@@ -70,3 +70,24 @@ def test_goal_privacy_survives_account_boundaries_and_deletion(sign_in: Callable
     assert Client().delete("/api/me", **bearer(clinician)).status_code == 204
     assert not CareGoal.objects.filter(pk=entry).exists()
     assert get(ME, client).json()["items"] == []
+
+
+def test_preparation_only_opens_the_authors_existing_goals(sign_in: Callable[..., str]) -> None:
+    author, client, appointment = session(sign_in, 595, timedelta(hours=-2))
+    other, _, _ = session(sign_in, 597, timedelta(hours=-2))
+    created = post(f"{THERAPIST}/{appointment}", author, {"text": TEXT})
+    assert created.status_code == 201
+    old = Booking.objects.get(pk=appointment)
+    slot = Slot.objects.create(
+        therapist_id=old.slot.therapist_id, start_at=timezone.now() + timedelta(days=2)
+    )
+    upcoming = Booking.objects.create(client_id=old.client_id, slot=slot)
+    route = f"{THERAPIST}/{upcoming.pk}"
+    result = get(route, author)
+    assert result["Cache-Control"] == "no-store"
+    assert [item["id"] for item in result.json()["items"]] == [created.json()["id"]]
+    assert get(route, other).status_code == 404
+    assert get(route, client).status_code == 403
+    assert post(route, author, {"text": TEXT}).status_code == 409
+    Booking.objects.filter(pk=upcoming.pk).update(status="cancelled")
+    assert get(route, author).status_code == 409

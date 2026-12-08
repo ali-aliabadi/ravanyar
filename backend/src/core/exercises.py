@@ -64,6 +64,7 @@ def _sessions(therapist: Account) -> QuerySet[Booking]:
     require_role(therapist, Role.THERAPIST)
     return Booking.objects.filter(
         slot__therapist=therapist,
+        slot__therapist__is_active=True,
         slot__therapist__therapist_profile__status=Review.APPROVED,
         client__is_active=True,
     )
@@ -78,11 +79,18 @@ def recent_sessions(therapist: Account) -> QuerySet[Booking]:
     )
 
 
-def finished_session(therapist: Account, booking_id: UUID) -> Booking:
+def booked_session(therapist: Account, booking_id: UUID) -> Booking:
     booking = _sessions(therapist).select_related("slot", "client").filter(pk=booking_id).first()
     if booking is None:
         raise NotFoundError
-    if booking.status != BookingStatus.BOOKED or booking.slot.start_at > timezone.now() - SESSION:
+    if booking.status != BookingStatus.BOOKED:
+        raise WrongStateError
+    return booking
+
+
+def finished_session(therapist: Account, booking_id: UUID) -> Booking:
+    booking = booked_session(therapist, booking_id)
+    if booking.slot.start_at > timezone.now() - SESSION:
         raise WrongStateError
     return booking
 

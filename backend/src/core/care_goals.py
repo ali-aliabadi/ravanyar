@@ -14,7 +14,7 @@ from django.db.models import Q, QuerySet
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad
 from core.errors import NotFoundError
-from core.exercises import finished_session
+from core.exercises import booked_session, finished_session
 from core.models import Account, CareGoal, Purpose, Role
 from core.verification import require_role
 
@@ -96,7 +96,7 @@ def for_client(client: Account, number: int) -> tuple[list[Entry], int]:
 
 
 def for_session(therapist: Account, booking_id: UUID, number: int) -> tuple[list[Entry], int]:
-    booking = finished_session(therapist, booking_id)
+    booking = booked_session(therapist, booking_id)
     goals = CareGoal.objects.filter(
         booking__client=booking.client, booking__slot__therapist=therapist
     )
