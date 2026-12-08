@@ -5,10 +5,39 @@ const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت" 
 const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
 const PREFERENCES = "/me/explore-preferences";
 const PROGRESS = "/me/explore-progress";
+const QUESTIONS = [
+  {
+    source: "stress-questions",
+    question: "استرس در موقعیت‌های دشوار یعنی چه؟",
+    answer: "استرس واکنشی رایج به موقعیت‌های دشوار است و افراد آن را به شکل‌های متفاوتی تجربه می‌کنند. اگر کنار آمدن با آن سخت شده یا کارهای روزمره‌تان را مختل می‌کند، صحبت با یک متخصص می‌تواند کمک کند.",
+  },
+  {
+    source: "sleep-guide",
+    question: "برای منظم‌تر شدن خواب از کجا شروع کنم؟",
+    answer: "یک ساعت نسبتاً ثابت برای بیدار شدن انتخاب کنید و پیش از خواب زمانی را به آرام شدن اختصاص دهید. اگر مشکل خواب ادامه دارد یا روی زندگی روزمره اثر می‌گذارد، می‌توانید با پزشک مشورت کنید.",
+  },
+  {
+    source: "mental-health",
+    question: "سلامت روان چه ارتباطی با زندگی روزمره دارد؟",
+    answer: "سلامت روان بر کنار آمدن با فشارها، یادگیری، کار و ارتباط با دیگران اثر می‌گذارد. شرایط زندگی و پشتیبانی خانواده یا جامعه هم می‌توانند بر آن تأثیر بگذارند.",
+  },
+];
 
 export function resourceLink(resource, label) {
   return h("a", { class: "btn ghost small", href: resource.url, target: "_blank",
     rel: "noopener noreferrer", "aria-label": `باز کردن منبع ${resource.title}` }, label);
+}
+
+function learningQuestions(catalog) {
+  const entries = QUESTIONS.flatMap(({ source, question, answer }) => {
+    const resource = catalog.find((item) => item.id === source);
+    if (!resource) return [];
+    return [h("details", {}, h("summary", {}, question), h("div", { class: "stack" },
+      h("p", {}, answer), h("div", {}, resourceLink(resource, resource.publisher))))];
+  });
+  return entries.length && h("details", { class: "card" }, h("summary", {}, "پرسش‌های آموزشی"),
+    h("div", { class: "stack" }, entries,
+      h("div", {}, h("a", { class: "link", href: "#find" }, "یافتن درمانگر"))));
 }
 
 async function renderExplore(view) {
@@ -35,6 +64,8 @@ async function renderExplore(view) {
     api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
   ]);
   if (!resources.isConnected) return;
+  const questions = learningQuestions(catalog);
+  if (questions) preferences.before(questions);
   inputs.disabled = save.disabled = false;
   let saved = new Set(settings.topics);
   const progress = new Map(Object.entries(reading?.items ?? {}));
