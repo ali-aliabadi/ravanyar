@@ -83,9 +83,12 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     path = f"/api/me/bookings/{identity}/feedback"
     share = f"{path}/share"
     recipient = f"/api/therapist/bookings/{identity}/shared-feedback"
+    inbox = "/api/therapist/shared-feedback"
     app = Client()
     assert get(recipient, therapist).status_code == 404
     assert get(recipient, client).status_code == 403
+    assert get(inbox, client).status_code == 403
+    assert get(inbox, therapist).json()["items"] == []
     assert app.put(path, {"score": 4}, JSON, **bearer(client)).status_code == 204
     ready = get(share, client).json()
     approval = {key: ready[key] for key in ("version", "revision")}
@@ -96,6 +99,12 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     assert outdated.status_code == 422 and outdated.json() == {"detail": "outdated_version"}
     assert app.put(share, approval, JSON, **bearer(client)).status_code == 204
     assert app.put(path, {"score": 4}, JSON, **bearer(client)).status_code == 204
+    pending = get(inbox, therapist)
+    assert pending["Cache-Control"] == "no-store"
+    (row,) = pending.json()["items"]
+    assert set(row) == {"booking_id", "appointment_at", "acknowledged_at"}
+    assert row["booking_id"] == identity and row["acknowledged_at"] is None
+    assert get(inbox, other).json()["items"] == []
     received = get(recipient, therapist)
     assert received["Cache-Control"] == "no-store" and received.json()["score"] == 4
     acknowledgment = f"{recipient}/acknowledge"
@@ -104,12 +113,17 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     assert app.put(acknowledgment, grant, JSON, **bearer(therapist)).status_code == 204
     acknowledged_at = get(share, client).json()["acknowledged_at"]
     assert acknowledged_at is not None
+    assert get(inbox, therapist).json()["items"] == []
+    assert get(f"{inbox}?pending_only=false", therapist).json()["items"] == [
+        row | {"acknowledged_at": acknowledged_at}
+    ]
     assert app.put(acknowledgment, grant, JSON, **bearer(therapist)).status_code == 204
     assert get(share, client).json()["acknowledged_at"] == acknowledged_at
     assert get(recipient, other).status_code == 404
     assert AccessLog.objects.filter(purpose=Purpose.SHARED_SESSION_FEEDBACK).exists()
     assert app.put(path, {"score": 2}, JSON, **bearer(client)).status_code == 204
     assert get(recipient, therapist).status_code == 404
+    assert get(f"{inbox}?pending_only=false", therapist).json()["items"] == []
     stale = app.put(share, approval, JSON, **bearer(client))
     assert stale.status_code == 422 and stale.json() == {"detail": "outdated_version"}
     current = get(share, client).json()
@@ -122,5 +136,6 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     assert get(share, client).json()["acknowledged_at"] is None
     assert app.delete(share, **bearer(client)).status_code == 204
     assert get(recipient, therapist).status_code == 404
+    assert get(inbox, therapist).json()["items"] == []
     assert app.put(share, newer, JSON, **bearer(client)).status_code == 422
     assert get(path, client).json() == {"score": 2}

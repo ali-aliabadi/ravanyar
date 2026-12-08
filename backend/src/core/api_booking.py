@@ -4,14 +4,16 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
 from core import booking, booking_calendar, session_attendance, session_feedback
 from core.access import SESSION_FEEDBACK_SHARE_VERSION
 from core.auth import current
-from core.models import Booking, BookingStatus, Slot
+from core.models import Booking, BookingStatus, SessionFeedback, Slot
 
 router = Router()
 
@@ -216,6 +218,25 @@ def withdraw_feedback_share(
     response["Cache-Control"] = "no-store"
     session_feedback.withdraw(current(request).account, booking_id)
     return Status(204, None)
+
+
+class FeedbackInboxItem(Schema):
+    booking_id: UUID
+    appointment_at: datetime
+    acknowledged_at: datetime | None
+
+    @staticmethod
+    def resolve_appointment_at(row: SessionFeedback) -> datetime:
+        return row.booking.slot.start_at
+
+
+@router.get("/therapist/shared-feedback", response=list[FeedbackInboxItem])
+@paginate(PageNumberPagination, page_size=20)
+def feedback_inbox(
+    request: HttpRequest, response: HttpResponse, pending_only: bool = True
+) -> QuerySet[SessionFeedback]:
+    response["Cache-Control"] = "no-store"
+    return session_feedback.inbox(current(request).account, pending_only=pending_only)
 
 
 @router.get(
