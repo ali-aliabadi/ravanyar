@@ -11,7 +11,14 @@ from django.utils import timezone
 
 from core.crypto import blind_index
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
-from core.models import Account, CatalogProduct, ProductKind, ProviderListingReport, Role
+from core.models import (
+    Account,
+    CatalogProduct,
+    CatalogSeller,
+    ProductKind,
+    ProviderListingReport,
+    Role,
+)
 from core.verification import require_role
 
 SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
@@ -66,6 +73,8 @@ def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID
             provider_reviewed_at=None, provider_review_source="", quality_reviewed_at=None
         )
         product.provider_reports.all().delete()
+    if details.kind in SERVICE_KINDS:
+        fields["seller_profile_id"] = None
     CatalogProduct.objects.filter(pk=identity).update(**fields)
     return product.pk
 
@@ -93,7 +102,29 @@ def review_revision(product: CatalogProduct) -> str | None:
 def quality_review_revision(product: CatalogProduct) -> str | None:
     if product.kind in SERVICE_KINDS:
         return None
-    return _revision(product, "catalog-quality-review")
+    scope = "catalog-quality-review"
+    if product.seller_profile_id is not None:
+        scope += f":{product.seller_profile_id}"
+    return _revision(product, scope)
+
+
+@transaction.atomic
+def assign_seller(admin: Account, identity: UUID, seller: UUID | None) -> None:
+    require_role(admin, Role.ADMIN)
+    product = _lock(identity)
+    if product.kind in SERVICE_KINDS:
+        raise NotFoundError
+    if product.published_at is not None:
+        raise WrongStateError
+    if (
+        seller is not None
+        and not CatalogSeller.objects.filter(pk=seller, published_at__isnull=False).exists()
+    ):
+        raise NotFoundError
+    if product.seller_profile_id != seller:
+        product.seller_profile_id = seller
+        product.quality_reviewed_at = None
+        product.save(update_fields=["seller_profile", "quality_reviewed_at"])
 
 
 @transaction.atomic

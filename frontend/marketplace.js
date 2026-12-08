@@ -1,34 +1,17 @@
-import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
 import { renderLearningPacks } from "./learning-packs.js";
 import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
 import { listingPanel } from "./catalog-listing.js";
-import { renderCatalogSellers } from "./catalog-sellers.js";
+import { renderCatalogSellers, sellerAssignment } from "./catalog-sellers.js";
+import { KINDS, SERVICE_KINDS, product } from "./catalog-product.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
 const SERVICES = "/professional-services";
-const KINDS = { book: "کتاب", course: "دورهٔ آموزشی", tool: "ابزار آموزشی" };
-const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر", family: "خدمات مکمل خانواده" };
 const REVIEW_SOURCES = { "": "ثبت نشده", website: "وب‌سایت ارائه‌دهنده", registry: "فهرست عمومی حرفه‌ای" };
 const options = (labels) => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
 const learningLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/learning-packs" },
   admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار");
-
-function product(item, controls) {
-  return h("article", { class: "card stack" }, h("div", { class: "row" },
-    h("h2", { class: "grow", dir: "auto" }, item.title), item.sponsored && chip("تبلیغ", "warn")),
-  h("p", { class: "exercise-text", dir: "auto" }, item.description),
-  h("div", { class: "row" }, chip(KINDS[item.kind] ?? SERVICE_KINDS[item.kind]), h("small", { dir: "auto" }, item.seller_name),
-    item.price_rial !== null && h("strong", {}, item.price_rial === 0 ? "رایگان"
-      : `${fa(item.price_rial.toLocaleString("fa-IR"))} ریال`)),
-  item.provider_url && h("div", {}, h("a", { class: "btn ghost small", href: item.provider_url,
-    target: "_blank", rel: "noopener noreferrer" }, "وب‌سایت ارائه‌دهنده")),
-  item.provider_reviewed_at && h("small", { class: "muted" },
-    "بازبینی اطلاعات فهرست در ", h("time", { datetime: item.provider_reviewed_at }, faDate(item.provider_reviewed_at))),
-  item.quality_reviewed_at && h("small", { class: "muted" },
-    "بازبینی کیفیت معرفی محصول در ", h("time", { datetime: item.quality_reviewed_at }, faDate(item.quality_reviewed_at))),
-  controls);
-}
 
 const sellerLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/sellers" },
   admin ? "مدیریت صفحه‌های فروشندگان" : "ناشران و فروشندگان");
@@ -38,7 +21,7 @@ async function renderCatalog(view, client) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
-    services ? item.provider_listing_revision && providerReport(item) : client && addToCart(item.id)));
+    services ? item.provider_listing_revision && providerReport(item) : client && addToCart(item.id), !services));
   kind.addEventListener("change", () => busy(kind, () => load(1, kind.value ? { kind: kind.value } : {})));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
@@ -172,6 +155,7 @@ async function renderAdministration(view) {
       !published && h("button", { type: "button", class: "btn ghost small", onclick: () => draft(item) }, "ویرایش"), toggle),
     item.provider_review_revision && providerReview(item, () => refresh(page)),
     item.quality_review_revision && qualityReview(item, () => refresh(page)),
+    !published && !item.provider_review_revision && sellerAssignment(item, () => refresh(page)),
     item.provider_report_count > 0 && h("div", { class: "row" },
       chip(`${fa(item.provider_report_count)} گزارش`, "warn"), h("button", { type: "button", class: "btn ghost small",
         onclick: async (event) => {
@@ -214,6 +198,6 @@ export const marketplaceTab = { id: "marketplace", label: "فروشگاه", rend
   const [, page, identity] = location.hash.split("/");
   if (page === "learning-packs") return renderLearningPacks(view, admin, paymentSandbox);
   if (client && page === "cart") return renderMarketplaceCart(view);
-  if (page === "sellers") return renderCatalogSellers(view, admin, identity);
+  if (page === "sellers") return renderCatalogSellers(view, { admin, client, identity });
   return admin ? renderAdministration(view) : renderCatalog(view, client);
 } };

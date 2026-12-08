@@ -3,6 +3,7 @@ from uuid import uuid4
 from django.db import models
 
 from core.models.accounts import Account
+from core.models.catalog_seller import CatalogSeller
 
 
 class ProductKind(models.TextChoices):
@@ -27,6 +28,9 @@ class CatalogProduct(models.Model):
     provider_reviewed_at = models.DateTimeField(null=True)
     provider_review_source = models.CharField(max_length=12, blank=True, default="")
     quality_reviewed_at = models.DateTimeField(null=True)
+    seller_profile = models.ForeignKey(
+        CatalogSeller, on_delete=models.SET_NULL, null=True, blank=True
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
 

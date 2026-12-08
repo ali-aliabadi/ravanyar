@@ -39,7 +39,11 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     assert post(publish, client).status_code == 403
     assert post(publish, admin).status_code == 204
     (default,) = get(PUBLIC, client).json()["items"]
-    assert default == fields | {"id": identity, "quality_reviewed_at": None}
+    assert default == fields | {
+        "id": identity,
+        "quality_reviewed_at": None,
+        "seller_profile_id": None,
+    }
     assert get(f"{PUBLIC}?kind=course", client).json()["items"] == []
     assert get(f"{PUBLIC}?kind=book", client).json()["count"] == 1
     app = Client()
