@@ -13,6 +13,7 @@ from core.tests.test_call_integration import get, post
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 ADMIN = "/api/admin/learning-packs"
 PURCHASES = "/api/me/learning-pack-purchases"
+REVIEW = "/api/admin/learning-pack-payment-reviews"
 MERCHANT = "00000000-0000-0000-0000-000000000107"
 RETURN = "https://ravanyar.example/"
 AUTHORITY = "S" + "r" * 35
@@ -94,6 +95,7 @@ def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     assert pack.encode() not in bytes(row.offer_ct)
     assert row.reference_ct is not None and REFERENCE.encode() not in bytes(row.reference_ct)
     assert LESSON not in get(path, client).content.decode()
+    assert post(f"{REVIEW}/{identity}", admin).status_code == 404
     assert get(f"{path}/lesson", client).json()["text"] == LESSON
     assert get(f"{path}/lesson", other).status_code == 404
 
@@ -137,3 +139,21 @@ def test_checkout_keeps_the_reference_when_the_published_offer_is_withdrawn(
     assert result["status"] == "review" and result["reference"] == REFERENCE
     assert result["access_until"] is None
     assert get(f"{path}/lesson", client).status_code == 404
+    assert get(REVIEW, client).status_code == 403
+    assert post(f"{REVIEW}/{identity}", client).status_code == 403
+    queued = get(REVIEW, admin)
+    assert queued["Cache-Control"] == "no-store"
+    (item,) = queued.json()["items"]
+    assert item["id"] == identity and item["verified_at"]
+    assert set(item) == {"id", "verified_at"}
+    assert get(path, client).json()["reviewed_at"] is None
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        assert post(f"{REVIEW}/{identity}", admin).status_code == 204
+        acknowledged = get(path, client).json()["reviewed_at"]
+        assert acknowledged
+        assert post(f"{REVIEW}/{identity}", admin).status_code == 204
+        assert get(REVIEW, admin).json()["items"] == []
+        receipt = get(path, client).json()
+        assert receipt["reviewed_at"] == acknowledged
+        assert receipt["status"] == "review" and receipt["access_until"] is None
+        assert get(f"{path}/lesson", client).status_code == 404
