@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "روان‌یار",
+  "short_name": "روان‌یار",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f1ea",
+  "theme_color": "#354267",
+  "icons": [
+    { "src": "/images/app-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/images/app-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
