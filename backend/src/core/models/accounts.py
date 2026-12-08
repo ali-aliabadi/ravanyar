@@ -25,6 +25,7 @@ class Account(AbstractBaseUser):
     wrapped_key = models.BinaryField(null=True)
     # SPEC-0004: an optional first name a client shows the therapist they book; data key.
     name_ct = models.BinaryField(null=True)
+    explore_topics_ct = models.BinaryField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True)
 
@@ -83,6 +84,7 @@ class Purpose(models.TextChoices):
     JOURNAL = "journal"
     JOURNAL_SHARE = "journal_share"
     EXERCISE = "exercise"
+    EXPLORE = "explore"
 
 
 class Decision(models.TextChoices):

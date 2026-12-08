@@ -8,7 +8,7 @@ from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import exercises
 from core.auth import current
-from core.resources import CATALOG, Resource, ResourceId
+from core.resources import Resource, ResourceId
 
 router = Router()
 Page = Annotated[int, Field(ge=1)]
@@ -48,11 +48,6 @@ class AssignIn(Schema):
 
 class CompletionIn(Schema):
     complete: StrictBool
-
-
-@router.get("/resources", response=list[Resource])
-def catalog(request: HttpRequest) -> list[Resource]:
-    return list(CATALOG.values())
 
 
 @router.get("/therapist/exercises/sessions", response=list[SessionOut])

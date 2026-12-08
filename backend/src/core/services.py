@@ -162,6 +162,7 @@ def delete_account(account: Account) -> None:
             wrapped_key=None,
             phone_ct=None,
             name_ct=None,
+            explore_topics_ct=None,
             phone_index=None,
             is_active=False,
             deleted_at=now,
