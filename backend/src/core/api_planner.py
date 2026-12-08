@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Annotated
 from uuid import UUID
 
@@ -50,6 +50,11 @@ class CompletionIn(Schema):
     complete: StrictBool
 
 
+class ReminderIn(Schema):
+    at: Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+    minutes_before: Annotated[int, Field(strict=True, ge=0, le=1440)]
+
+
 class AppointmentOut(Schema):
     start_at: datetime
 
@@ -82,6 +87,17 @@ def tasks(
     response["Cache-Control"] = "no-store"
     items, count = planner.page(current(request).account, page, week)
     return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
+
+
+@router.post("/me/planner/tasks/{task_id}/calendar")
+def calendar(request: HttpRequest, task_id: UUID, payload: ReminderIn) -> HttpResponse:
+    event = planner.calendar(
+        current(request).account, task_id, time.fromisoformat(payload.at), payload.minutes_before
+    )
+    response = HttpResponse(event, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="reminder.ics"'
+    return response
 
 
 @router.post("/me/planner/tasks", response={201: TaskId})

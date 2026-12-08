@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -124,3 +124,30 @@ def test_daily_occurrences_respect_the_window_and_keep_their_cadence(
         True,
         "daily",
     )
+
+
+def test_planner_calendar_exports_only_a_private_reminder(sign_in: Callable[..., str]) -> None:
+    app = Client()
+    owner, other = [bearer(sign_in(make_phone(number))) for number in (724, 725)]
+    tehran = ZoneInfo("Asia/Tehran")
+    day = timezone.localdate(timezone=tehran) + timedelta(days=2)
+    task = app.post(PATH, {"title": TITLE, "due_on": day.isoformat()}, JSON, **owner).json()["id"]
+    access = f"{PATH}/{task}/calendar"
+    data = {"at": "09:30", "minutes_before": 15}
+    assert app.post(access, data, JSON, **other).status_code == 404
+    assert app.post(access, data | {"at": "25:00"}, JSON, **owner).status_code == 422
+    export = app.post(access, data, JSON, **owner)
+    assert export.status_code == 200
+    assert export["Cache-Control"] == "no-store"
+    assert export["Content-Disposition"] == 'attachment; filename="reminder.ics"'
+    result = export.content.decode()
+    start = datetime.combine(day, time(9, 30), tzinfo=tehran).astimezone(UTC)
+    assert f"DTSTART:{start:%Y%m%dT%H%M%SZ}\r\n" in result
+    assert "SUMMARY:Planner reminder\r\n" in result and "TRIGGER:-PT15M\r\n" in result
+    assert TITLE not in result
+    assert (
+        app.put(f"{PATH}/{task}/completion", {"complete": True}, JSON, **owner).status_code == 204
+    )
+    assert app.post(access, data, JSON, **owner).status_code == 409
+    undated = app.post(PATH, {"title": TITLE}, JSON, **owner).json()["id"]
+    assert app.post(f"{PATH}/{undated}/calendar", data, JSON, **owner).status_code == 409

@@ -9,14 +9,18 @@ _TEHRAN = ZoneInfo("Asia/Tehran")
 _HORIZON = timedelta(days=60)
 
 
+def at_tehran_time(day: date, local_time: time) -> datetime:
+    return datetime.combine(day, local_time, tzinfo=_TEHRAN)
+
+
 def agenda_bounds(start: date) -> tuple[datetime, datetime, datetime]:
     if not 2 <= start.year <= 9998:
         raise BadDeadlineError
     end = start + timedelta(days=7)
     return (
-        datetime.combine(start - _HORIZON, time.min, tzinfo=_TEHRAN),
-        datetime.combine(start, time.min, tzinfo=_TEHRAN),
-        datetime.combine(end, time.min, tzinfo=_TEHRAN),
+        at_tehran_time(start - _HORIZON, time.min),
+        at_tehran_time(start, time.min),
+        at_tehran_time(end, time.min),
     )
 
 

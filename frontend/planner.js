@@ -1,8 +1,25 @@
-import { api, busy, chip, confirmAction, faDay, faTime, field, h, tehranDay } from "./lib.js";
+import { api, busy, chip, confirmAction, download, faDay, faTime, field, h, tehranDay } from "./lib.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
+
+function calendarReminder(path) {
+  const at = h("input", { type: "time", required: true });
+  const offset = h("select", {}, h("option", { value: 0 }, "در زمان انتخاب‌شده"),
+    h("option", { value: 15 }, "۱۵ دقیقه قبل"), h("option", { value: 30 }, "۳۰ دقیقه قبل"),
+    h("option", { value: 60 }, "یک ساعت قبل"));
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "دریافت فایل تقویم");
+  const form = h("form", { class: "stack" }, field("ساعت یادآوری (تهران)", at),
+    field("زمان اعلان تقویم", offset), h("div", {}, save));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    busy(save, () => download(`${path}/calendar`, "reminder.ics", {
+      method: "POST", body: { at: at.value, minutes_before: Number(offset.value) },
+    }));
+  });
+  return h("details", {}, h("summary", {}, "یادآور تقویم"), form);
+}
 
 function agendaList({ appointments, exercises }) {
   const rows = appointments.map(({ start_at }) => ({
@@ -158,7 +175,8 @@ async function renderPlanner(view) {
         item.series_id && chip(item.cadence === "daily" ? "روزانه" : "هفتگی"),
         item.complete && chip("انجام‌شده", "ok")),
       item.due_on && h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
-      h("div", { class: "row" }, status, edit, remove, stop)));
+      h("div", { class: "row" }, status, edit, remove, stop),
+      !item.complete && item.due_on && item.due_on >= tehranDay(Date.now()) && calendarReminder(path)));
   }
 
   async function load(number) {
