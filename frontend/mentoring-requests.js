@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
+import { api, busy, chip, confirmAction, download, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
 import { MENTORING_TOPICS } from "./academic-mentors.js";
 
 const STATUS = {
@@ -59,7 +59,9 @@ export async function renderMentoringRequests(view, role) {
       h("time", { datetime: item.created_at }, faDateTime(item.created_at)),
       item.proposed_start && h("time", { datetime: item.proposed_start },
         `${faDay(item.proposed_start)}، ساعت ${faTime(item.proposed_start)} تهران`)),
-    item.confirmed_at ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]), actions(item, page)));
+    item.confirmed_at ? chip("زمان تأییدشده", "ok") : chip(...STATUS[item.status]),
+    item.confirmed_at && Date.parse(item.proposed_start) > Date.now() && calendarButton(item.id),
+    actions(item, page)));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
@@ -68,6 +70,13 @@ export async function renderMentoringRequests(view, role) {
       page * SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
   await load();
+}
+
+function calendarButton(identity) {
+  const path = `/mentoring-requests/${encodeURIComponent(identity)}/calendar`;
+  return h("div", { class: "meta" }, h("button", { class: "btn ghost small", type: "button",
+    onclick: (event) => busy(event.currentTarget, () => download(path, "academic-session.ics")) }, "افزودن به تقویم"),
+  h("small", {}, "در صورت لغو، رویداد را از تقویم خود پاک کنید."));
 }
 
 function scheduleAction(label, message, path, start, refresh) {

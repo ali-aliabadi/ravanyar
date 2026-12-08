@@ -54,6 +54,15 @@ class LearnerRequestOut(MentorRequestOut):
         return ""
 
 
+@router.get("/mentoring-requests/{identity}/calendar")
+def calendar(request: HttpRequest, identity: UUID) -> HttpResponse:
+    content = mentoring_requests.calendar(current(request).account, identity)
+    response = HttpResponse(content, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="academic-session.ics"'
+    return response
+
+
 @router.get("/me/mentoring-requests", response=list[LearnerRequestOut])
 @paginate(PageNumberPagination, page_size=20)
 def sent(request: HttpRequest, response: HttpResponse) -> QuerySet[MentorRequest]:
