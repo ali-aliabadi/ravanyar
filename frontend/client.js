@@ -2,7 +2,7 @@
 // SPEC-0004: book one of their free times, and see or cancel your bookings.
 // The search text says what someone needs help with: it stays in memory, never in the URL.
 import {
-  SPECIALTIES, api, busy, byDay, chip, confirmAction, fa, faDay, faTime, h, specialtyNames, toast, toman,
+  SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDay, faTime, h, specialtyNames, toast, toman,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { renderPaymentReceipts } from "./payment-receipts.js";
@@ -199,6 +199,14 @@ async function renderBookings(view, ctx) {
     if (!await confirmAction("لغو جلسه", `جلسهٔ ${when(b.start_at)} لغو شود؟`, "لغو جلسه")) return;
     busy(btn, async () => { await api("POST", `/bookings/${b.id}/cancel`); await ctx.rerender(); toast("جلسه لغو شد.", true); });
   } }, "لغو");
+  const exportCalendar = (b) => h("button", { class: "btn ghost small", type: "button",
+    onclick: async (event) => {
+      const button = event.currentTarget;
+      const confirmed = await confirmAction("دریافت فایل تقویم",
+        "فایل فقط زمان نوبت را دارد. اگر نوبت عوض شود، باید تقویم خود را دستی به‌روز کنید.", "دریافت فایل");
+      if (!confirmed || !button.isConnected) return;
+      await busy(button, () => download(`/me/bookings/${encodeURIComponent(b.id)}/calendar`, "appointment.ics"));
+    } }, "فایل تقویم");
   view.replaceChildren(
     h("div", { class: "hero" }, h("h1", {}, "نوبت‌های من"),
       (ctx.paymentSandbox || me.has_sandbox_receipts) && h("div", {},
@@ -212,6 +220,7 @@ async function renderBookings(view, ctx) {
           !callOpen(b.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
           new Date(b.start_at) > now && h("button", { class: "btn ghost small",
             onclick: () => { location.hash = `find/${b.therapist_id}/move/${b.id}`; } }, "جابه‌جایی"),
+          new Date(b.start_at) > now && exportCalendar(b),
           new Date(b.start_at) > now && cancel(b)))))
         : h("div", { class: "stack" }, h("p", { class: "muted" }, "جلسهٔ رزرو شده‌ای ندارید."),
           h("button", { class: "btn primary", onclick: () => { location.hash = "find"; } }, "یافتن درمانگر"))),
