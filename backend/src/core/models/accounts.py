@@ -32,6 +32,7 @@ class Account(AbstractBaseUser):
     trusted_contact_ct = models.BinaryField(null=True)
     marketplace_cart_ct = models.BinaryField(null=True)
     centre_training_ct = models.BinaryField(null=True)
+    service_shortlist_ct = models.BinaryField(null=True)
     appointment_sms_hours = models.PositiveSmallIntegerField(
         default=24, choices=((2, "2"), (24, "24"))
     )
@@ -95,6 +96,7 @@ class Purpose(models.TextChoices):
     MARKETPLACE_CART = "marketplace_cart"
     MARKETPLACE_ORDER = "marketplace_order"
     CENTRE_TRAINING = "centre_training"
+    SERVICE_SHORTLIST = "service_shortlist"
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder
     SESSION_NOTE = "session_note"  # SPEC-0005: a therapist reads a session's transcript or draft
     JOURNAL = "journal"

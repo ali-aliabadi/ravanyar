@@ -191,6 +191,7 @@ def delete_account(account: Account) -> None:
             trusted_contact_ct=None,
             marketplace_cart_ct=None,
             centre_training_ct=None,
+            service_shortlist_ct=None,
             appointment_sms_hours=24,
             phone_index=None,
             is_active=False,

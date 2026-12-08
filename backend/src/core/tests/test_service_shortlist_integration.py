@@ -1,0 +1,73 @@
+from collections.abc import Callable
+
+import pytest
+from django.test import Client
+from django.utils import timezone
+
+from core.crypto import blind_index
+from core.models import AccessLog, Account, CatalogProduct, Purpose
+from core.tests.conftest import bearer, make_phone
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+PATH = "/api/me/service-shortlist"
+DIRECTORY = "/api/professional-services"
+
+
+def test_shortlist_keeps_only_current_public_details_and_is_owner_private(
+    sign_in: Callable[..., str],
+) -> None:
+    phone = make_phone(1110)
+    owner = bearer(sign_in(phone, role="therapist"))
+    other = bearer(sign_in(make_phone(1111)))
+    admin_phone = make_phone(1112)
+    admin = bearer(sign_in(admin_phone))
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    http = Client()
+    service = CatalogProduct.objects.create(
+        title="Synthetic service",
+        description="Synthetic service description",
+        seller_name="Synthetic provider",
+        kind="family",
+        published_at=timezone.now(),
+        provider_url="https://example.test/start",
+    )
+    book = CatalogProduct.objects.create(title="Synthetic book", kind="book")
+    path = f"{PATH}/{service.pk}"
+    revision = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    payload = {"revision": revision}
+    assert http.get(PATH).status_code == 401
+    assert http.get(PATH, **admin).status_code == 403
+    assert http.put(f"{PATH}/{book.pk}", payload, "application/json", **owner).status_code == 404
+    assert http.put(path, payload, "application/json", **owner).status_code == 204
+    assert http.put(path, payload, "application/json", **owner).status_code == 204
+    response = http.get(PATH, **owner)
+    assert response["Cache-Control"] == "no-store"
+    saved = response.json()
+    assert len(saved) == 1
+    assert saved[0]["listing"]["title"] == service.title
+    assert http.get(PATH, **other).json() == []
+    assert http.delete(path, **other).status_code == 204
+    assert http.get(PATH, **owner).json() == saved
+    account = Account.objects.get(phone_index=blind_index(phone))
+    assert account.service_shortlist_ct is not None
+    assert str(service.pk).encode() not in bytes(account.service_shortlist_ct)
+    assert AccessLog.objects.filter(
+        subject=account, actor=account, purpose=Purpose.SERVICE_SHORTLIST
+    ).exists()
+    CatalogProduct.objects.filter(pk=service.pk).update(provider_url="https://example.test/updated")
+    assert http.get(PATH, **owner).json() == [{"id": str(service.pk), "listing": None}]
+    assert http.put(path, payload, "application/json", **owner).status_code == 409
+    current = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    assert http.put(path, {"revision": current}, "application/json", **owner).status_code == 204
+    assert http.get(PATH, **owner).json()[0]["listing"]["provider_url"].endswith("/updated")
+    CatalogProduct.objects.filter(pk=service.pk).update(published_at=None)
+    assert http.get(PATH, **owner).json() == [{"id": str(service.pk), "listing": None}]
+    assert http.delete(path, **owner).status_code == 204
+    assert http.delete(path, **owner).status_code == 204
+    account.refresh_from_db()
+    assert account.service_shortlist_ct is None
+    CatalogProduct.objects.filter(pk=service.pk).update(published_at=timezone.now())
+    assert http.put(path, {"revision": current}, "application/json", **owner).status_code == 204
+    assert http.delete("/api/me", **owner).status_code == 204
+    account.refresh_from_db()
+    assert account.service_shortlist_ct is None and account.wrapped_key is None

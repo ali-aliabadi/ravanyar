@@ -21,6 +21,7 @@ from core.api_record import router as record_router
 from core.api_referrals import router as referrals_router
 from core.api_resources import router as resources_router
 from core.api_search import router as search_router
+from core.api_service_shortlist import router as service_shortlist_router
 from core.api_verification import router as verification_router
 from core.api_workplace_programs import router as workplace_programs_router
 from core.api_workshop_agenda import router as workshop_agenda_router
@@ -53,6 +54,7 @@ api.add_router("", workshop_breakouts_router)
 api.add_router("", workshop_checkout_router)
 api.add_router("", workshop_discussion_router)
 api.add_router("", marketplace_router)
+api.add_router("", service_shortlist_router)
 api.add_router("", marketplace_orders_router)
 api.add_router("", learning_packs_router)
 api.add_router("", learning_pack_checkout_router)

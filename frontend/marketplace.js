@@ -5,6 +5,7 @@ import { listingPanel } from "./catalog-listing.js";
 import { renderCatalogSellers, sellerAssignment } from "./catalog-sellers.js";
 import { CONTACT_MODES, KINDS, SERVICE_KINDS, SERVICE_MODES, product } from "./catalog-product.js";
 import { renderOrderDrafts, renderOrderReceipt } from "./marketplace-orders.js";
+import { renderServiceShortlist, saveService } from "./service-shortlist.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
@@ -23,8 +24,8 @@ async function renderCatalog(view, client) {
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const mode = h("select", {}, h("option", { value: "" }, "همهٔ شیوه‌ها"), options(CONTACT_MODES));
   const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
-    services ? item.provider_listing_revision && providerReport(item) : client && addToCart(item.id), !services),
-  services ? "خدمتی با این فیلترها پیدا نشد." : undefined);
+    services ? item.provider_listing_revision && h("div", { class: "stack" }, saveService(item), providerReport(item))
+      : client && addToCart(item.id), !services), services ? "خدمتی با این فیلترها پیدا نشد." : undefined);
   function filter(event) {
     const filters = {};
     if (kind.value) filters.kind = kind.value;
@@ -36,6 +37,7 @@ async function renderCatalog(view, client) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
       services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false), !services && sellerLink(false),
+    services && h("a", { class: "btn ghost small", href: "#marketplace/services/saved" }, "خدمات ذخیره‌شده"),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
     h("div", { class: services ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
       services && field("شیوهٔ دریافت خدمت", mode)), list);
@@ -220,5 +222,6 @@ export const marketplaceTab = { id: "marketplace", label: "فروشگاه", rend
     return renderOrderDrafts(view, identity, paymentSandbox);
   }
   if (page === "sellers") return renderCatalogSellers(view, { admin, client, identity });
+  if (!admin && page === "services" && identity === "saved") return renderServiceShortlist(view);
   return admin ? renderAdministration(view) : renderCatalog(view, client);
 } };
