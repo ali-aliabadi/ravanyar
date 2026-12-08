@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, faDateTime, h } from "./lib.js";
+import { api, busy, chip, confirmAction, faDateTime, faDay, faTime, field, h, tehranIso } from "./lib.js";
 import { MENTORING_TOPICS } from "./academic-mentors.js";
 
 const STATUS = {
@@ -12,7 +12,7 @@ export async function renderMentoringRequests(view, role) {
   const path = inbox ? "/therapist/mentoring-requests" : "/me/mentoring-requests";
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "درخواست‌های آموزشی"),
-    h("p", {}, "پاسخ راهنما آمادگی اولیه برای جلسه را نشان می‌دهد."),
+    h("p", {}, "زمان پیشنهادی راهنما برای هماهنگی اولیهٔ جلسه است."),
     h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی")), panel);
   let latest = 0;
   function actions(item, page) {
@@ -24,6 +24,11 @@ export async function renderMentoringRequests(view, role) {
           if (panel.isConnected) await load(page);
         }) }, label);
       return h("div", { class: "row" }, reply(true, "اعلام آمادگی"), reply(false, "رد درخواست"));
+    }
+    if (inbox && item.status === "accepted") {
+      return proposalForm(item.proposed_start, `${target}/proposal`, async () => {
+        if (panel.isConnected) await load(page);
+      });
     }
     if (!inbox && (item.status === "pending" || item.status === "accepted")) {
       const label = "پس گرفتن درخواست";
@@ -43,7 +48,9 @@ export async function renderMentoringRequests(view, role) {
     if (request !== latest || !panel.isConnected) return;
     const rows = items.map((item) => h("li", {}, h("div", { class: "meta" },
       h("strong", {}, MENTORING_TOPICS[item.topic]), item.mentor_name && h("small", {}, item.mentor_name),
-      h("time", { datetime: item.created_at }, faDateTime(item.created_at))),
+      h("time", { datetime: item.created_at }, faDateTime(item.created_at)),
+      item.proposed_start && h("time", { datetime: item.proposed_start },
+        `زمان پیشنهادی ${faDay(item.proposed_start)}، ساعت ${faTime(item.proposed_start)} تهران`)),
     chip(...STATUS[item.status]), actions(item, page)));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
@@ -53,4 +60,21 @@ export async function renderMentoringRequests(view, role) {
       page * SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
   await load();
+}
+
+function proposalForm(existing, path, refresh) {
+  const start = h("input", { type: "datetime-local", required: true });
+  const save = h("button", { class: "btn ghost small", type: "submit" }, "ارسال زمان پیشنهادی");
+  const clear = existing && h("button", { class: "btn ghost small", type: "button",
+    onclick: (event) => busy(event.currentTarget, () => send(null)) }, "حذف زمان پیشنهادی");
+  async function send(value) {
+    await api("PUT", path, { start_at: value });
+    await refresh();
+  }
+  return h("details", {}, h("summary", {}, existing ? "تغییر زمان پیشنهادی" : "پیشنهاد زمان"),
+    h("form", { class: "stack", onsubmit: (event) => {
+      event.preventDefault();
+      const value = start.value;
+      busy(save, () => send(tehranIso(value.slice(0, 10), value.slice(11, 16))));
+    } }, field("زمان پیشنهادی (تهران)", start), h("div", { class: "row" }, save, clear)));
 }

@@ -1,12 +1,14 @@
 """Non-clinical meeting inquiries between a learner and a listed mentor."""
 
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Q, QuerySet
+from django.utils import timezone
 
 from core import mentoring
-from core.errors import NotFoundError, WrongStateError
+from core.errors import BadTimeError, NotFoundError, WrongStateError
 from core.models import Account, MentoringTopic, MentorRequest, MentorRequestStatus, Role
 from core.verification import require_role
 
@@ -79,6 +81,23 @@ def reply(mentor: Account, identity: UUID, accepted: bool) -> None:
 
 
 @transaction.atomic
+def propose(mentor: Account, identity: UUID, start: datetime | None) -> None:
+    inbox = received(mentor)
+    if not Account.objects.select_for_update().filter(pk=mentor.pk, is_active=True).exists():
+        raise NotFoundError
+    request = _locked(inbox, identity)
+    if request.status != MentorRequestStatus.ACCEPTED:
+        raise WrongStateError
+    if start is not None:
+        _listed(mentor.pk, MentoringTopic(request.topic))
+        now = timezone.now()
+        if not now < start <= now + timedelta(days=60):
+            raise BadTimeError
+    request.proposed_start = start
+    request.save(update_fields=["proposed_start"])
+
+
+@transaction.atomic
 def withdraw(learner: Account, identity: UUID) -> None:
     request = _locked(sent(learner), identity)
     if request.status == MentorRequestStatus.WITHDRAWN:
@@ -86,7 +105,8 @@ def withdraw(learner: Account, identity: UUID) -> None:
     if request.status not in OPEN:
         raise WrongStateError
     request.status = MentorRequestStatus.WITHDRAWN
-    request.save(update_fields=["status"])
+    request.proposed_start = None
+    request.save(update_fields=["status", "proposed_start"])
 
 
 def forget(account: Account) -> None:

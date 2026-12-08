@@ -5,7 +5,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StrictBool
+from pydantic import AwareDatetime, StrictBool
 
 from core import mentoring_requests
 from core.auth import current
@@ -23,6 +23,10 @@ class ReplyIn(Schema):
     accepted: StrictBool
 
 
+class ProposalIn(Schema):
+    start_at: AwareDatetime | None
+
+
 class RequestId(Schema):
     id: UUID
 
@@ -31,6 +35,7 @@ class MentorRequestOut(RequestId):
     topic: MentoringTopic
     status: MentorRequestStatus
     created_at: datetime
+    proposed_start: datetime | None
 
 
 class LearnerRequestOut(MentorRequestOut):
@@ -73,4 +78,10 @@ def received(request: HttpRequest, response: HttpResponse) -> QuerySet[MentorReq
 @router.post("/therapist/mentoring-requests/{identity}/reply", response={204: None})
 def reply(request: HttpRequest, identity: UUID, payload: ReplyIn) -> Status[None]:
     mentoring_requests.reply(current(request).account, identity, payload.accepted)
+    return Status(204, None)
+
+
+@router.put("/therapist/mentoring-requests/{identity}/proposal", response={204: None})
+def propose(request: HttpRequest, identity: UUID, payload: ProposalIn) -> Status[None]:
+    mentoring_requests.propose(current(request).account, identity, payload.start_at)
     return Status(204, None)
