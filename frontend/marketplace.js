@@ -1,4 +1,5 @@
 import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
+import { renderLearningPacks } from "./learning-packs.js";
 
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
@@ -7,6 +8,8 @@ const PAGE_SIZE = 20;
 const KINDS = { book: "کتاب", course: "دورهٔ آموزشی", tool: "ابزار آموزشی" };
 const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر", family: "خدمات مکمل خانواده" };
 const options = (labels) => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
+const learningLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/learning-packs" },
+  admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار");
 
 function product(item, controls) {
   return h("article", { class: "card stack" }, h("div", { class: "row" },
@@ -44,7 +47,7 @@ async function renderCatalog(view) {
   kind.addEventListener("change", () => busy(kind, () => load(1, kind.value)));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
     h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
-      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده")),
+      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false)),
     h("div", { class: "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind)), list);
   await load(1);
 }
@@ -68,7 +71,7 @@ async function renderAdministration(view) {
     field("نام عمومی فروشنده یا ارائه‌دهنده", seller), field("گروه فهرست", kind), providerField, field("قیمت (ریال)", price),
     h("div", { class: "checks" }, h("label", {}, sponsor, "محصول تبلیغاتی")), h("div", { class: "row" }, save, reset));
   const editor = h("details", { class: "card" }, caption, form);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه")), editor, list);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true)), editor, list);
   let editing = "";
 
   function syncProvider() {
@@ -131,5 +134,8 @@ async function renderAdministration(view) {
   await load(1);
 }
 
-export const marketplaceTab = { id: "marketplace", label: "فروشگاه",
-  render: (view, { me }) => me.role === "admin" ? renderAdministration(view) : renderCatalog(view) };
+export const marketplaceTab = { id: "marketplace", label: "فروشگاه", render(view, { me }) {
+  const admin = me.role === "admin";
+  if (location.hash === "#marketplace/learning-packs") return renderLearningPacks(view, admin);
+  return admin ? renderAdministration(view) : renderCatalog(view);
+} };
