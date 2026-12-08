@@ -5,7 +5,8 @@ import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
 
-from core.models import WorkshopCheckout, WorkshopRegistration
+from core.crypto import blind_index
+from core.models import Account, Role, WorkshopCheckout, WorkshopRegistration
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
@@ -125,3 +126,38 @@ def test_expired_or_withdrawn_checkout_can_never_overbook(
     assert post(PATH, other, quote).status_code == 409
     assert post(f"{PATH}/{second}/verify", other).json()["status"] == "review"
     assert not WorkshopRegistration.objects.exists()
+
+
+@override_settings(PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=RETURN)
+def test_only_admins_acknowledge_unmatched_workshop_payments(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, buyer, other, publish, quote = listing(sign_in)
+    admin_phone = make_phone(907)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    monkeypatch.setattr("core.zarinpal.request_payment", lambda *_args: AUTHORITY)
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda *_args: REFERENCE)
+    identity = post(PATH, buyer, quote).json()["id"]
+    path = f"{PATH}/{identity}"
+    queue = "/api/admin/workshop-payment-reviews"
+    assert get(queue, admin).json()["items"] == []
+    assert post(f"{queue}/{identity}", admin).status_code == 404
+    assert Client().delete(publish, **bearer(organizer)).status_code == 204
+    assert post(f"{path}/verify", buyer).json()["status"] == "review"
+    assert get(queue, other).status_code == 403
+    assert post(f"{queue}/{identity}", organizer).status_code == 403
+    response = get(queue, admin)
+    assert response["Cache-Control"] == "no-store"
+    (item,) = response.json()["items"]
+    assert set(item) == {"id", "verified_at"} and item["id"] == identity and item["verified_at"]
+    assert get(path, buyer).json()["reviewed_at"] is None
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        assert post(f"{queue}/{identity}", admin).status_code == 204
+        reviewed = get(path, buyer).json()
+        assert reviewed["status"] == "review" and reviewed["reviewed_at"]
+        assert post(f"{queue}/{identity}", admin).status_code == 204
+        assert get(path, buyer).json() == reviewed
+        assert get(queue, admin).json()["items"] == []
+        assert get(path, admin).status_code == 403
+        assert not WorkshopRegistration.objects.exists()

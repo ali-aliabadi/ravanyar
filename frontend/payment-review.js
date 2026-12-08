@@ -1,19 +1,22 @@
 import { api, busy, fa, faDateTime, h } from "./lib.js";
 
 const APPOINTMENTS = "/admin/payment-reviews";
-const LEARNING = "/admin/learning-pack-payment-reviews";
+const SECTIONS = [
+  ["", "نوبت‌ها", APPOINTMENTS],
+  ["/packs", "بسته‌های آموزشی", "/admin/learning-pack-payment-reviews"],
+  ["/workshops", "کارگاه‌ها", "/admin/workshop-payment-reviews"],
+];
 const PAGE_SIZE = 20;
 
 async function renderReviews(view) {
-  const learning = location.hash.split("/")[1] === "packs";
-  const path = learning ? LEARNING : APPOINTMENTS;
+  const section = SECTIONS.find(([suffix]) => location.hash === `#payment-reviews${suffix}`) ?? SECTIONS[0];
+  const path = section[2];
   const body = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "بررسی پرداخت آزمایشی"),
-    h("div", { class: "row" },
-      h("a", { class: `btn ${learning ? "ghost" : "primary"} small`, href: "#payment-reviews",
-        "aria-current": !learning ? "page" : undefined }, "نوبت‌ها"),
-      h("a", { class: `btn ${learning ? "primary" : "ghost"} small`, href: "#payment-reviews/packs",
-        "aria-current": learning ? "page" : undefined }, "بسته‌های آموزشی"))), body);
+    h("div", { class: "row" }, SECTIONS.map(([suffix, label, endpoint]) => h("a", {
+      class: `btn ${path === endpoint ? "primary" : "ghost"} small`, href: `#payment-reviews${suffix}`,
+      "aria-current": path === endpoint ? "page" : undefined,
+    }, label)))), body);
   let latest = 0;
   async function load(page) {
     const request = ++latest;
@@ -27,8 +30,8 @@ async function renderReviews(view) {
         if (body.isConnected) await load(page);
       }));
       return h("li", {}, h("div", { class: "meta" },
-        !learning && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
-        h("small", {}, faDateTime(item.verified_at)),
+        path === APPOINTMENTS && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
+        item.verified_at && h("small", {}, faDateTime(item.verified_at)),
         h("code", { dir: "ltr" }, item.id)), button);
     });
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",

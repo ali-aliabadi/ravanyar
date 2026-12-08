@@ -89,6 +89,8 @@ class WorkshopCheckout(models.Model):
     status = models.CharField(
         max_length=12, choices=CheckoutStatus.choices, default=CheckoutStatus.PENDING
     )
+    verified_at = models.DateTimeField(null=True)
+    reviewed_at = models.DateTimeField(null=True)
     amount_ct = models.BinaryField()
     authority_ct = models.BinaryField(null=True)
     reference_ct = models.BinaryField(null=True)
