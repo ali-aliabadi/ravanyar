@@ -12,7 +12,7 @@ import { previousFollowUpPanel } from "./session-preparation.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
 import { renderSessionAttendance } from "./session-attendance.js";
-import { renderSharedFeedback } from "./session-feedback.js";
+import { renderSharedFeedback, renderSharedFeedbackInbox } from "./session-feedback.js";
 
 export const STATUS = {
   draft: ["پیش‌نویس", ""],
@@ -275,9 +275,13 @@ async function renderNotes(view, ctx) {
   if (sub === "assessment" && booking) return renderAssessmentEditor(view, booking);
   if (sub === "attendance" && booking) return renderSessionAttendance(view, booking, true);
   if (sub === "feedback" && booking) return renderSharedFeedback(view, booking);
+  if (sub === "shared-feedback") {
+    return booking ? renderSharedFeedback(view, booking, true) : renderSharedFeedbackInbox(view);
+  }
   if (sub === "support" && booking) return renderTechnicalReport(view, booking, "notes");
   const panel = h("section", { class: "card" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها")), panel,
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها"),
+    h("a", { class: "btn ghost small", href: "#notes/shared-feedback" }, "امتیازهای مشترک")), panel,
     careGoalsPanel({ therapist: true }));
   const [notes, manual] = await Promise.all([api("GET", "/therapist/notes"), api("GET", "/therapist/notes/manual")]);
   if (!panel.isConnected) return;

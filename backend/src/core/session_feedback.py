@@ -7,6 +7,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import booking
@@ -211,6 +212,18 @@ def _received_row(therapist: Account, identity: UUID, *, lock: bool = False) -> 
     if row is None or not available(row.booking):
         raise NotFoundError
     return row
+
+
+def inbox(therapist: Account, *, pending_only: bool) -> QuerySet[SessionFeedback]:
+    require_role(therapist, Role.THERAPIST)
+    shares = shared_session_feedback(therapist)
+    if pending_only:
+        shares = shares.filter(acknowledged_at=None)
+    return (
+        shares.select_related("booking__slot")
+        .only("booking_id", "booking__slot__start_at", "acknowledged_at")
+        .order_by("-shared_at", "-pk")
+    )
 
 
 def for_therapist(therapist: Account, identity: UUID) -> Received:

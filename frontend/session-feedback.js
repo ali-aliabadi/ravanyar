@@ -1,5 +1,5 @@
 import { privateRating } from "./private-rating.js";
-import { api, busy, confirmAction, fa, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDateTime, h } from "./lib.js";
 
 const CRITERIA = { punctuality: "وقت‌شناسی", booking_ease: "سهولت رزرو", communication: "ارتباط حرفه‌ای" };
 
@@ -50,11 +50,43 @@ export async function renderFeedbackShare(view, bookingId) {
   await load();
 }
 
-export async function renderSharedFeedback(view, bookingId) {
+export async function renderSharedFeedbackInbox(view) {
+  const pending = h("input", { type: "checkbox", checked: true });
+  const list = h("section", { class: "card stack", "aria-live": "polite" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "امتیازهای به‌اشتراک‌گذاشته‌شده"),
+    h("a", { class: "btn ghost small", href: "#notes" }, "بازگشت به خلاصه‌ها")),
+    h("div", { class: "checks" }, h("label", {}, pending, "فقط در انتظار تأیید دریافت")), list);
+  let latest = 0;
+
+  async function load(page) {
+    const request = ++latest;
+    const { items, count } = await api("GET", `/therapist/shared-feedback?page=${page}&pending_only=${pending.checked}`);
+    if (!list.isConnected || request !== latest) return;
+    const rows = items.map((item) => h("li", {},
+      h("div", { class: "meta" },
+        h("time", { datetime: item.appointment_at }, faDateTime(item.appointment_at)),
+        item.acknowledged_at ? chip("دریافت ثبت شده", "ok") : chip("در انتظار تأیید دریافت", "warn")),
+      h("a", { class: "btn ghost small", href: `#notes/shared-feedback/${encodeURIComponent(item.booking_id)}` }, "دیدن امتیاز")));
+    const go = (target, title) => h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, () => load(target)) }, title);
+    list.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, "امتیازی در این فهرست نیست."),
+    h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
+      page * 20 < count && go(page + 1, "صفحهٔ بعد")));
+  }
+  pending.addEventListener("change", () => {
+    list.replaceChildren();
+    busy(pending, () => load(1));
+  });
+  await load(1);
+}
+
+export async function renderSharedFeedback(view, bookingId, fromInbox = false) {
   const path = `/therapist/bookings/${encodeURIComponent(bookingId)}/shared-feedback`;
   const panel = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "امتیاز به‌اشتراک‌گذاشته‌شده"),
-    h("a", { class: "btn ghost small", href: "#notes" }, "بازگشت به خلاصه‌ها")), panel);
+    h("a", { class: "btn ghost small", href: fromInbox ? "#notes/shared-feedback" : "#notes" },
+      fromInbox ? "بازگشت به امتیازهای مشترک" : "بازگشت به خلاصه‌ها")), panel);
   async function load() {
     try {
       const ratings = await api("GET", path);
