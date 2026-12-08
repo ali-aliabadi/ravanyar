@@ -54,6 +54,7 @@ export async function renderWorkshopRegistrations(view) {
           ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
         item.participation_at && h("small", { class: "muted" }, "پذیرش قواعد در ",
           h("time", { datetime: item.participation_at }, faDateTime(item.participation_at))),
+        item.group_number && chip(`گروه تمرین ${fa(item.group_number)}`),
         item.status === "reserved" && Date.parse(item.end_at) > Date.now()
           && workshopInstructions(`/workshops/${id}/instructions`),
         item.status === "reserved" && !ended && workshopHandout(`/workshops/${id}/handout`),
