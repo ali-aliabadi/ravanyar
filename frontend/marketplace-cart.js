@@ -19,7 +19,7 @@ export async function renderMarketplaceCart(view) {
 
   async function load() {
     const request = ++latest;
-    const items = await api("GET", CART);
+    const { items, subtotal_rial } = await api("GET", `${CART}/quote`);
     if (!list.isConnected || request !== latest) return;
     const rows = items.map((item) => {
       const qty = h("input", { type: "number", min: 1, max: 9, value: item.quantity, required: true });
@@ -38,10 +38,15 @@ export async function renderMarketplaceCart(view) {
       } }, field("تعداد", qty), save);
       return h("article", { class: "card stack" },
         h("h2", { dir: "auto" }, item.title ?? "محصول دیگر در دسترس نیست"),
-        item.title && h("small", {}, item.price_rial === null ? "قیمت اعلام نشده" : priceLabel(item.price_rial)),
+        item.title && h("small", {}, item.price_rial === null ? "قیمت اعلام نشده"
+          : `قیمت واحد ${priceLabel(item.price_rial)}`),
+        item.line_total_rial !== null && h("strong", {}, `جمع محصول ${priceLabel(item.line_total_rial)}`),
         item.title && quantity, remove);
     });
-    if (!rows.length) rows.push(h("p", { class: "muted" }, "سبد خرید خالی است."));
+    if (rows.length) rows.push(h("div", { class: "card" }, subtotal_rial === null
+      ? h("p", {}, "برخی محصولات در دسترس نیستند یا قیمت ندارند. جمع سبد هنوز مشخص نیست.")
+      : h("strong", {}, `جمع سبد خرید ${fa(subtotal_rial.toLocaleString("fa-IR"))} ریال`)));
+    else rows.push(h("p", { class: "muted" }, "سبد خرید خالی است."));
     list.replaceChildren(...rows);
   }
 

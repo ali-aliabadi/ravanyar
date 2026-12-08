@@ -122,10 +122,26 @@ class CartItem(Schema):
     price_rial: int | None
 
 
+class CartQuoteLine(CartItem):
+    line_total_rial: int | None
+
+
+class CartQuote(Schema):
+    items: list[CartQuoteLine]
+    subtotal_rial: int | None
+    revision: str | None
+
+
 @router.get("/me/marketplace-cart", response=list[CartItem])
 def cart(request: HttpRequest, response: HttpResponse) -> list[marketplace_cart.Item]:
     response["Cache-Control"] = "no-store"
     return marketplace_cart.items(current(request).account)
+
+
+@router.get("/me/marketplace-cart/quote", response=CartQuote)
+def cart_quote(request: HttpRequest, response: HttpResponse) -> marketplace_cart.Quote:
+    response["Cache-Control"] = "no-store"
+    return marketplace_cart.quote(current(request).account)
 
 
 @router.put("/me/marketplace-cart/{identity}", response={204: None})
