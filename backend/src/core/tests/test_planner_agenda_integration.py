@@ -181,7 +181,7 @@ def test_agenda_returns_only_distinct_active_goal_review_days(
     assert response["Cache-Control"] == "no-store"
     assert response.json() == {"appointments": [], "exercises": [], "goal_reviews": [date]}
     assert "goal_reviews" not in app.get(path, query, **bearer(other)).json()
-    assert AccessLog.objects.filter(purpose=Purpose.CARE_GOAL, actor__role="client").exists()
+
     assert (
         app.put(
             f"/api/therapist/care-goals/{first}/status",
@@ -202,3 +202,41 @@ def test_agenda_returns_only_distinct_active_goal_review_days(
         == 204
     )
     assert "goal_reviews" not in app.get(path, query, **bearer(client)).json()
+    assert AccessLog.objects.filter(purpose=Purpose.CARE_GOAL, actor__role="client").exists()
+
+
+def test_workshop_stages_cross_the_week_boundary_without_exposing_other_attendees(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer, identity = published(sign_in, 981)
+    attendee, other = (sign_in(make_phone(number)) for number in (982, 983))
+    tz = ZoneInfo("Asia/Tehran")
+    week = timezone.localdate(timezone=tz) + timedelta(days=2)
+    start = datetime(week.year, week.month, week.day, tzinfo=tz)
+    Workshop.objects.filter(pk=identity).update(
+        start_at=start - timedelta(minutes=10), end_at=start + timedelta(minutes=40)
+    )
+    app = Client()
+    agenda = f"/api/therapist/workshops/{identity}/agenda"
+    payload = {
+        "stages": [
+            {"kind": "welcome", "minutes_after_start": 0},
+            {"kind": "practice", "minutes_after_start": 10},
+            {"kind": "wrap", "minutes_after_start": 30},
+        ]
+    }
+    assert app.put(agenda, payload, "application/json", **bearer(organizer)).status_code == 204
+    seat = f"/api/workshops/{identity}/registration"
+    assert post(seat, attendee, ACKNOWLEDGEMENT).status_code == 204
+    path = "/api/me/planner/agenda"
+    query = {"week": week.isoformat()}
+    response = app.get(path, query, **bearer(attendee))
+    assert response["Cache-Control"] == "no-store"
+    assert "workshops" not in response.json()
+    practice, wrap = response.json()["workshop_stages"]
+    assert set(practice) == {"kind", "start_at"}
+    assert practice["kind"] == "practice" and datetime.fromisoformat(practice["start_at"]) == start
+    assert wrap["kind"] == "wrap"
+    assert "workshop_stages" not in app.get(path, query, **bearer(other)).json()
+    assert app.delete(seat, **bearer(attendee)).status_code == 204
+    assert "workshop_stages" not in app.get(path, query, **bearer(attendee)).json()

@@ -12,8 +12,8 @@ from django.db import transaction
 from django.db.models import Case, QuerySet, When
 from django.utils import timezone
 
-from core import care_goals, exercises, mentoring_requests
-from core.access import Grant, active_workshop_seats, authorize, seal, unseal
+from core import care_goals, exercises, mentoring_requests, workshop_agenda
+from core.access import Grant, authorize, seal, unseal
 from core.calendar_files import private_event
 from core.crypto import aad, blind_index
 from core.errors import IncompleteError, NotFoundError, WrongStateError
@@ -63,6 +63,7 @@ class Agenda:
     academic_sessions: list[Appointment]
     workshops: list[Appointment]
     goal_reviews: list[date]
+    workshop_stages: list[workshop_agenda.Scheduled]
 
 
 def agenda(owner: Account, week: date) -> Agenda:
@@ -91,18 +92,14 @@ def agenda(owner: Account, week: date) -> Agenda:
         .values_list("proposed_start", flat=True)
     )
     academic = [Appointment(instant) for instant in academic_times if instant is not None]
-    workshop_times = (
-        active_workshop_seats(owner)
-        .filter(workshop__start_at__gte=start, workshop__start_at__lt=end)
-        .order_by("workshop__start_at", "pk")
-        .values_list("workshop__start_at", flat=True)
-    )
+    workshop_times, stages = workshop_agenda.week(owner, start, end)
     return Agenda(
         appointments,
         exercises.deadlines(owner, earliest, start, end),
         academic,
         [Appointment(instant) for instant in workshop_times],
         care_goals.review_dates(owner, earliest, start.date(), end.date()),
+        stages,
     )
 
 
