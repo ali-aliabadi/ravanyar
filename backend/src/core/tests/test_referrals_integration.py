@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
 
+from core import referrals
 from core.access import REFERRAL_VERSION, SECOND_OPINION_VERSION
 from core.crypto import blind_index
 from core.models import (
@@ -19,6 +20,7 @@ from core.models import (
     Review,
     TherapistProfile,
 )
+from core.opinions import WRITTEN_OPINION_VERSION
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
@@ -75,6 +77,64 @@ def test_second_opinion_question_requires_its_own_consent_version(
     assert app.delete(receipt, **bearer(owner)).status_code == 204
     assert Referral.objects.get(pk=identity).question_ct is None
     assert get(endpoint, recipient).status_code == 404
+
+
+def test_written_opinion_requires_separate_consent_and_stays_with_client(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 788)
+    question = "چه اطلاعات بیشتری برای بررسی نمونه لازم است؟"
+    response = {"text": "پاسخ تخصصی ساختگی برای آزمون دسترسی"}
+    identity = post(PATH, sender, payload | {"consultation_question": question}).json()["id"]
+    endpoint = f"{PATH}/{identity}"
+    opinion = f"{endpoint}/written-opinion"
+    consent = f"{opinion}/consent"
+    grant = {"version": WRITTEN_OPINION_VERSION}
+    app = Client()
+    assert get(opinion, owner).status_code == 404
+    assert (
+        app.put(
+            f"{endpoint}/consent", {"version": SECOND_OPINION_VERSION}, JSON, **bearer(owner)
+        ).status_code
+        == 204
+    )
+    assert (
+        app.put(
+            f"{endpoint}/response", {"decision": "accept"}, JSON, **bearer(recipient)
+        ).status_code
+        == 204
+    )
+    assert post(opinion, recipient, response).status_code == 409
+    assert get(opinion, sender).status_code == 404
+    assert (
+        app.put(consent, {"version": SECOND_OPINION_VERSION}, JSON, **bearer(owner)).status_code
+        == 422
+    )
+    assert app.put(consent, grant, JSON, **bearer(recipient)).status_code == 403
+    assert app.put(consent, grant, JSON, **bearer(owner)).status_code == 204
+    assert get(opinion, recipient).json()["can_publish"] is True
+    assert post(opinion, owner, response).status_code == 403
+    assert post(opinion, recipient, response).status_code == 204
+    assert post(opinion, recipient, response).status_code == 409
+    stored = Referral.objects.get(pk=identity)
+    assert stored.opinion_ct and response["text"].encode() not in bytes(stored.opinion_ct)
+    opened = get(opinion, owner)
+    assert opened["Cache-Control"] == "no-store" and opened.json()["text"] == response["text"]
+    assert get(opinion, recipient).json()["text"] is None
+    assert get(opinion, sender).status_code == 404
+    assert AccessLog.objects.filter(
+        actor=stored.booking.client, purpose=Purpose.WRITTEN_OPINION
+    ).exists()
+    assert app.delete(consent, **bearer(owner)).status_code == 204
+    stored.refresh_from_db()
+    assert stored.opinion_ct is None and stored.opinion_consent_at is None
+    assert get(endpoint, recipient).json()["consultation_question"] == question
+    assert app.put(consent, grant, JSON, **bearer(owner)).status_code == 204
+    assert post(opinion, recipient, response).status_code == 204
+    Referral.objects.filter(pk=identity).update(expires_at=timezone.now() - timedelta(minutes=1))
+    assert get(opinion, owner).status_code == 404
+    referrals.expire()
+    assert Referral.objects.get(pk=identity).opinion_ct is None
 
 
 def test_client_approves_only_the_fixed_snapshot_for_one_specialist(

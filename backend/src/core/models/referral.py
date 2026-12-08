@@ -29,6 +29,10 @@ class Referral(models.Model):
     )
     snapshot_ct = models.BinaryField(null=True)
     question_ct = models.BinaryField(null=True)
+    opinion_ct = models.BinaryField(null=True)
+    opinion_published_at = models.DateTimeField(null=True)
+    opinion_consent_at = models.DateTimeField(null=True)
+    opinion_consent_version = models.CharField(max_length=32, blank=True)
 
     class Meta:
         constraints = (
