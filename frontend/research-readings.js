@@ -2,6 +2,7 @@ import { fa, h } from "./lib.js";
 
 const READINGS = [
   {
+    id: "reproducibility",
     title: "تکرارپذیری یافته‌های روان‌شناسی",
     original: "Estimating the reproducibility of psychological science",
     authors: "Open Science Collaboration",
@@ -12,6 +13,7 @@ const READINGS = [
     prompt: "برای مقایسهٔ مطالعهٔ اصلی و تکرار آن، چه اطلاعاتی علاوه بر معناداری آماری لازم دارید؟",
   },
   {
+    id: "many-labs-2",
     title: "تکرار یک یافته در نمونه‌ها و محیط‌های مختلف",
     original: "Many Labs 2: Investigating Variation in Replicability Across Samples and Settings",
     authors: "Richard A. Klein, Michelangelo Vianello, Fred Hasselman, et al.",
@@ -23,8 +25,10 @@ const READINGS = [
   },
 ];
 
-function reading(item) {
-  return h("details", { class: "card" }, h("summary", {}, item.title), h("div", { class: "stack" },
+export const READING_TITLES = Object.fromEntries(READINGS.map(({ id, title }) => [id, title]));
+
+function reading(item, selected) {
+  return h("details", { class: "card", open: item.id === selected }, h("summary", {}, item.title), h("div", { class: "stack" },
     h("h2", { dir: "ltr", lang: "en" }, item.original),
     h("p", { dir: "ltr", lang: "en" }, `${item.authors} · ${item.journal}`),
     h("small", { class: "muted" }, `سال انتشار ${fa(item.year)}`),
@@ -32,10 +36,11 @@ function reading(item) {
     h("div", {}, h("a", { class: "btn ghost small", href: item.source, target: "_blank", rel: "noopener noreferrer" }, "مقالهٔ اصلی"))));
 }
 
-export function renderResearchReadings(view) {
+export function renderResearchReadings(view, selected, learner) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطالعهٔ پژوهش‌های روان‌شناسی"),
     h("p", {}, "یادداشت‌های فارسی و پرسش‌های بحث دربارهٔ تکرارپذیری پژوهش‌ها."),
     h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"),
+      learner && h("a", { class: "btn ghost small", href: "#workshops/research" }, "گروه‌های مطالعهٔ پژوهش"),
       h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی"))),
-  h("section", { class: "stack", "aria-label": "مقاله‌ها" }, READINGS.map(reading)));
+  h("section", { class: "stack", "aria-label": "مقاله‌ها" }, READINGS.map((item) => reading(item, selected))));
 }

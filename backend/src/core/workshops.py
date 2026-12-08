@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
@@ -19,7 +20,6 @@ from core.models import (
     Purpose,
     Review,
     Role,
-    StudyCase,
     Workshop,
     WorkshopAudience,
     WorkshopCheckout,
@@ -68,7 +68,11 @@ def checkout_holds(now: datetime) -> QuerySet[WorkshopCheckout]:
 
 
 def public_rows(
-    client: Account, audience: WorkshopAudience | None = None, *, study_only: bool = False
+    client: Account,
+    audience: WorkshopAudience | None = None,
+    *,
+    study_only: bool = False,
+    reading_only: bool = False,
 ) -> QuerySet[Workshop]:
     require_role(client, Role.CLIENT)
     current = WorkshopRegistration.objects.filter(
@@ -81,6 +85,8 @@ def public_rows(
         listings = listings.filter(audience=audience)
     if study_only:
         listings = listings.exclude(study_case="")
+    if reading_only:
+        listings = listings.exclude(research_reading="")
     return (
         listings.annotate(
             registered=Exists(current),
@@ -158,7 +164,12 @@ def save(
 
 
 @transaction.atomic
-def set_study_case(owner: Account, identity: UUID, case: StudyCase | None) -> None:
+def set_academic_material(
+    owner: Account,
+    identity: UUID,
+    field: Literal["study_case", "research_reading"],
+    value: str | None,
+) -> None:
     _approved(owner)
     workshop = _one(owner, identity)
     if (
@@ -167,8 +178,8 @@ def set_study_case(owner: Account, identity: UUID, case: StudyCase | None) -> No
         or workshop.registrations.exists()
     ):
         raise WrongStateError
-    workshop.study_case = case or ""
-    workshop.save(update_fields=["study_case"])
+    setattr(workshop, field, value or "")
+    workshop.save(update_fields=[field])
 
 
 @transaction.atomic
