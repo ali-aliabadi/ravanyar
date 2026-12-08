@@ -2,9 +2,9 @@
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from django.core.paginator import Paginator
@@ -16,6 +16,7 @@ from core.crypto import aad
 from core.errors import NotFoundError
 from core.exercises import booked_session, finished_session
 from core.models import Account, CareGoal, Purpose, Role
+from core.planner_dates import validate_deadline
 from core.verification import require_role
 
 
@@ -28,6 +29,7 @@ class State(StrEnum):
 class Payload(TypedDict):
     text: str
     state: State
+    review_on: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,7 @@ class Entry:
     state: State
     created_at: datetime
     updated_at: datetime
+    review_on: date | None = None
 
 
 def _location(goal: CareGoal) -> bytes:
@@ -53,7 +56,7 @@ def _write(owner: Account, goal: CareGoal, payload: Payload) -> None:
 
 
 @transaction.atomic
-def create(therapist: Account, booking_id: UUID, text: str) -> UUID:
+def create(therapist: Account, booking_id: UUID, text: str, review_on: date | None = None) -> UUID:
     booking = finished_session(therapist, booking_id)
     locked = set(
         Account.objects.select_for_update()
@@ -64,8 +67,12 @@ def create(therapist: Account, booking_id: UUID, text: str) -> UUID:
     if len(locked) != 2:
         raise NotFoundError
     booking = finished_session(therapist, booking_id)
+    validate_deadline(review_on)
     goal = CareGoal(booking=booking)
-    _write(booking.client, goal, {"text": text, "state": State.ACTIVE})
+    payload: Payload = {"text": text, "state": State.ACTIVE}
+    if review_on is not None:
+        payload["review_on"] = review_on.isoformat()
+    _write(booking.client, goal, payload)
     goal.save(force_insert=True)
     return goal.pk
 
@@ -78,15 +85,21 @@ def _page(
     if not selected:
         return [], pages.count
     grant = authorize(actor, owner, Purpose.CARE_GOAL, resource=booking_id)
-    return [
-        Entry(
-            goal.pk,
-            created_at=goal.created_at,
-            updated_at=goal.updated_at,
-            **_read(grant, owner, goal),
+    items = []
+    for goal in selected:
+        payload = _read(grant, owner, goal)
+        review = payload.get("review_on")
+        items.append(
+            Entry(
+                id=goal.pk,
+                text=payload["text"],
+                state=payload["state"],
+                created_at=goal.created_at,
+                updated_at=goal.updated_at,
+                review_on=date.fromisoformat(review) if review is not None else None,
+            )
         )
-        for goal in selected
-    ], pages.count
+    return items, pages.count
 
 
 def for_client(client: Account, number: int) -> tuple[list[Entry], int]:
@@ -104,7 +117,14 @@ def for_session(therapist: Account, booking_id: UUID, number: int) -> tuple[list
 
 
 @transaction.atomic
-def change(therapist: Account, goal_id: UUID, state: State) -> None:
+def change(
+    therapist: Account,
+    goal_id: UUID,
+    state: State,
+    review_on: date | None = None,
+    *,
+    update_review: bool = False,
+) -> None:
     require_role(therapist, Role.THERAPIST)
     goal = (
         CareGoal.objects.select_for_update(of=("self",))
@@ -115,9 +135,18 @@ def change(therapist: Account, goal_id: UUID, state: State) -> None:
         raise NotFoundError
     booking = finished_session(therapist, goal.booking_id)
     grant = authorize(therapist, booking.client, Purpose.CARE_GOAL, resource=booking.pk)
-    payload = _read(grant, booking.client, goal)
-    if state != payload["state"]:
-        payload["state"] = state
+    previous = _read(grant, booking.client, goal)
+    payload = previous.copy()
+    payload["state"] = state
+    if update_review:
+        chosen = review_on.isoformat() if review_on is not None else None
+        if chosen != previous.get("review_on"):
+            validate_deadline(review_on)
+            if chosen is None:
+                payload.pop("review_on", None)
+            else:
+                payload["review_on"] = chosen
+    if previous != payload:
         _write(booking.client, goal, payload)
         goal.save(update_fields=["payload_ct", "updated_at"])
 

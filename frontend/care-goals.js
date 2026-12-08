@@ -1,9 +1,17 @@
 import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
+import { dayLabel, deadlineOptions } from "./planner-dates.js";
 
 const CLINICIAN = "/therapist/care-goals";
 const CLIENT = "/me/record/goals";
 const PAGE_SIZE = 20;
 const STATES = { active: "در حال پیگیری", reached: "به هدف رسیدیم", closed: "بسته شد" };
+
+function reviewDate(value = "") {
+  const select = h("select", { name: "review_on" });
+  deadlineOptions(select, value);
+  select.options[0].textContent = "بدون تاریخ بازبینی";
+  return select;
+}
 
 export function careGoalsPanel({ therapist = false, bookingId } = {}) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
@@ -19,20 +27,25 @@ export function careGoalsPanel({ therapist = false, bookingId } = {}) {
   function goalRow(item, path, page) {
     const state = h("select", {}, Object.entries(STATES).map(([value, label]) =>
       h("option", { value, selected: value === item.state }, label)));
+    const date = reviewDate(item.review_on ?? "");
     const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ وضعیت");
-    const form = h("form", { class: "row" }, field("وضعیت هدف", state), save);
+    const form = h("form", { class: "row" }, field("وضعیت هدف", state), field("روز بازبینی", date), save);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const request = current;
+      const payload = { state: state.value };
+      if (date.value !== (item.review_on ?? "")) payload.review_on = date.value || null;
       busy(save, async () => {
-        await api("PUT", `${CLINICIAN}/${encodeURIComponent(item.id)}/status`, { state: state.value });
+        await api("PUT", `${CLINICIAN}/${encodeURIComponent(item.id)}/status`, payload);
         if (latest(request)) await load(path, page);
       });
     });
     return h("li", {}, h("div", { class: "note stack" },
       h("div", { class: "row" }, chip(STATES[item.state], item.state === "reached" ? "ok" : ""),
         h("time", { datetime: item.updated_at }, faDay(item.updated_at))),
-      h("p", { class: "exercise-text", dir: "auto" }, item.text), therapist && form));
+      h("p", { class: "exercise-text", dir: "auto" }, item.text),
+      item.review_on && h("small", {}, "بازبینی در ", h("time", { datetime: item.review_on }, dayLabel(item.review_on))),
+      therapist && form));
   }
 
   async function load(path, page) {
@@ -58,11 +71,14 @@ export function careGoalsPanel({ therapist = false, bookingId } = {}) {
     const session = h("select", {}, sessions.map(({ booking_id, start_at }) =>
       h("option", { value: booking_id }, `${faDay(start_at)}، ${faTime(start_at)}`)));
     const text = h("textarea", { rows: 2, required: true, maxlength: 280, dir: "auto" });
+    const date = reviewDate();
     const save = h("button", { type: "submit", class: "btn primary small" }, "ثبت هدف");
-    const form = h("form", { class: "stack" }, field("هدف درمان", text), h("div", {}, save));
+    const form = h("form", { class: "stack" }, field("هدف درمان", text), field("روز بازبینی", date),
+      h("div", {}, save));
     const path = () => `${CLINICIAN}/${encodeURIComponent(session.value)}`;
     session.addEventListener("change", () => {
       text.value = "";
+      date.value = "";
       list.replaceChildren();
       busy(session, () => load(path(), 1));
     });
@@ -71,10 +87,13 @@ export function careGoalsPanel({ therapist = false, bookingId } = {}) {
       const value = text.value.trim();
       if (!value) return;
       const target = path();
+      const selected = date.value;
+      const payload = selected ? { text: value, review_on: selected } : { text: value };
       busy(save, async () => {
-        await api("POST", target, { text: value });
+        await api("POST", target, payload);
         if (!form.isConnected || !panel.open || path() !== target) return;
         if (text.value.trim() === value) text.value = "";
+        if (date.value === selected) date.value = "";
         await load(target, 1);
       });
     });
