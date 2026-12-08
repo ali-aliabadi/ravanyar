@@ -14,7 +14,7 @@ def private_event(
     product: str,
     created: datetime,
     start: datetime,
-    end: datetime,
+    end: datetime | None = None,
     reminder_minutes: int | None = None,
 ) -> str:
     alarm = (
@@ -22,12 +22,13 @@ def private_event(
         if reminder_minutes is None
         else (
             "BEGIN:VALARM",
-            f"TRIGGER:-PT{reminder_minutes}M",
+            f"TRIGGER:-PT{reminder_minutes}M" if reminder_minutes else "TRIGGER:PT0S",
             "ACTION:DISPLAY",
             f"DESCRIPTION:{summary}",
             "END:VALARM",
         )
     )
+    end_line = (f"DTEND:{_timestamp(end)}",) if end is not None else ()
     return "\r\n".join(
         (
             "BEGIN:VCALENDAR",
@@ -37,7 +38,7 @@ def private_event(
             f"UID:{uid}",
             f"DTSTAMP:{_timestamp(created)}",
             f"DTSTART:{_timestamp(start)}",
-            f"DTEND:{_timestamp(end)}",
+            *end_line,
             f"SUMMARY:{summary}",
             "CLASS:PRIVATE",
             *alarm,

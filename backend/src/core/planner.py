@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
@@ -10,13 +10,15 @@ from uuid import UUID, uuid4
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Case, QuerySet, When
+from django.utils import timezone
 
 from core import exercises
 from core.access import Grant, authorize, seal, unseal
+from core.calendar_files import private_event
 from core.crypto import aad, blind_index
-from core.errors import IncompleteError, NotFoundError
+from core.errors import IncompleteError, NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, PersonalTask, Purpose, Role
-from core.planner_dates import agenda_bounds, tehran_today, validate_deadline
+from core.planner_dates import agenda_bounds, at_tehran_time, tehran_today, validate_deadline
 from core.verification import require_role
 
 
@@ -184,6 +186,25 @@ def _lock(owner: Account, task_id: UUID) -> tuple[PersonalTask, Payload]:
         raise NotFoundError
     grant = authorize(owner, task.owner, Purpose.PLANNER)
     return task, _unseal(grant, task.owner, task)
+
+
+@transaction.atomic
+def calendar(owner: Account, task_id: UUID, at: time, minutes_before: int) -> str:
+    task, payload = _lock(owner, task_id)
+    if payload["due_on"] is None or payload["complete"]:
+        raise WrongStateError
+    start = at_tehran_time(date.fromisoformat(payload["due_on"]), at)
+    now = timezone.now()
+    if start <= now:
+        raise WrongStateError
+    return private_event(
+        uid=f"{task.pk}@planner.invalid",
+        summary="Planner reminder",
+        product="Planner Calendar",
+        created=now,
+        start=start,
+        reminder_minutes=minutes_before,
+    )
 
 
 @transaction.atomic

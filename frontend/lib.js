@@ -147,8 +147,8 @@ export function confirmAction(title, text, yes) {
 }
 
 // Downloads an authenticated file without putting the token in a URL.
-export async function download(path, name) {
-  const res = await api("GET", path, null, { raw: true });
+export async function download(path, name, { method = "GET", body = null } = {}) {
+  const res = await api(method, path, body, { raw: true });
   const url = URL.createObjectURL(await res.blob());
   h("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
