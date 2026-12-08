@@ -8,6 +8,7 @@ const SUBJECTS = {
   journal_share: "یادداشت به‌اشتراک‌گذاشته‌شده",
   referral: "خلاصهٔ ارجاع",
   care_goal: "هدف درمان",
+  assessment: "نتیجهٔ ارزیابی",
 };
 const timeFormatter = new Intl.DateTimeFormat("fa-IR", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran",

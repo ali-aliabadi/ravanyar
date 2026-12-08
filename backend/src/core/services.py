@@ -12,6 +12,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import (
+    assessments,
     booking,
     care_goals,
     exercises,
@@ -193,6 +194,7 @@ def delete_account(account: Account) -> None:
         journal.forget(account)
         exercises.forget(account)
         care_goals.forget(account)
+        assessments.forget(account)
         planner.forget(account)
         referrals.forget(account)
         workshops.forget(account)

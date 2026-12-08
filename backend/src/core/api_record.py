@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StringConstraints
 
-from core import care_goals, record_profile
+from core import assessments, care_goals, record_profile
 from core.access import own_clinical_history
 from core.auth import current
 from core.models import AccessLog, Purpose, Review, TherapistProfile
@@ -45,6 +45,54 @@ class GoalOut(GoalIn, GoalId, GoalUpdate):
 class GoalPage(Schema):
     items: list[GoalOut]
     count: int
+
+
+class Assessment(Schema):
+    instrument: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    assessed_on: date
+    result: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class AssessmentPage(Schema):
+    items: list[Assessment]
+    count: int
+
+
+class SessionAssessment(Schema):
+    start_at: datetime
+    assessment: Assessment | None
+
+
+@router.get("/me/record/assessments", response=AssessmentPage)
+def client_assessments(
+    request: HttpRequest, response: HttpResponse, page: Page = 1
+) -> AssessmentPage:
+    response["Cache-Control"] = "no-store"
+    items, count = assessments.for_client(current(request).account, page)
+    return AssessmentPage(items=[Assessment.model_validate(item) for item in items], count=count)
+
+
+@router.get("/therapist/assessments/{booking_id}", response=SessionAssessment)
+def session_assessment(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> assessments.AppointmentResult:
+    response["Cache-Control"] = "no-store"
+    return assessments.for_appointment(current(request).account, booking_id)
+
+
+@router.put("/therapist/assessments/{booking_id}", response={204: None})
+def record_assessment(request: HttpRequest, booking_id: UUID, payload: Assessment) -> Status[None]:
+    result = assessments.Result(payload.instrument, payload.assessed_on, payload.result)
+    assessments.save(current(request).account, booking_id, result)
+    return Status(204, None)
+
+
+@router.delete("/therapist/assessments/{booking_id}", response={204: None})
+def remove_assessment(request: HttpRequest, booking_id: UUID) -> Status[None]:
+    assessments.remove(current(request).account, booking_id)
+    return Status(204, None)
 
 
 def _goal_page(items: list[care_goals.Entry], count: int) -> GoalPage:

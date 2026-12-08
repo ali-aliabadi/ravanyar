@@ -78,6 +78,11 @@ class BadDeadlineError(ServiceError):
     code = "bad_deadline"
 
 
+class BadAssessmentDateError(ServiceError):
+    status = 422
+    code = "bad_assessment_date"
+
+
 class BadTimeError(ServiceError):
     """A slot in the past, beyond the booking horizon, or overlapping another (SPEC-0004)."""
 

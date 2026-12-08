@@ -11,6 +11,7 @@ from core.models.accounts import (
     Role,
     SignInCode,
 )
+from core.models.assessment_result import AssessmentResult
 from core.models.booking import (
     Booking,
     BookingStatus,
@@ -42,6 +43,7 @@ from core.models.workshop import Delivery, Workshop, WorkshopRegistration
 __all__ = [
     "AccessLog",
     "Account",
+    "AssessmentResult",
     "AuthSession",
     "Booking",
     "BookingStatus",
