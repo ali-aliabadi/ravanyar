@@ -2,6 +2,8 @@ from uuid import uuid4
 
 from django.db import models
 
+from core.models.accounts import Account
+
 
 class ProductKind(models.TextChoices):
     BOOK = "book"
@@ -26,6 +28,23 @@ class CatalogProduct(models.Model):
     provider_review_source = models.CharField(max_length=12, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class ProviderListingReport(models.Model):
+    listing = models.ForeignKey(
+        CatalogProduct, related_name="provider_reports", on_delete=models.CASCADE
+    )
+    reporter = models.ForeignKey(Account, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("listing", "reporter"), name="one_flag_per_provider_listing"
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)

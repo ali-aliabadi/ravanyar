@@ -143,3 +143,66 @@ def test_service_review_requires_a_current_listing_and_an_administrator(
         ).status_code
         == 404
     )
+
+
+def test_provider_reports_are_private_and_resolved_with_the_listing(
+    sign_in: Callable[..., str],
+) -> None:
+    admin = sign_in(make_phone(775))
+    Account.objects.filter(phone_index=blind_index(make_phone(775))).update(role="admin")
+    client = sign_in(make_phone(776))
+    second = sign_in(make_phone(777))
+    details = {
+        "title": "خدمت نمونه",
+        "description": "معرفی نمونه",
+        "seller_name": "مرکز نمونه",
+        "kind": "family",
+        "provider_url": "https://example.test/service",
+    }
+    identity = post(ADMIN, admin, details).json()["id"]
+    item = f"{ADMIN}/{identity}"
+    public = "/api/professional-services"
+    report = f"{public}/{identity}/report"
+    clear = f"{item}/provider-reports"
+    queue = f"{ADMIN}?reports_only=true"
+    app = Client()
+    assert get(report, client).status_code == 404
+    assert post(f"{item}/publish", admin).status_code == 204
+    assert Client().get(report).status_code == 401
+    assert get(report, admin).status_code == 403
+    state = get(report, client)
+    assert state["Cache-Control"] == "no-store"
+    revision = state.json()["revision"]
+
+    def flag(actor: str, version: str, enabled: bool = True) -> int:
+        return app.put(
+            report, {"revision": version, "flagged": enabled}, JSON, **bearer(actor)
+        ).status_code
+
+    assert flag(client, revision) == 204
+    assert flag(client, revision) == 204
+    assert get(report, client).json()["flagged"] is True
+    assert get(report, second).json()["flagged"] is False
+    assert "provider_report_count" not in get(public, second).json()["items"][0]
+    (queued,) = get(queue, admin).json()["items"]
+    assert queued["id"] == identity and queued["provider_report_count"] == 1
+    assert app.delete(clear, {"revision": revision}, JSON, **bearer(client)).status_code == 403
+    assert flag(second, revision) == 204
+    assert app.delete("/api/me", **bearer(second)).status_code == 204
+    assert get(queue, admin).json()["items"][0]["provider_report_count"] == 1
+    assert flag(client, revision, enabled=False) == 204
+    assert get(queue, admin).json()["items"] == []
+    assert flag(client, revision) == 204
+    assert app.delete(f"{item}/publish", **bearer(admin)).status_code == 204
+    assert (
+        app.put(item, details | {"description": "اطلاعات تازه"}, JSON, **bearer(admin)).status_code
+        == 204
+    )
+    assert post(f"{item}/publish", admin).status_code == 204
+    assert flag(client, revision) == 409
+    assert get(queue, admin).json()["items"] == []
+    current = get(report, client).json()["revision"]
+    assert flag(client, current) == 204
+    assert app.delete(clear, {"revision": revision}, JSON, **bearer(admin)).status_code == 409
+    assert app.delete(clear, {"revision": current}, JSON, **bearer(admin)).status_code == 204
+    assert get(report, client).json()["flagged"] is False
