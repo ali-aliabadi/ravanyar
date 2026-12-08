@@ -1,0 +1,40 @@
+import { fa, h } from "./lib.js";
+
+const READINGS = [
+  {
+    title: "تکرارپذیری یافته‌های روان‌شناسی",
+    original: "Estimating the reproducibility of psychological science",
+    authors: "Open Science Collaboration",
+    journal: "Science",
+    year: 2015,
+    source: "https://doi.org/10.1126/science.aac4716",
+    note: "این همکاری پژوهشی ۱۰۰ مطالعهٔ منتشرشده در سه مجلهٔ روان‌شناسی را دوباره اجرا کرد. اندازهٔ اثر در اجراهای تازه به‌طور میانگین حدود نیمی از مقدار گزارش‌شده در مطالعات اصلی بود. برآورد تکرارپذیری به معیار انتخابی وابسته بود؛ برای نمونه، معناداری آماری و شباهت اندازهٔ اثر دو پرسش متفاوت را پاسخ می‌دهند.",
+    prompt: "برای مقایسهٔ مطالعهٔ اصلی و تکرار آن، چه اطلاعاتی علاوه بر معناداری آماری لازم دارید؟",
+  },
+  {
+    title: "تکرار یک یافته در نمونه‌ها و محیط‌های مختلف",
+    original: "Many Labs 2: Investigating Variation in Replicability Across Samples and Settings",
+    authors: "Richard A. Klein, Michelangelo Vianello, Fred Hasselman, et al.",
+    journal: "Advances in Methods and Practices in Psychological Science",
+    year: 2018,
+    source: "https://doi.org/10.1177/2515245918810225",
+    note: "پژوهشگران برای تکرار ۲۸ یافتهٔ روان‌شناسی، پروتکل‌ها را پیش‌ثبت و آن‌ها را در نمونه‌هایی از ۳۶ کشور و قلمرو اجرا کردند. در این مجموعه، تفاوت اندازهٔ اثر میان یافته‌های بررسی‌شده از تفاوت‌های مرتبط با نمونه یا محیط بیشتر بود. هر یافته باید جداگانه تفسیر شود؛ برخی از آن‌ها در نمونه‌های مختلف ناهمگونی نشان دادند.",
+    prompt: "اگر میانگین اثر کوچک باشد ولی نتایج نمونه‌ها با هم فرق کنند، چه توضیح‌هایی را باید بررسی کرد؟",
+  },
+];
+
+function reading(item) {
+  return h("details", { class: "card" }, h("summary", {}, item.title), h("div", { class: "stack" },
+    h("h2", { dir: "ltr", lang: "en" }, item.original),
+    h("p", { dir: "ltr", lang: "en" }, `${item.authors} · ${item.journal}`),
+    h("small", { class: "muted" }, `سال انتشار ${fa(item.year)}`),
+    h("p", {}, item.note), h("h3", {}, "پرسش برای بحث"), h("p", {}, item.prompt),
+    h("div", {}, h("a", { class: "btn ghost small", href: item.source, target: "_blank", rel: "noopener noreferrer" }, "مقالهٔ اصلی"))));
+}
+
+export function renderResearchReadings(view) {
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطالعهٔ پژوهش‌های روان‌شناسی"),
+    h("p", {}, "یادداشت‌های فارسی و پرسش‌های بحث دربارهٔ تکرارپذیری پژوهش‌ها."),
+    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")),
+  h("section", { class: "stack", "aria-label": "مقاله‌ها" }, READINGS.map(reading)));
+}
