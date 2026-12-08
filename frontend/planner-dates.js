@@ -2,6 +2,7 @@ import { faDay, h, tehranDay, tehranIso } from "./lib.js";
 
 const DAY_MS = 86_400_000;
 const DEADLINE_HORIZON = 60; // matches planner_dates.py
+export const MAX_DAILY_OCCURRENCES = DEADLINE_HORIZON + 1;
 
 export const dayLabel = (day) => faDay(tehranIso(day, "12:00"));
 export const shiftDay = (day, offset) =>
@@ -13,11 +14,11 @@ export function currentWeek() {
   return shiftDay(today, -((weekday + 1) % 7)); // Tehran's week starts Saturday
 }
 
-export function deadlineOptions(select, selected = "", weeks = 1) {
+export function deadlineOptions(select, selected = "", span = 0) {
   const today = tehranDay(Date.now());
-  const days = Array.from({ length: DEADLINE_HORIZON + 1 - (weeks - 1) * 7 },
+  const days = Array.from({ length: MAX_DAILY_OCCURRENCES - span },
     (_, index) => shiftDay(today, index));
-  if (weeks === 1 && selected && !days.includes(selected)) days.unshift(selected);
+  if (!span && selected && !days.includes(selected)) days.unshift(selected);
   select.replaceChildren(h("option", { value: "" }, "بدون مهلت"),
     ...days.map((day) => h("option", { value: day }, dayLabel(day))));
   select.value = days.includes(selected) ? selected : "";

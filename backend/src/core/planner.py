@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from django.core.paginator import Paginator
@@ -25,11 +25,17 @@ class Priority(StrEnum):
     HIGH = "high"
 
 
+class Cadence(StrEnum):
+    DAILY = "daily"
+    WEEKLY = "weekly"
+
+
 class Payload(TypedDict):
     title: str
     priority: Priority
     due_on: str | None
     complete: bool
+    cadence: NotRequired[Cadence]
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,7 @@ class Entry:
     due_on: str | None
     complete: bool
     series_id: UUID | None
+    cadence: Cadence | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +85,8 @@ def _seal(owner: Account, task: PersonalTask, payload: Payload) -> bytes:
 
 def _unseal(grant: Grant, owner: Account, task: PersonalTask) -> Payload:
     payload: Payload = json.loads(unseal(grant, owner, _location(task), bytes(task.payload_ct)))
+    if task.series_id is not None:
+        payload.setdefault("cadence", Cadence.WEEKLY)
     return payload
 
 
@@ -118,42 +127,46 @@ def _set_details(
     priority: Priority,
     due_on: date | None,
     complete: bool,
+    cadence: Cadence | None,
 ) -> None:
     day = due_on.isoformat() if due_on is not None else None
     task.day_index = _day_index(owner, day) if day is not None else None
-    task.payload_ct = _seal(
-        owner,
-        task,
-        {
-            "title": title,
-            "priority": priority,
-            "due_on": day,
-            "complete": complete,
-        },
-    )
+    payload: Payload = {"title": title, "priority": priority, "due_on": day, "complete": complete}
+    if cadence is not None:
+        payload["cadence"] = cadence
+    task.payload_ct = _seal(owner, task, payload)
 
 
 @transaction.atomic
 def create(
-    owner: Account, title: str, priority: Priority, due_on: date | None, weeks: int = 1
+    owner: Account,
+    title: str,
+    priority: Priority,
+    due_on: date | None,
+    weeks: int = 1,
+    days: int = 1,
 ) -> UUID:
     require_role(owner, Role.CLIENT)
     validate_deadline(due_on)
-    days: list[date | None] = [due_on]
+    dates: list[date | None] = [due_on]
     series_id = None
-    if weeks > 1:
+    cadence = None
+    count = max(weeks, days)
+    if count > 1:
         if due_on is None:
             raise IncompleteError
-        validate_deadline(due_on + timedelta(weeks=weeks - 1))
-        days = [due_on + timedelta(weeks=offset) for offset in range(weeks)]
+        cadence = Cadence.DAILY if days > 1 else Cadence.WEEKLY
+        interval = timedelta(days=1 if cadence == Cadence.DAILY else 7)
+        validate_deadline(due_on + interval * (count - 1))
+        dates = [due_on + interval * offset for offset in range(count)]
         series_id = uuid4()
     client = Account.objects.select_for_update().filter(pk=owner.pk, is_active=True).first()
     if client is None:
         raise NotFoundError
     tasks = []
-    for day in days:
+    for day in dates:
         task = PersonalTask(owner=client, series_id=series_id)
-        _set_details(client, task, title, priority, day, False)
+        _set_details(client, task, title, priority, day, False, cadence)
         tasks.append(task)
     PersonalTask.objects.bulk_create(tasks)
     return tasks[0].pk
@@ -180,7 +193,9 @@ def edit(
     task, previous = _lock(owner, task_id)
     if due_on is not None and previous["due_on"] != due_on.isoformat():
         validate_deadline(due_on)
-    _set_details(task.owner, task, title, priority, due_on, previous["complete"])
+    _set_details(
+        task.owner, task, title, priority, due_on, previous["complete"], previous.get("cadence")
+    )
     task.save(update_fields=["day_index", "payload_ct"])
 
 
