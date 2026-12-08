@@ -1,5 +1,5 @@
 import { api, busy, chip, confirmAction, download, fa, faDay, faTime, h } from "./lib.js";
-import { workshopInstructions } from "./workshop-instructions.js";
+import { workshopHandout, workshopInstructions } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 
 const PAGE_SIZE = 20;
@@ -50,6 +50,7 @@ export async function renderWorkshopRegistrations(view) {
           ? registrationControls(item, () => load(page)) : chip(...STATUS[item.status]),
         item.status === "reserved" && Date.parse(item.end_at) > Date.now()
           && workshopInstructions(`/workshops/${id}/instructions`),
+        item.status === "reserved" && (!ended || attended) && workshopHandout(`/workshops/${id}/handout`),
         attended ? chip("حضور ثبت شد", "ok")
           : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id),
         attended && ended && h("div", { class: "row" },

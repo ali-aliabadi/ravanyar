@@ -1,7 +1,24 @@
 import { api, busy, field, h, toast } from "./lib.js";
 
 export function workshopInstructions(path, { edit = false, hybrid = false } = {}) {
-  const summary = h("summary", {}, "راهنمای حضور در کارگاه");
+  const hint = hybrid ? "نشانی حضوری و راه ورود آنلاین را جداگانه بنویسید. این متن فقط برای افراد دارای رزرو فعال نمایش داده می‌شود."
+    : "فقط کسانی که صندلی فعال دارند این متن را می‌بینند.";
+  return workshopText(path, {
+    edit, label: "راهنمای حضور در کارگاه", fieldLabel: "راهنمای حضور", hint, limit: 2000,
+    empty: "هنوز راهنمای حضور ثبت نشده است.", saveLabel: "ذخیرهٔ راهنما", saved: "راهنمای حضور ذخیره شد.",
+  });
+}
+
+export function workshopHandout(path, edit = false) {
+  return workshopText(path, {
+    edit, label: "برگهٔ تمرین کارگاه", fieldLabel: "متن آموزشی", limit: 4000,
+    hint: "این برگه برای شرکت‌کنندگان است. از اطلاعات مراجعان یا پروندهٔ واقعی استفاده نکنید.",
+    empty: "هنوز برگهٔ تمرین ثبت نشده است.", saveLabel: "ذخیرهٔ برگه", saved: "برگهٔ تمرین ذخیره شد.",
+  });
+}
+
+function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved }) {
+  const summary = h("summary", {}, label);
   const content = h("div", { class: "stack" });
   const details = h("details", {}, summary, content);
   let latest = 0;
@@ -13,23 +30,20 @@ export function workshopInstructions(path, { edit = false, hybrid = false } = {}
       const { text } = await api("GET", path);
       if (request !== latest || !details.isConnected || !details.open) return;
       if (!edit) {
-        content.append(h("p", { class: "workshop-instructions", dir: "auto" },
-          text || "هنوز راهنمای حضور ثبت نشده است."));
+        content.append(h("p", { class: "workshop-text", dir: "auto" }, text || empty));
         return;
       }
-      const input = h("textarea", { rows: 3, dir: "auto", maxlength: 2000 });
+      const input = h("textarea", { rows: 3, dir: "auto", maxlength: limit });
       input.value = text;
-      const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ راهنما");
-      const hint = hybrid ? "نشانی حضوری و راه ورود آنلاین را جداگانه بنویسید. این متن فقط برای افراد دارای رزرو فعال نمایش داده می‌شود."
-        : "فقط کسانی که صندلی فعال دارند این متن را می‌بینند.";
+      const save = h("button", { type: "submit", class: "btn ghost small" }, saveLabel);
       const form = h("form", { class: "stack" },
-        field("راهنمای حضور", input, hint),
+        field(fieldLabel, input, hint),
         h("div", {}, save));
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         busy(save, async () => {
           await api("PUT", path, { text: input.value.trim() });
-          if (form.isConnected) toast("راهنمای حضور ذخیره شد.", true);
+          if (form.isConnected) toast(saved, true);
         });
       });
       content.append(form);

@@ -23,6 +23,7 @@ class Workshop(models.Model):
     capacity = models.PositiveIntegerField()
     published_at = models.DateTimeField(null=True)
     instructions_ct = models.BinaryField(null=True)
+    handout_ct = models.BinaryField(null=True)
 
     class Meta:
         constraints = (

@@ -88,7 +88,7 @@ def completed_seat(client: Account, identity: UUID) -> WorkshopRegistration:
             workshop__end_at__lte=timezone.now(),
         )
         .select_related("workshop")
-        .defer("code_ct", "code_index", "workshop__instructions_ct")
+        .defer("code_ct", "code_index", "workshop__instructions_ct", "workshop__handout_ct")
         .first()
     )
     if seat is None:

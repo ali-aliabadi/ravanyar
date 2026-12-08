@@ -93,6 +93,7 @@ class Purpose(models.TextChoices):
     CARE_GOAL = "care_goal"
     ASSESSMENT = "assessment"
     WORKSHOP_INSTRUCTIONS = "workshop_instructions"
+    WORKSHOP_HANDOUT = "workshop_handout"
     WORKSHOP_ATTENDANCE = "workshop_attendance"
     WORKSHOP_FEEDBACK = "workshop_feedback"
     SESSION_FEEDBACK = "session_feedback"

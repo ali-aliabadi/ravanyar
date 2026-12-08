@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
 from django.utils import timezone
 
-from core.access import active_workshop_seats, authorize, seal, unseal
+from core.access import active_workshop_seats, authorize, handout_workshop_seats, seal, unseal
 from core.crypto import aad
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
 from core.models import Account, Delivery, Purpose, Review, Role, Workshop, WorkshopRegistration
@@ -50,7 +50,7 @@ def public_rows(client: Account) -> QuerySet[Workshop]:
             - Count("registrations", filter=Q(registrations__cancelled_at=None)),
         )
         .select_related("organizer__therapist_profile")
-        .defer("instructions_ct")
+        .defer("instructions_ct", "handout_ct")
         .order_by("start_at", "id")
     )
 
@@ -61,7 +61,7 @@ def _mine(owner: Account) -> QuerySet[Workshop]:
 
 
 def owner_rows(owner: Account) -> QuerySet[Workshop]:
-    return _mine(owner).defer("instructions_ct").order_by("-start_at", "-id")
+    return _mine(owner).defer("instructions_ct", "handout_ct").order_by("-start_at", "-id")
 
 
 def _approved(owner: Account) -> None:
@@ -124,6 +124,10 @@ def _instructions_location(workshop: Workshop) -> bytes:
     return aad("core_workshop", "instructions", workshop.pk)
 
 
+def _handout_location(workshop: Workshop) -> bytes:
+    return aad("core_workshop", "handout", workshop.pk)
+
+
 def _open_instructions(actor: Account, workshop: Workshop) -> str:
     owner = workshop.organizer
     grant = authorize(actor, owner, Purpose.WORKSHOP_INSTRUCTIONS, resource=workshop.pk)
@@ -134,7 +138,7 @@ def _open_instructions(actor: Account, workshop: Workshop) -> str:
     ).decode()
 
 
-def own_instructions(owner: Account, identity: UUID) -> str:
+def _own_approved(owner: Account, identity: UUID) -> Workshop:
     workshop = (
         _mine(owner)
         .filter(pk=identity, organizer__therapist_profile__status=Review.APPROVED)
@@ -143,7 +147,11 @@ def own_instructions(owner: Account, identity: UUID) -> str:
     )
     if workshop is None:
         raise NotFoundError
-    return _open_instructions(owner, workshop)
+    return workshop
+
+
+def own_instructions(owner: Account, identity: UUID) -> str:
+    return _open_instructions(owner, _own_approved(owner, identity))
 
 
 def attendee_instructions(client: Account, identity: UUID) -> str:
@@ -171,11 +179,48 @@ def write_instructions(owner: Account, identity: UUID, text: str) -> None:
     workshop.save(update_fields=["instructions_ct"])
 
 
+def _open_handout(actor: Account, workshop: Workshop) -> str:
+    owner = workshop.organizer
+    grant = authorize(actor, owner, Purpose.WORKSHOP_HANDOUT, resource=workshop.pk)
+    if workshop.handout_ct is None:
+        return ""
+    return unseal(grant, owner, _handout_location(workshop), bytes(workshop.handout_ct)).decode()
+
+
+def own_handout(owner: Account, identity: UUID) -> str:
+    return _open_handout(owner, _own_approved(owner, identity))
+
+
+def attendee_handout(client: Account, identity: UUID) -> str:
+    require_role(client, Role.CLIENT)
+    seat = (
+        handout_workshop_seats(client)
+        .filter(workshop_id=identity)
+        .select_related("workshop__organizer")
+        .first()
+    )
+    if seat is None:
+        raise NotFoundError
+    return _open_handout(client, seat.workshop)
+
+
+@transaction.atomic
+def write_handout(owner: Account, identity: UUID, text: str) -> None:
+    _approved(owner)
+    workshop = _one(owner, identity)
+    workshop.handout_ct = (
+        seal(workshop.organizer, _handout_location(workshop), text.encode()) if text else None
+    )
+    workshop.save(update_fields=["handout_ct"])
+
+
 def forget(owner: Account) -> None:
     seats = WorkshopRegistration.objects.filter(client=owner)
     prior = list(seats.values_list("workshop_id", flat=True))
     seats.delete()
-    Workshop.objects.filter(organizer=owner).update(published_at=None, instructions_ct=None)
+    Workshop.objects.filter(organizer=owner).update(
+        published_at=None, instructions_ct=None, handout_ct=None
+    )
     Workshop.objects.filter(registrations__isnull=True).filter(
         Q(organizer=owner) | Q(pk__in=prior, organizer__is_active=False)
     ).delete()
