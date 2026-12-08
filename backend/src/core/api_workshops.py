@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StrictBool, StringConstraints, model_validator
 
-from core import workshop_attendance, workshop_feedback, workshop_registration, workshops
+from core import workshop_attendance, workshop_feedback, workshop_registration, workshops, zarinpal
 from core.auth import current
 from core.models import Delivery, Workshop, WorkshopRegistration
 
@@ -25,6 +25,7 @@ class WorkshopIn(Schema):
     end_at: AwareDatetime
     capacity: Annotated[int, Field(strict=True, ge=1, le=10000)]
     group_size: Annotated[int, Field(strict=True, ge=2, le=8)] | None = None
+    price_rial: Annotated[int, Field(strict=True, ge=zarinpal.MIN_AMOUNT, le=10**12)] | None = None
 
     @model_validator(mode="after")
     def group_fits_capacity(self) -> "WorkshopIn":
@@ -293,7 +294,12 @@ def create(request: HttpRequest, payload: WorkshopIn) -> Status[WorkshopId]:
 
 @router.put("/therapist/workshops/{identity}", response={204: None})
 def edit(request: HttpRequest, identity: UUID, payload: WorkshopIn) -> Status[None]:
-    workshops.save(current(request).account, workshops.Details(**payload.model_dump()), identity)
+    workshops.save(
+        current(request).account,
+        workshops.Details(**payload.model_dump()),
+        identity,
+        keep_price="price_rial" not in payload.model_fields_set,
+    )
     return Status(204, None)
 
 
