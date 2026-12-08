@@ -8,8 +8,8 @@ import { renderWorkshopCheckouts } from "./workshop-checkout.js";
 import { workshopOrganizerRoster } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
 import { workshopAgenda } from "./workshop-agenda.js";
-import { STUDY_CASE_TITLES } from "./study-cases.js";
-import { READING_TITLES } from "./research-readings.js";
+import { STUDY_CASE_TITLES, studyCaseLink } from "./study-cases.js";
+import { READING_TITLES, researchReadingLink } from "./research-readings.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -173,10 +173,7 @@ async function renderWorkshops(view, ctx) {
     const cards = items.map((item) => h("article", { class: "card stack" },
       h("h2", { dir: "auto" }, item.title),
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
-      item.study_case && h("a", { class: "btn ghost small", href: `#guide/cases/${encodeURIComponent(item.study_case)}` },
-        STUDY_CASE_TITLES[item.study_case]),
-      item.research_reading && h("a", { class: "btn ghost small", href: `#guide/research/${encodeURIComponent(item.research_reading)}` },
-        READING_TITLES[item.research_reading]),
+      studyCaseLink(item.study_case), researchReadingLink(item.research_reading),
       item.objectives?.length && h("div", {},
         h("h3", {}, "هدف‌های یادگیری"),
         h("ul", {}, item.objectives.map((goal) => h("li", { dir: "auto" }, goal)))),
