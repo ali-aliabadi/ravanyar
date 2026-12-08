@@ -4,11 +4,11 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import AwareDatetime, Field
 
-from core import booking
+from core import booking, booking_calendar
 from core.auth import current
 from core.models import Booking, BookingStatus, Slot
 
@@ -97,6 +97,15 @@ def move_booking(request: HttpRequest, booking_id: UUID, payload: BookIn) -> Boo
 @router.get("/me/bookings", response=list[BookingOut])
 def my_bookings(request: HttpRequest) -> list[BookingOut]:
     return [_booking_out(b) for b in booking.my_bookings(current(request).account)]
+
+
+@router.get("/me/bookings/{booking_id}/calendar")
+def calendar(request: HttpRequest, booking_id: UUID) -> HttpResponse:
+    contents = booking_calendar.appointment(current(request).account, booking_id)
+    response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    response["Content-Disposition"] = 'attachment; filename="appointment.ics"'
+    return response
 
 
 @router.post("/bookings/{booking_id}/cancel", response=BookingOut)
