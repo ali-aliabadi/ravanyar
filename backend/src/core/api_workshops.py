@@ -17,7 +17,14 @@ from core import (
     zarinpal,
 )
 from core.auth import current
-from core.models import Delivery, StudyCase, Workshop, WorkshopAudience, WorkshopRegistration
+from core.models import (
+    Delivery,
+    StudyCase,
+    Workshop,
+    WorkshopAudience,
+    WorkshopReading,
+    WorkshopRegistration,
+)
 
 router = Router()
 
@@ -61,10 +68,15 @@ class WorkshopListing(WorkshopIn, WorkshopId):
     objectives: list[str]
     audience: WorkshopAudience
     study_case: StudyCase | None
+    research_reading: WorkshopReading | None
 
     @staticmethod
     def resolve_study_case(row: Workshop) -> str | None:
         return row.study_case or None
+
+    @staticmethod
+    def resolve_research_reading(row: Workshop) -> str | None:
+        return row.research_reading or None
 
 
 class WorkshopOut(WorkshopListing):
@@ -91,6 +103,10 @@ class OwnWorkshop(WorkshopListing):
 
 class StudyCaseChoice(Schema):
     case: StudyCase | None
+
+
+class ReadingChoice(Schema):
+    reading: WorkshopReading | None
 
 
 class RegistrationOut(Schema):
@@ -240,9 +256,12 @@ def browse(
     response: HttpResponse,
     audience: WorkshopAudience | None = None,
     study_only: bool = False,
+    reading_only: bool = False,
 ) -> QuerySet[Workshop]:
     response["Cache-Control"] = "no-store"
-    return workshops.public_rows(current(request).account, audience, study_only=study_only)
+    return workshops.public_rows(
+        current(request).account, audience, study_only=study_only, reading_only=reading_only
+    )
 
 
 @router.get("/me/workshop-registrations", response=list[RegistrationOut])
@@ -424,7 +443,15 @@ def publish(request: HttpRequest, identity: UUID) -> Status[None]:
 
 @router.put("/therapist/workshops/{identity}/study-case", response={204: None})
 def set_study_case(request: HttpRequest, identity: UUID, payload: StudyCaseChoice) -> Status[None]:
-    workshops.set_study_case(current(request).account, identity, payload.case)
+    workshops.set_academic_material(current(request).account, identity, "study_case", payload.case)
+    return Status(204, None)
+
+
+@router.put("/therapist/workshops/{identity}/reading", response={204: None})
+def set_reading(request: HttpRequest, identity: UUID, payload: ReadingChoice) -> Status[None]:
+    workshops.set_academic_material(
+        current(request).account, identity, "research_reading", payload.reading
+    )
     return Status(204, None)
 
 

@@ -49,7 +49,7 @@ export const guide = {
   render(view, { me }) {
     const [, section, choice] = location.hash.split("/");
     if (section === "cases") return renderStudyCases(view, choice, me.role === "client");
-    if (location.hash === "#guide/research") return renderResearchReadings(view);
+    if (section === "research") return renderResearchReadings(view, choice, me.role === "client");
     if (location.hash === "#guide/mentors") return renderAcademicMentors(view, me.role);
     if (location.hash === "#guide/mentoring-requests" || location.hash.startsWith("#guide/mentoring-requests/")) {
       return renderMentoringRequests(view, me.role);

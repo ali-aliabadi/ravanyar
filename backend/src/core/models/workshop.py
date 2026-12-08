@@ -26,6 +26,11 @@ class StudyCase(models.TextChoices):
     STUDENT_GROUP = "student-group"
 
 
+class WorkshopReading(models.TextChoices):
+    REPRODUCIBILITY = "reproducibility"
+    MANY_LABS_2 = "many-labs-2"
+
+
 class Workshop(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     organizer = models.ForeignKey(Account, on_delete=models.PROTECT)
@@ -47,6 +52,9 @@ class Workshop(models.Model):
     breakout_ct = models.BinaryField(null=True)
     breakout_round_ends_at = models.DateTimeField(null=True)
     study_case = models.CharField(max_length=16, choices=StudyCase.choices, blank=True, default="")
+    research_reading = models.CharField(
+        max_length=16, choices=WorkshopReading.choices, blank=True, default=""
+    )
     agenda = models.JSONField(default=list)
 
     class Meta:

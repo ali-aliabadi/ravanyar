@@ -9,6 +9,7 @@ import { workshopOrganizerRoster } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
 import { workshopAgenda } from "./workshop-agenda.js";
 import { STUDY_CASE_TITLES } from "./study-cases.js";
+import { READING_TITLES } from "./research-readings.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -21,19 +22,31 @@ const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tehran", hour: "
 const local = (iso) => `${tehranDay(iso)}T${time.format(new Date(iso))}`;
 const instant = (value) => tehranIso(value.slice(0, 10), value.slice(11, 16));
 
-function caseEditor(item, refresh) {
-  const choice = h("select", {}, h("option", { value: "" }, "بدون پروندهٔ آموزشی"),
-    Object.entries(STUDY_CASE_TITLES).map(([id, title]) => h("option", { value: id }, title)));
-  choice.value = item.study_case ?? "";
-  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ پروندهٔ آموزشی");
+const CASE_MATERIAL = {
+  field: "study_case", route: "study-case", key: "case", titles: STUDY_CASE_TITLES,
+  empty: "بدون پروندهٔ آموزشی", label: "روایت ساختگی روان‌یار",
+  title: "پیوند مطالعهٔ موردی", save: "ذخیرهٔ پروندهٔ آموزشی",
+};
+const RESEARCH_MATERIAL = {
+  field: "research_reading", route: "reading", key: "reading", titles: READING_TITLES,
+  empty: "بدون مطالعهٔ پژوهشی", label: "منبع پژوهشی روان‌یار",
+  title: "پیوند مطالعهٔ پژوهش", save: "ذخیرهٔ مطالعهٔ پژوهش",
+};
+
+function academicMaterialEditor(item, material, refresh) {
+  const choice = h("select", {}, h("option", { value: "" }, material.empty),
+    Object.entries(material.titles).map(([id, title]) => h("option", { value: id }, title)));
+  choice.value = item[material.field] ?? "";
+  const save = h("button", { type: "submit", class: "btn ghost small" }, material.save);
   const form = h("form", { class: "stack", onsubmit: (event) => {
     event.preventDefault();
     busy(save, async () => {
-      await api("PUT", `${OWN}/${encodeURIComponent(item.id)}/study-case`, { case: choice.value || null });
+      await api("PUT", `${OWN}/${encodeURIComponent(item.id)}/${material.route}`,
+        { [material.key]: choice.value || null });
       if (form.isConnected) await refresh();
     });
-  } }, field("روایت ساختگی روان‌یار", choice), save);
-  return h("details", {}, h("summary", {}, "پیوند مطالعهٔ موردی"), form);
+  } }, field(material.label, choice), save);
+  return h("details", {}, h("summary", {}, material.title), form);
 }
 
 async function renderWorkshops(view, ctx) {
@@ -48,6 +61,8 @@ async function renderWorkshops(view, ctx) {
   });
   if (!own && location.hash === "#workshops/registrations") return renderWorkshopRegistrations(view);
   const study = !own && sub === "study-cases";
+  const research = !own && sub === "research";
+  const heading = study ? "گروه‌های مطالعهٔ موردی" : research ? "گروه‌های مطالعهٔ پژوهش" : "کارگاه‌های آموزشی";
   const listing = h("section", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
   const description = h("textarea", { rows: 4, maxlength: 2000, required: true, dir: "auto" });
@@ -72,9 +87,10 @@ async function renderWorkshops(view, ctx) {
     h("div", { class: "row" }, save, newDraft));
   const label = h("summary", {}, "کارگاه تازه");
   const editor = h("details", { class: "card", hidden: true }, label, form);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, study ? "گروه‌های مطالعهٔ موردی" : "کارگاه‌های آموزشی"),
-    !own && h("a", { class: "btn ghost small", href: study ? "#workshops" : "#workshops/study-cases" },
-      study ? "همهٔ کارگاه‌ها" : "گروه‌های مطالعهٔ موردی"),
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, heading),
+    (study || research) && h("a", { class: "btn ghost small", href: "#workshops" }, "همهٔ کارگاه‌ها"),
+    !own && !study && h("a", { class: "btn ghost small", href: "#workshops/study-cases" }, "گروه‌های مطالعهٔ موردی"),
+    !own && !research && h("a", { class: "btn ghost small", href: "#workshops/research" }, "گروه‌های مطالعهٔ پژوهش"),
     !own && h("a", { class: "btn ghost small", href: "#workshops/registrations" }, "رزروهای کارگاه")),
     own ? editor : h("div", { class: "card" }, field("مخاطب کارگاه", filter)), listing);
   let editing = "";
@@ -151,6 +167,7 @@ async function renderWorkshops(view, ctx) {
     const query = new URLSearchParams({ page });
     if (!own && filter.value) query.set("audience", filter.value);
     if (study) query.set("study_only", "true");
+    if (research) query.set("reading_only", "true");
     const { items, count } = await api("GET", `${own ? OWN : PUBLIC}?${query}`);
     if (latest !== request || !listing.isConnected) return;
     const cards = items.map((item) => h("article", { class: "card stack" },
@@ -158,6 +175,8 @@ async function renderWorkshops(view, ctx) {
       h("p", { class: "exercise-text", dir: "auto" }, item.description),
       item.study_case && h("a", { class: "btn ghost small", href: `#guide/cases/${encodeURIComponent(item.study_case)}` },
         STUDY_CASE_TITLES[item.study_case]),
+      item.research_reading && h("a", { class: "btn ghost small", href: `#guide/research/${encodeURIComponent(item.research_reading)}` },
+        READING_TITLES[item.research_reading]),
       item.objectives?.length && h("div", {},
         h("h3", {}, "هدف‌های یادگیری"),
         h("ul", {}, item.objectives.map((goal) => h("li", { dir: "auto" }, goal)))),
@@ -169,7 +188,7 @@ async function renderWorkshops(view, ctx) {
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(currentPage), ctx.paymentSandbox),
       own && approved && !item.published_at && Date.parse(item.start_at) > Date.now()
-        && caseEditor(item, () => load(page)),
+        && [CASE_MATERIAL, RESEARCH_MATERIAL].map((material) => academicMaterialEditor(item, material, () => load(page))),
       own && approved && Date.parse(item.start_at) > Date.now() && workshopAgenda(item.id, true),
       own && approved && item.published_at && Date.parse(item.end_at) > Date.now()
         && workshopOrganizerRoster(item.id),
