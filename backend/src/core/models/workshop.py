@@ -48,6 +48,7 @@ class WorkshopRegistration(models.Model):
     feedback_ct = models.BinaryField(null=True)
     participation_version = models.CharField(max_length=32, blank=True)
     participation_at = models.DateTimeField(null=True)
+    completed_handout = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         constraints = (

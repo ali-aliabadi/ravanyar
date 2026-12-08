@@ -291,6 +291,55 @@ def test_workshop_handouts_stay_private_before_and_after_attendance(
     assert Workshop.objects.get(pk=identity).handout_ct is None
 
 
+def test_workshop_follow_up_is_attendee_only_and_versioned(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organizer, identity = published(sign_in, 770)
+    client, stranger = (sign_in(make_phone(number)) for number in (771, 772))
+    follow_up = f"{LIST}/{identity}/handout/follow-up"
+    editor = f"{OWN}/{identity}/handout"
+    original = {"text": "تمرین نمونه"}
+    app = Client()
+    assert app.put(editor, original, "application/json", **bearer(organizer)).status_code == 204
+    assert post(f"{LIST}/{identity}/registration", client, ACKNOWLEDGEMENT).status_code == 204
+    assert get(follow_up, client).status_code == 404
+    workshop = Workshop.objects.get(pk=identity)
+    monkeypatch.setattr(timezone, "now", lambda: workshop.end_at + timedelta(minutes=1))
+    assert get(follow_up, client).status_code == 404
+    WorkshopRegistration.objects.filter(workshop=workshop).update(attended_at=workshop.start_at)
+    assert get(follow_up, stranger).status_code == 404
+    assert get(follow_up, organizer).status_code == 403
+    opened = get(follow_up, client)
+    assert opened.status_code == 200 and opened["Cache-Control"] == "no-store"
+    handout = opened.json()
+    assert handout["text"] == original["text"] and handout["completed"] is False
+    revision = handout["revision"]
+
+    def complete(current: str, done: bool = True) -> int:
+        return app.put(
+            follow_up,
+            {"revision": current, "completed": done},
+            "application/json",
+            **bearer(client),
+        ).status_code
+
+    assert complete(revision) == 204
+    assert complete(revision) == 204
+    assert get(follow_up, client).json()["completed"] is True
+    assert "completed" not in get(editor, organizer).json()
+    edited = {"text": "تمرین بازبینی‌شده"}
+    assert app.put(editor, edited, "application/json", **bearer(organizer)).status_code == 204
+    revised = get(follow_up, client).json()
+    assert revised["text"] == edited["text"] and revised["revision"] != revision
+    assert revised["completed"] is False and complete(revision) == 409
+    assert complete(revised["revision"]) == 204
+    assert complete(revised["revision"], done=False) == 204
+    assert get(follow_up, client).json()["completed"] is False
+    assert app.delete(f"{OWN}/{identity}/publish", **bearer(organizer)).status_code == 204
+    assert get(follow_up, client).status_code == 404
+
+
 def test_workshop_reservation_records_current_participation_rules(
     sign_in: Callable[..., str],
 ) -> None:

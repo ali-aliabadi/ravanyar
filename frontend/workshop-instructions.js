@@ -17,7 +17,11 @@ export function workshopHandout(path, edit = false) {
   });
 }
 
-function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved }) {
+export function workshopFollowUp(path) {
+  return workshopText(path, { label: "تمرین پس از کارگاه", empty: "هنوز تمرینی ثبت نشده است.", followUp: true });
+}
+
+function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved, followUp }) {
   const summary = h("summary", {}, label);
   const content = h("div", { class: "stack" });
   const details = h("details", {}, summary, content);
@@ -27,10 +31,11 @@ function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveL
     content.replaceChildren();
     if (!details.open) return;
     busy(summary, async () => {
-      const { text } = await api("GET", path);
+      const { text, revision, completed } = await api("GET", path);
       if (request !== latest || !details.isConnected || !details.open) return;
       if (!edit) {
         content.append(h("p", { class: "workshop-text", dir: "auto" }, text || empty));
+        if (followUp && revision) content.append(handoutCompletion(path, revision, completed));
         return;
       }
       const input = h("textarea", { rows: 3, dir: "auto", maxlength: limit });
@@ -50,4 +55,15 @@ function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveL
     });
   });
   return details;
+}
+
+function handoutCompletion(path, revision, completed) {
+  const label = () => completed ? "برداشتن علامت تکمیل" : "علامت‌گذاری به‌عنوان تکمیل‌شده";
+  const button = h("button", { class: "btn ghost small", type: "button",
+    onclick: () => busy(button, async () => {
+      await api("PUT", path, { revision, completed: !completed });
+      completed = !completed;
+      button.textContent = label();
+    }) }, label());
+  return h("div", {}, button);
 }
