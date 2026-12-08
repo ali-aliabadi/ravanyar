@@ -145,6 +145,38 @@ def test_mock_staging_does_not_send_reminders(
     assert not AccessLog.objects.filter(purpose=Purpose.REMINDER).exists()
 
 
+def test_reminder_timing_preserves_default_consent_and_once_per_booking(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    practitioner = therapist(sign_in, 781)
+    first_phone, second_phone, off_phone = (make_phone(number) for number in (782, 783, 784))
+    first, second, no_consent = (sign_in(phone) for phone in (first_phone, second_phone, off_phone))
+    now = timezone.now()
+    for actor, hours in ((first, 3), (second, 4), (no_consent, 5)):
+        slot_id = slot(practitioner, now + timedelta(hours=hours))
+        assert post("/api/bookings", actor, {"slot_id": slot_id}).status_code == 201
+    preference = "/api/me/appointment-sms-timing"
+    app = Client()
+    assert app.get(preference, **bearer(first)).json() == {"hours": 24}
+    assert app.get(preference, **bearer(practitioner)).status_code == 403
+    assert app.put(preference, {"hours": 3}, JSON, **bearer(first)).status_code == 422
+    for actor in (second, no_consent):
+        assert app.put(preference, {"hours": 2}, JSON, **bearer(actor)).status_code == 204
+    for actor in (first, second):
+        assert post("/api/me/consents", actor, REMINDERS).status_code == 201
+
+    sent: list[str] = []
+    monkeypatch.setattr("core.sms.send_reminder", lambda phone, *_: sent.append(phone))
+    call_command("send_reminders", stdout=StringIO())
+    assert sent == [first_phone]
+    assert app.put(preference, {"hours": 2}, JSON, **bearer(first)).status_code == 204
+    monkeypatch.setattr(timezone, "now", lambda: now + timedelta(hours=2, minutes=10))
+    call_command("send_reminders", stdout=StringIO())
+    call_command("send_reminders", stdout=StringIO())
+    assert sent == [first_phone, second_phone]
+
+
 def test_reminder_consent_is_current_optional_and_withdrawable(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
