@@ -10,18 +10,23 @@ main() {
   git reset --hard origin/main  # .env is untracked, so it survives
   cd deploy
   docker compose up -d --build --remove-orphans
-  docker image prune -f >/dev/null
 
   # The app checks Host and redirects plain HTTP, so ask the way nginx does.
-  local host
+  local host health=000 ready=000 deadline=$((SECONDS + 300))
   host=$(grep '^DJANGO_ALLOWED_HOSTS=' .env | cut -d= -f2 | cut -d, -f1)
-  for _ in $(seq 30); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" \
-      -H 'X-Forwarded-Proto: https' http://127.0.0.1:18082/api/health || true)
-    if [ "$code" = 200 ]; then echo "deployed $(git rev-parse --short HEAD)"; return 0; fi
-    sleep 2
+  local -a probe=(curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}'
+    -H "Host: $host" -H 'X-Forwarded-Proto: https')
+  while ((SECONDS < deadline)); do
+    health=$("${probe[@]}" http://127.0.0.1:18082/api/health) || health=000
+    ready=$("${probe[@]}" http://127.0.0.1:18082/api/ready) || ready=000
+    if [[ "$health" == 200 && "$ready" == 200 ]]; then
+      docker image prune -f >/dev/null || echo "image cleanup failed after readiness" >&2
+      echo "deployed $(git rev-parse --short HEAD)"
+      return 0
+    fi
+    sleep 3
   done
-  echo "health check failed (last status: $code)" >&2
+  echo "deployment readiness check failed (health: $health, readiness: $ready)" >&2
   docker compose logs --tail=30 app >&2
   return 1
 }
