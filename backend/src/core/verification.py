@@ -19,6 +19,7 @@ from core.models import (
     Account,
     Credential,
     CredentialKind,
+    MentorListing,
     Purpose,
     RejectReason,
     Review,
@@ -138,3 +139,4 @@ def forget(account: Account) -> None:
     TherapistProfile.objects.filter(account=account).update(
         display_name="", title="", bio="", specialties=[], status=Review.DRAFT
     )
+    MentorListing.objects.filter(profile_id=account.pk).delete()

@@ -30,6 +30,7 @@ export function renderStudyCases(view) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطالعهٔ موردی آموزشی"),
     h("p", {}, "این روایت‌های ساختگی برای گفت‌وگوی آموزشی دربارهٔ موقعیت‌ها و فرضیه‌های مختلف نوشته شده‌اند."),
     h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"),
-      h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"))),
+      h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
+      h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی"))),
   h("section", { class: "stack", "aria-label": "روایت‌های آموزشی" }, entries));
 }

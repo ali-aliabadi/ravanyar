@@ -35,6 +35,7 @@ function reading(item) {
 export function renderResearchReadings(view) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطالعهٔ پژوهش‌های روان‌شناسی"),
     h("p", {}, "یادداشت‌های فارسی و پرسش‌های بحث دربارهٔ تکرارپذیری پژوهش‌ها."),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")),
+    h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"),
+      h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی"))),
   h("section", { class: "stack", "aria-label": "مقاله‌ها" }, READINGS.map(reading)));
 }

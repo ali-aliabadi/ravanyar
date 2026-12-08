@@ -8,6 +8,7 @@ import {
 import { callOpen, renderCall } from "./call.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
+import { mentoringSettings } from "./academic-mentors.js";
 
 export const STATUS = {
   draft: ["پیش‌نویس", ""],
@@ -118,6 +119,7 @@ async function renderProfile(view, ctx) {
       steps(p.status),
       p.status === "rejected" && h("p", { class: "toast" }, REASONS[p.reject_reason] || REASONS.incomplete)),
     h("div", { class: "card" }, h("h2", {}, "اطلاعات پروفایل"), form),
+    mentoringSettings(p.status === "approved"),
     h("div", { class: "card" }, h("h2", {}, "مدارک"),
       h("p", { class: "muted" }, "فایل‌ها پیش از ذخیره با کلید مخصوص شما رمزنگاری می‌شوند و فقط ناظر آن‌ها را می‌بیند. پروانه الزامی است."),
       docs, docsEditable && upload),

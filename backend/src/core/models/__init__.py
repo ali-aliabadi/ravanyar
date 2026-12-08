@@ -31,6 +31,8 @@ from core.models.planner import PersonalTask
 from core.models.practice import (
     Credential,
     CredentialKind,
+    MentoringTopic,
+    MentorListing,
     RejectReason,
     Review,
     Specialty,
@@ -63,6 +65,8 @@ __all__ = [
     "JournalShare",
     "LearningPack",
     "LearningPackAccess",
+    "MentorListing",
+    "MentoringTopic",
     "MoodCheckIn",
     "NoteStatus",
     "Party",
