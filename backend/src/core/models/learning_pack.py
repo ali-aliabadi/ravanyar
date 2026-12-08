@@ -13,6 +13,7 @@ class LearningPack(models.Model):
     instructor = models.CharField(max_length=100)
     outline = models.TextField(max_length=2000)
     lesson_text = models.TextField(max_length=12000)
+    rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
@@ -41,6 +42,7 @@ class LearningPackEdition(models.Model):
     pack = models.ForeignKey(LearningPack, on_delete=models.CASCADE)
     number = models.PositiveIntegerField()
     published_at = models.DateTimeField()
+    rights_basis = models.CharField(max_length=10, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

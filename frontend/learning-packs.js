@@ -4,6 +4,8 @@ const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
 const PAGE_SIZE = 20;
 const HASH = "#marketplace/learning-packs";
+const RIGHTS = Object.freeze({ "": "ثبت نشده", original: "مالکیت حقوق انتشار روان‌یار",
+  permission: "مجوز انتشار از دارندهٔ حقوق" });
 
 function card(pack, controls) {
   return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, pack.title),
@@ -77,14 +79,16 @@ function editorialForm(load) {
   const description = textarea(3, 1600);
   const outline = textarea(4, 2000);
   const lesson = textarea(8, 12000);
+  const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
-  const inputs = { title, instructor, description, outline, lesson_text: lesson };
+  const inputs = { title, instructor, description, outline, lesson_text: lesson, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
   const caption = h("summary", {}, "بستهٔ تازه");
   const form = h("form", { class: "stack" }, field("نام بسته", title), field("نام عمومی مدرس", instructor),
     field("معرفی", description), field("سرفصل‌ها", outline), field("متن آموزشی", lesson,
       "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
+    field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
     h("div", { class: "row" }, save, reset));
   const section = h("details", { class: "card" }, caption, form);
@@ -121,8 +125,9 @@ function editorialForm(load) {
 function packControls(pack, page, editor, load) {
   const path = `${ADMIN}/${encodeURIComponent(pack.id)}`;
   const published = Boolean(pack.published_at);
+  const needsRights = !published && !pack.rights_basis;
   const label = published ? "برداشتن از فهرست" : "تأیید و انتشار معرفی";
-  const publish = h("button", { type: "button", class: "btn ghost small", onclick: async (event) => {
+  const publish = h("button", { type: "button", class: "btn ghost small", disabled: needsRights, onclick: async (event) => {
     const button = event.currentTarget;
     const ok = await confirmAction(label, published ? "معرفی بسته از فهرست برداشته می‌شود."
       : "با تأیید شما، معرفی و سرفصل‌های بازبینی‌شده نمایش داده می‌شوند.", label);
@@ -139,6 +144,7 @@ function packControls(pack, page, editor, load) {
     }) }, "ویرایش");
   return h("div", { class: "stack" }, h("div", { class: "row" },
     chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""), edit, publish),
+    needsRights && h("small", { class: "muted" }, "برای انتشار، حقوق انتشار را در ویرایش بسته ثبت کنید."),
     pack.edition > 0 && editionHistory(path));
 }
 
@@ -153,8 +159,9 @@ function editionHistory(path) {
     if (request !== latest || !panel.isConnected || !panel.open) return;
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    list.replaceChildren(h("ul", { class: "docs" }, items.map(({ number, published_at }) => h("li", {},
-      h("span", {}, `نسخهٔ ${fa(number)}`), h("time", { datetime: published_at }, faDate(published_at))))),
+    list.replaceChildren(h("ul", { class: "docs" }, items.map(({ number, published_at, rights_basis }) => h("li", {},
+      h("span", {}, `نسخهٔ ${fa(number)}`), h("time", { datetime: published_at }, faDate(published_at)),
+      h("small", {}, RIGHTS[rights_basis ?? ""])))),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
