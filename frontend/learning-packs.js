@@ -49,11 +49,12 @@ function learnerLink(pack) {
 }
 
 async function renderLesson(view, identity) {
-  const path = `${CATALOG}/${encodeURIComponent(identity)}/access`;
+  const pack = `${CATALOG}/${encodeURIComponent(identity)}`;
+  const path = `${pack}/access`;
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" },
     h("a", { class: "btn ghost small", href: HASH }, "بازگشت به بسته‌های آموزشی")), panel);
-  async function load(focus = false) {
+  async function load(focus = "") {
     const lesson = await api("GET", path);
     if (!panel.isConnected) return;
     const hasAccess = lesson.lesson_text !== null;
@@ -62,12 +63,19 @@ async function renderLesson(view, identity) {
       await api(hasAccess ? "DELETE" : "POST", path);
       if (!panel.isConnected) return;
       if (hasAccess) panel.querySelector(".learning-text")?.remove();
-      await load(true);
+      await load("access");
     }) }, label);
+    const completion = hasAccess && h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, async () => {
+        await api("PUT", `${pack}/completion`, { edition: lesson.edition, completed: !lesson.completed });
+        if (panel.isConnected) await load("completion");
+      }) }, lesson.completed ? "برداشتن علامت تکمیل" : "علامت‌گذاری به‌عنوان تکمیل‌شده");
     panel.replaceChildren(h("h1", { dir: "auto" }, lesson.title),
       hasAccess ? h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text)
-        : h("p", {}, "برای خواندن متن درس، دسترسی رایگان را به حساب خود اضافه کنید."), h("div", {}, button));
-    if (focus) button.focus();
+        : h("p", {}, "برای خواندن متن درس، دسترسی رایگان را به حساب خود اضافه کنید."),
+    h("div", { class: "row" }, lesson.completed && chip("تکمیل‌شده", "ok"), completion, button));
+    if (focus === "completion" && completion) completion.focus();
+    if (focus === "access") button.focus();
   }
   await load();
 }

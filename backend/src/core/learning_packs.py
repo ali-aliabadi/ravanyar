@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Case, Exists, QuerySet, TextField, When
+from django.db.models import Case, Exists, OuterRef, QuerySet, TextField, When
 from django.utils import timezone
 
 from core.crypto import blind_index
@@ -31,6 +31,8 @@ class Content:
 class Lesson:
     title: str
     lesson_text: str | None
+    edition: int
+    completed: bool
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -107,15 +109,25 @@ def _index(account: Account, identity: UUID) -> str:
     return blind_index(f"learning-pack-access:{account.pk}:{identity}")
 
 
-def read_lesson(account: Account, identity: UUID) -> Lesson:
-    grants = LearningPackAccess.objects.filter(
+def _grants(account: Account, identity: UUID) -> QuerySet[LearningPackAccess]:
+    return LearningPackAccess.objects.filter(
         account=account, account__is_active=True, pack_index=_index(account, identity)
     )
+
+
+def read_lesson(account: Account, identity: UUID) -> Lesson:
+    grants = _grants(account, identity)
     visible_text = Case(When(Exists(grants), then="lesson_text"), output_field=TextField())
-    row = _free_packs().filter(pk=identity).values_list("title", visible_text).first()
+    completed = Exists(grants.filter(completed_edition=OuterRef("edition")))
+    row = (
+        _free_packs()
+        .filter(pk=identity)
+        .values_list("title", visible_text, "edition", completed)
+        .first()
+    )
     if row is None:
         raise NotFoundError
-    return Lesson(title=row[0], lesson_text=row[1])
+    return Lesson(title=row[0], lesson_text=row[1], edition=row[2], completed=row[3])
 
 
 @transaction.atomic
@@ -124,6 +136,16 @@ def claim(account: Account, identity: UUID) -> None:
         raise AccessDeniedError
     _get(_free_packs().select_for_update().defer("lesson_text"), identity)
     LearningPackAccess.objects.get_or_create(account=account, pack_index=_index(account, identity))
+
+
+@transaction.atomic
+def finish_lesson(account: Account, identity: UUID, edition: int, completed: bool) -> None:
+    pack = _get(_free_packs().select_for_update().defer("lesson_text"), identity)
+    if pack.edition != edition:
+        raise WrongStateError
+    updated = _grants(account, identity).update(completed_edition=edition if completed else None)
+    if not updated:
+        raise NotFoundError
 
 
 def release(account: Account, identity: UUID) -> None:
