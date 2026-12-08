@@ -31,6 +31,13 @@ class ResultOut(Schema):
     reviewed_at: datetime | None
 
 
+class PendingCheckout(Schema):
+    id: UUID
+    amount: int
+    created_at: datetime
+    expires_at: datetime
+
+
 class ReceiptSummary(Schema):
     id: UUID
     amount: int
@@ -71,6 +78,13 @@ def verify(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> R
         reference=reference,
         reviewed_at=intent.reviewed_at,
     )
+
+
+@router.get("/me/pending-payment-checkouts", response=list[PendingCheckout])
+@paginate(PageNumberPagination, page_size=20)
+def pending(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
+    response["Cache-Control"] = "no-store"
+    return checkout.pending_checkouts(current(request).account)
 
 
 @router.get("/me/payment-receipts", response=list[ReceiptSummary])

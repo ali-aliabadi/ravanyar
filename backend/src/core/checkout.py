@@ -146,6 +146,20 @@ def verify(client: Account, checkout_id: UUID) -> tuple[Checkout, str | None]:
     return pending, _read_gateway_value(pending, "reference", bytes(pending.reference_ct))
 
 
+def pending_checkouts(client: Account) -> QuerySet[Checkout]:
+    require_role(client, Role.CLIENT)
+    return (
+        Checkout.objects.filter(
+            client=client,
+            client__is_active=True,
+            status=CheckoutStatus.PENDING,
+            authority_ct__isnull=False,
+        )
+        .only("id", "amount", "created_at", "expires_at")
+        .order_by("-created_at", "-id")
+    )
+
+
 def _receipts(client: Account) -> QuerySet[Checkout]:
     require_role(client, Role.CLIENT)
     return Checkout.objects.filter(

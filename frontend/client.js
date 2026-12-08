@@ -5,7 +5,7 @@ import {
   SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDay, faTime, h, specialtyNames, toast, toman,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
-import { renderPaymentReceipts } from "./payment-receipts.js";
+import { renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
 import { careGoalsPanel } from "./care-goals.js";
@@ -184,6 +184,7 @@ async function renderCheckoutResult(view, id) {
       }, "بررسی دوباره"),
       result.reference && h("a", { class: "btn ghost", href: `#bookings/receipts/${encodeURIComponent(id)}` },
         "باز کردن رسید"),
+      h("a", { class: "btn ghost", href: "#bookings/pending-payments" }, "پرداخت‌های در انتظار تأیید"),
       h("a", { class: "btn ghost", href: "#bookings" }, "نوبت‌های من")));
   }
   await check();
@@ -194,6 +195,7 @@ async function renderBookings(view, ctx) {
   if (sub === "call") return renderCall(view, bookingId, "bookings");
   if (sub === "checkout") return renderCheckoutResult(view, bookingId);
   if (sub === "receipts") return renderPaymentReceipts(view, bookingId);
+  if (sub === "pending-payments") return renderPendingPayments(view, ctx.paymentSandbox);
   if (sub === "feedback" && bookingId) return renderSessionFeedback(view, bookingId);
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();
@@ -216,9 +218,11 @@ async function renderBookings(view, ctx) {
     } }, "فایل تقویم");
   view.replaceChildren(
     h("div", { class: "hero" }, h("h1", {}, "نوبت‌های من"),
-      (ctx.paymentSandbox || me.has_sandbox_receipts) && h("div", {},
+      (ctx.paymentSandbox || me.has_sandbox_receipts) && h("div", { class: "row" },
         h("a", { class: "btn ghost small", href: "#bookings/receipts" },
-        "رسیدهای پرداخت آزمایشی"))),
+          "رسیدهای پرداخت آزمایشی"),
+        ctx.paymentSandbox && h("a", { class: "btn ghost small", href: "#bookings/pending-payments" },
+          "پرداخت‌های در انتظار تأیید"))),
     h("div", { class: "card" }, h("h2", {}, "جلسه‌های پیش رو"),
       upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => bookingRow(b,
         h("div", { class: "row" },
