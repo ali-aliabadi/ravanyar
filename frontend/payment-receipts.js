@@ -8,7 +8,8 @@ const dateLabel = (receipt) => receipt.verified_at
   : `زمان شروع پرداخت: ${faDateTime(receipt.created_at)}`;
 const outcome = (receipt) => receipt.status === "booked"
   ? chip("پرداخت تأیید شد و نوبت ثبت شد", "ok")
-  : chip("پرداخت تأیید شد؛ نوبت نیاز به بررسی دارد", "warn");
+  : receipt.reviewed_at ? chip("بررسی شد، نوبتی ثبت نشده است", "off")
+    : chip("پرداخت تأیید شد؛ نوبت نیاز به بررسی دارد", "warn");
 
 export async function renderPaymentReceipts(view, id) {
   const body = h("section", { class: "card stack" });

@@ -28,6 +28,7 @@ class ResultOut(Schema):
     expires_at: datetime
     booking_id: UUID | None
     reference: str | None
+    reviewed_at: datetime | None
 
 
 class ReceiptSummary(Schema):
@@ -36,10 +37,17 @@ class ReceiptSummary(Schema):
     status: CheckoutStatus
     created_at: datetime
     verified_at: datetime | None
+    reviewed_at: datetime | None
 
 
 class ReceiptDetail(ReceiptSummary):
     reference: str
+
+
+class PaymentReview(Schema):
+    id: UUID
+    amount: int
+    verified_at: datetime
 
 
 @router.post("/bookings/checkouts", response={201: StartOut})
@@ -61,6 +69,7 @@ def verify(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> R
         expires_at=intent.expires_at,
         booking_id=intent.booking_id,
         reference=reference,
+        reviewed_at=intent.reviewed_at,
     )
 
 
@@ -77,3 +86,16 @@ def receipt(request: HttpRequest, response: HttpResponse, checkout_id: UUID) -> 
     record, reference = checkout.receipt(current(request).account, checkout_id)
     summary = ReceiptSummary.model_validate(record, from_attributes=True)
     return ReceiptDetail(**summary.model_dump(), reference=reference)
+
+
+@router.get("/admin/payment-reviews", response=list[PaymentReview])
+@paginate(PageNumberPagination, page_size=20)
+def payment_reviews(request: HttpRequest, response: HttpResponse) -> QuerySet[Checkout]:
+    response["Cache-Control"] = "no-store"
+    return checkout.review_queue(current(request).account)
+
+
+@router.post("/admin/payment-reviews/{checkout_id}", response={204: None})
+def acknowledge(request: HttpRequest, checkout_id: UUID) -> Status[None]:
+    checkout.acknowledge(current(request).account, checkout_id)
+    return Status(204, None)

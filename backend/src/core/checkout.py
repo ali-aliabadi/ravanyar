@@ -175,3 +175,32 @@ def receipt(client: Account, checkout_id: UUID) -> tuple[Checkout, str]:
     if record is None or record.reference_ct is None:
         raise NotFoundError
     return record, _read_gateway_value(record, "reference", bytes(record.reference_ct))
+
+
+def _unmatched() -> QuerySet[Checkout]:
+    return Checkout.objects.filter(
+        status=CheckoutStatus.REVIEW,
+        booking__isnull=True,
+        reference_ct__isnull=False,
+        verified_at__isnull=False,
+    )
+
+
+def review_queue(admin: Account) -> QuerySet[Checkout]:
+    require_role(admin, Role.ADMIN)
+    return (
+        _unmatched()
+        .filter(reviewed_at=None)
+        .only("id", "amount", "verified_at")
+        .order_by("verified_at", "id")
+    )
+
+
+def acknowledge(admin: Account, checkout_id: UUID) -> None:
+    require_role(admin, Role.ADMIN)
+    matching = _unmatched().filter(pk=checkout_id)
+    written = matching.filter(reviewed_at=None).update(
+        reviewed_at=timezone.now(), reviewed_by=admin
+    )
+    if not written and not matching.exists():
+        raise NotFoundError
