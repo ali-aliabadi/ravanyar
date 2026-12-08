@@ -57,11 +57,20 @@ class BookingOut(Schema):
     feedback_available: bool
 
 
-class FeedbackIn(Schema):
-    score: Annotated[int, Field(strict=True, ge=1, le=5)]
+Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 
 
-class FeedbackOut(Schema):
+class FeedbackCriteria(Schema):
+    punctuality: Rating | None = None
+    booking_ease: Rating | None = None
+    communication: Rating | None = None
+
+
+class FeedbackIn(FeedbackCriteria):
+    score: Rating
+
+
+class FeedbackOut(FeedbackCriteria):
     score: int | None
 
 
@@ -109,10 +118,10 @@ def my_bookings(request: HttpRequest) -> list[BookingOut]:
     return [_booking_out(b) for b in booking.my_bookings(current(request).account)]
 
 
-@router.get("/me/bookings/{booking_id}/feedback", response=FeedbackOut)
+@router.get("/me/bookings/{booking_id}/feedback", response=FeedbackOut, exclude_unset=True)
 def read_feedback(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> FeedbackOut:
     response["Cache-Control"] = "no-store"
-    return FeedbackOut(score=session_feedback.read(current(request).account, booking_id))
+    return FeedbackOut.model_validate(session_feedback.read(current(request).account, booking_id))
 
 
 @router.put("/me/bookings/{booking_id}/feedback", response={204: None})
@@ -120,7 +129,9 @@ def save_feedback(
     request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: FeedbackIn
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
-    session_feedback.write(current(request).account, booking_id, payload.score)
+    session_feedback.write(
+        current(request).account, booking_id, payload.model_dump(exclude_unset=True)
+    )
     return Status(204, None)
 
 
