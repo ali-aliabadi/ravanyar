@@ -26,6 +26,7 @@ from core.models.booking import (
 )
 from core.models.care_goal import CareGoal, CareGoalStateEvent
 from core.models.catalog_product import CatalogProduct, ProductKind, ProviderListingReport
+from core.models.catalog_seller import CatalogSeller, SellerKind
 from core.models.checkout import Checkout, CheckoutStatus
 from core.models.exercise import Exercise
 from core.models.journal import JournalAudioFormat, JournalEntry, JournalShare, MoodCheckIn
@@ -72,6 +73,7 @@ __all__ = [
     "CareGoal",
     "CareGoalStateEvent",
     "CatalogProduct",
+    "CatalogSeller",
     "Checkout",
     "CheckoutStatus",
     "Consent",
@@ -106,6 +108,7 @@ __all__ = [
     "ResourceEditorialReview",
     "Review",
     "Role",
+    "SellerKind",
     "SessionAiConsent",
     "SessionAttendance",
     "SessionFeedback",
