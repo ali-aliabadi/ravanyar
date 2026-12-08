@@ -9,6 +9,7 @@ class SessionFeedback(models.Model):
     share_version = models.CharField(max_length=32, blank=True, default="")
     shared_at = models.DateTimeField(null=True)
     share_withdrawn_at = models.DateTimeField(null=True)
+    acknowledged_at = models.DateTimeField(null=True)
 
     def __str__(self) -> str:
         return str(self.pk)

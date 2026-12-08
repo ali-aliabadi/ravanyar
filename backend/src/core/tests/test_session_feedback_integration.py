@@ -97,7 +97,15 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     assert app.put(share, approval, JSON, **bearer(client)).status_code == 204
     assert app.put(path, {"score": 4}, JSON, **bearer(client)).status_code == 204
     received = get(recipient, therapist)
-    assert received["Cache-Control"] == "no-store" and received.json() == {"score": 4}
+    assert received["Cache-Control"] == "no-store" and received.json()["score"] == 4
+    acknowledgment = f"{recipient}/acknowledge"
+    grant = {"grant_revision": received.json()["grant_revision"]}
+    assert app.put(acknowledgment, grant, JSON, **bearer(other)).status_code == 404
+    assert app.put(acknowledgment, grant, JSON, **bearer(therapist)).status_code == 204
+    acknowledged_at = get(share, client).json()["acknowledged_at"]
+    assert acknowledged_at is not None
+    assert app.put(acknowledgment, grant, JSON, **bearer(therapist)).status_code == 204
+    assert get(share, client).json()["acknowledged_at"] == acknowledged_at
     assert get(recipient, other).status_code == 404
     assert AccessLog.objects.filter(purpose=Purpose.SHARED_SESSION_FEEDBACK).exists()
     assert app.put(path, {"score": 2}, JSON, **bearer(client)).status_code == 204
@@ -106,9 +114,12 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     assert stale.status_code == 422 and stale.json() == {"detail": "outdated_version"}
     current = get(share, client).json()
     assert current["ratings"]["score"] == 2 and current["active"] is False
+    assert current["acknowledged_at"] is None
     newer = {key: current[key] for key in ("version", "revision")}
     assert app.put(share, newer, JSON, **bearer(client)).status_code == 204
-    assert get(recipient, therapist).json() == {"score": 2}
+    assert get(recipient, therapist).json()["score"] == 2
+    assert app.put(acknowledgment, grant, JSON, **bearer(therapist)).status_code == 422
+    assert get(share, client).json()["acknowledged_at"] is None
     assert app.delete(share, **bearer(client)).status_code == 204
     assert get(recipient, therapist).status_code == 404
     assert app.put(share, newer, JSON, **bearer(client)).status_code == 422
