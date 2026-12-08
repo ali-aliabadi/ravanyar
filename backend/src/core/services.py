@@ -22,6 +22,7 @@ from core import (
     session_consent,
     sms,
     verification,
+    workshops,
 )
 from core.access import authorize, name_location, read_name, read_phone, seal
 from core.crypto import aad, blind_index, encrypt, new_data_key, wrap
@@ -191,6 +192,7 @@ def delete_account(account: Account) -> None:
         care_goals.forget(account)
         planner.forget(account)
         referrals.forget(account)
+        workshops.forget(account)
 
 
 def has_current_consent(account: Account) -> bool:

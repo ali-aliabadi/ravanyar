@@ -34,6 +34,7 @@ from core.models.practice import (
     TherapistProfile,
 )
 from core.models.referral import Referral, ReferralStatus
+from core.models.workshop import Delivery, Workshop
 
 __all__ = [
     "AccessLog",
@@ -48,6 +49,7 @@ __all__ = [
     "Credential",
     "CredentialKind",
     "Decision",
+    "Delivery",
     "Document",
     "Exercise",
     "JournalAudioFormat",
@@ -69,4 +71,5 @@ __all__ = [
     "Slot",
     "Specialty",
     "TherapistProfile",
+    "Workshop",
 ]
