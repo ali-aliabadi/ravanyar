@@ -1,4 +1,5 @@
 import { h } from "./lib.js";
+import { renderStudyCases } from "./study-cases.js";
 
 const GUIDES = {
   client: {
@@ -25,9 +26,11 @@ export const guide = {
   id: "guide",
   label: "راهنمای شروع",
   render(view, { me }) {
+    if (location.hash === "#guide/cases") return renderStudyCases(view);
     const { title, steps } = GUIDES[me.role];
     view.replaceChildren(
-      h("div", { class: "hero" }, h("h1", {}, title)),
+      h("div", { class: "hero" }, h("h1", {}, title),
+        h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی")),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),
       h("section", { class: "card stack" }, h("h2", {}, "نصب روان‌یار"),
