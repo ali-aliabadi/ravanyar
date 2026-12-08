@@ -12,6 +12,12 @@ docker compose up -d --build
 Then follow `nginx-margin.conf` (a rate-limit zone in conf.d, locations in the margin server
 block) and `nginx -t && systemctl reload nginx`.
 
+Before releasing the voice journal, apply the exact `/api/me/journal/audio` location from
+`nginx-margin.conf`. It keeps the request below Django's in-memory limit and avoids temporary
+plaintext files on the proxy. After validating and reloading nginx, set
+`RAVANYAR_VOICE_JOURNAL_UPLOADS=1` and recreate the app service. Leaving it off keeps text
+entries and playback of existing voice entries available.
+
 Update: `git pull && docker compose up -d --build`. Migrations run first, as the owner role.
 
 The app connects as `DB_APP_USER`, which owns no tables, so it cannot drop the access log's

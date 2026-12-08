@@ -2,8 +2,14 @@ from typing import ClassVar
 from uuid import uuid4
 
 from django.db import models
+from django.db.models import Q
 
 from core.models.accounts import Account
+
+
+class JournalAudioFormat(models.TextChoices):
+    OGG = "audio/ogg"
+    WEBM = "audio/webm"
 
 
 class JournalEntry(models.Model):
@@ -11,11 +17,20 @@ class JournalEntry(models.Model):
     owner = models.ForeignKey(Account, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     body_ct = models.BinaryField()
+    audio_ct = models.BinaryField(null=True)
+    audio_format = models.CharField(max_length=16, choices=JournalAudioFormat.choices, null=True)  # noqa: DJ001
 
     class Meta:
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["owner", "-created_at", "-id"]),
         ]
+        constraints = (
+            models.CheckConstraint(
+                condition=Q(audio_ct__isnull=True, audio_format__isnull=True)
+                | Q(audio_ct__isnull=False, audio_format__isnull=False),
+                name="journal_voice_fields_together",
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)

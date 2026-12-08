@@ -30,6 +30,7 @@ if MOCK_STAGING and (len(MOCK_STAGING_GATE_KEY) < 32 or not MOCK_STAGING_GATE_KE
     raise ImproperlyConfigured("RAVANYAR_MOCK_STAGING_GATE_KEY needs at least 32 ASCII characters")
 ZARINPAL_SANDBOX_MERCHANT_ID = env("ZARINPAL_SANDBOX_MERCHANT_ID", "")
 ZARINPAL_RETURN_URL = env("ZARINPAL_RETURN_URL", "")
+VOICE_JOURNAL_UPLOADS = env("RAVANYAR_VOICE_JOURNAL_UPLOADS", "") == "1"
 if ZARINPAL_SANDBOX_MERCHANT_ID:
     if not PRELAUNCH or MOCK_STAGING:
         raise ImproperlyConfigured("ZarinPal sandbox requires pre-launch without mock staging")
