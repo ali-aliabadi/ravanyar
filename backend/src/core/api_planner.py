@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -40,6 +40,31 @@ class TaskPage(Schema):
 
 class CompletionIn(Schema):
     complete: StrictBool
+
+
+class AppointmentOut(Schema):
+    start_at: datetime
+
+
+class DeadlineOut(TaskId):
+    due_on: date
+    complete: bool
+    label: str
+
+
+class AgendaOut(Schema):
+    appointments: list[AppointmentOut]
+    exercises: list[DeadlineOut]
+
+
+@router.get("/me/planner/agenda", response=AgendaOut)
+def agenda(request: HttpRequest, response: HttpResponse, week: date) -> AgendaOut:
+    response["Cache-Control"] = "no-store"
+    appointments, exercises = planner.agenda(current(request).account, week)
+    return AgendaOut(
+        appointments=[AppointmentOut.model_validate(item) for item in appointments],
+        exercises=[DeadlineOut.model_validate(item) for item in exercises],
+    )
 
 
 @router.get("/me/planner/tasks", response=TaskPage)

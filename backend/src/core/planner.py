@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import TypedDict
 from uuid import UUID, uuid4
@@ -11,11 +11,12 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Case, QuerySet, When
 
+from core import exercises
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import IncompleteError, NotFoundError
-from core.models import Account, PersonalTask, Purpose, Role
-from core.planner_dates import tehran_today, validate_deadline
+from core.models import Account, Booking, BookingStatus, PersonalTask, Purpose, Role
+from core.planner_dates import agenda_bounds, tehran_today, validate_deadline
 from core.verification import require_role
 
 
@@ -39,6 +40,28 @@ class Entry:
     due_on: str | None
     complete: bool
     series_id: UUID | None
+
+
+@dataclass(frozen=True)
+class Appointment:
+    start_at: datetime
+
+
+def agenda(owner: Account, week: date) -> tuple[list[Appointment], list[exercises.Deadline]]:
+    require_role(owner, Role.CLIENT)
+    earliest, start, end = agenda_bounds(week)
+    bookings = (
+        Booking.objects.filter(
+            client=owner,
+            status=BookingStatus.BOOKED,
+            slot__start_at__gte=start,
+            slot__start_at__lt=end,
+        )
+        .order_by("slot__start_at", "id")
+        .values_list("slot__start_at", flat=True)
+    )
+    appointments = [Appointment(time) for time in bookings]
+    return appointments, exercises.deadlines(owner, earliest, start, end)
 
 
 def _location(task: PersonalTask) -> bytes:
