@@ -209,3 +209,43 @@ def test_certificate_requires_ended_workshop_and_recorded_attendance(
     assert get(path, client).json() == expected
     assert get(path, stranger).status_code == 404
     assert get(path, organizer).status_code == 403
+
+
+def test_workshop_rating_requires_completed_attendance_and_stays_private(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, identity = published(sign_in, 676)
+    client, stranger = (sign_in(make_phone(number)) for number in (677, 678))
+    assert post(f"{LIST}/{identity}/registration", client).status_code == 204
+    path = f"{LIST}/{identity}/feedback"
+    app = Client()
+
+    def save(payload: dict[str, int | str]) -> int:
+        return app.put(path, payload, "application/json", **bearer(client)).status_code
+
+    workshop = Workshop.objects.get(pk=identity)
+    assert get(path, client).status_code == 404
+    seat = WorkshopRegistration.objects.get(workshop=workshop)
+    WorkshopRegistration.objects.filter(pk=seat.pk).update(attended_at=workshop.start_at)
+    assert save({"score": 3}) == 404
+    monkeypatch.setattr(timezone, "now", lambda: workshop.end_at + timedelta(minutes=1))
+    assert get(path, client).json() == {"score": None}
+    assert save({"score": 0}) == 422
+    assert save({"score": "4"}) == 422
+    assert save({"score": 4}) == 204
+    response = get(path, client)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json() == {"score": 4}
+    seat.refresh_from_db()
+    assert seat.feedback_ct is not None and len(seat.feedback_ct) > 1
+    assert get(path, organizer).status_code == 403
+    assert get(path, stranger).status_code == 404
+    assert "feedback_ct" not in get(MY, client).json()["items"][0]
+    assert save({"score": 5}) == 204
+    assert get(path, client).json() == {"score": 5}
+    assert app.delete(path, **bearer(stranger)).status_code == 404
+    assert app.delete(path, **bearer(client)).status_code == 204
+    assert get(path, client).json() == {"score": None}
+    assert save({"score": 5}) == 204
+    assert app.delete("/api/me", **bearer(client)).status_code == 204
+    assert not WorkshopRegistration.objects.filter(pk=seat.pk).exists()

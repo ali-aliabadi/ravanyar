@@ -3,6 +3,7 @@ import { DELIVERY, registrationControls, renderWorkshopRegistrations } from "./w
 import { workshopInstructions } from "./workshop-instructions.js";
 import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 import { workshopCertificate } from "./workshop-certificate.js";
+import { privateRating } from "./private-rating.js";
 
 const PUBLIC = "/workshops";
 const OWN = "/therapist/workshops";
@@ -15,6 +16,11 @@ async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
   const [, sub, identity] = location.hash.split("/");
   if (!own && sub === "certificate" && identity) return workshopCertificate(view, identity);
+  if (!own && sub === "feedback" && identity) return privateRating(view, {
+    path: `${PUBLIC}/${encodeURIComponent(identity)}/feedback`,
+    title: "ارزیابی کارگاه", backHref: "#workshops/registrations", backText: "بازگشت به رزروهای کارگاه",
+    question: "تجربهٔ شما از کارگاه", removeText: "امتیاز این کارگاه حذف می‌شود.",
+  });
   if (!own && location.hash === "#workshops/registrations") return renderWorkshopRegistrations(view);
   const listing = h("section", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
