@@ -11,6 +11,8 @@ from core.errors import NotFoundError, WrongStateError
 from core.models import Account, CatalogProduct, ProductKind, Role
 from core.verification import require_role
 
+SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
+
 
 @dataclass(frozen=True)
 class Details:
@@ -20,10 +22,12 @@ class Details:
     kind: ProductKind
     price_rial: int | None
     sponsored: bool
+    provider_url: str
 
 
-def browse(kind: ProductKind | None) -> QuerySet[CatalogProduct]:
+def browse(kind: ProductKind | None, *, services: bool = False) -> QuerySet[CatalogProduct]:
     rows = CatalogProduct.objects.filter(published_at__isnull=False)
+    rows = rows.filter(kind__in=SERVICE_KINDS) if services else rows.exclude(kind__in=SERVICE_KINDS)
     if kind is not None:
         rows = rows.filter(kind=kind)
     return rows.order_by("-published_at", "-id")
