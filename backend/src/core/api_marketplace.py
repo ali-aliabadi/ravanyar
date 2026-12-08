@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import Field, StrictBool, StringConstraints
+from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_validator
 
 from core import marketplace
 from core.auth import current
@@ -32,11 +32,29 @@ class ProductId(Schema):
     id: UUID
 
 
+class CatalogIn(ProductIn):
+    provider_url: HttpUrl | None = None
+
+    @model_validator(mode="after")
+    def service_has_link(self) -> "CatalogIn":
+        link = self.provider_url
+        if self.kind in marketplace.SERVICE_KINDS:
+            if link is None or link.scheme != "https" or link.username or link.password:
+                raise ValueError("Use a public HTTPS provider page without embedded credentials")
+        elif link is not None:
+            raise ValueError("Provider links are available for service listings")
+        return self
+
+
 class ProductOut(ProductIn, ProductId):
     pass
 
 
-class AdminProduct(ProductOut):
+class ServiceOut(ProductOut):
+    provider_url: str
+
+
+class AdminProduct(ServiceOut):
     published_at: datetime | None
 
 
@@ -46,6 +64,12 @@ def browse(request: HttpRequest, kind: ProductKind | None = None) -> QuerySet[Ca
     return marketplace.browse(kind)
 
 
+@router.get("/professional-services", response=list[ServiceOut])
+@paginate(PageNumberPagination, page_size=20)
+def directory(request: HttpRequest, kind: ProductKind | None = None) -> QuerySet[CatalogProduct]:
+    return marketplace.browse(kind, services=True)
+
+
 @router.get("/admin/marketplace", response=list[AdminProduct])
 @paginate(PageNumberPagination, page_size=20)
 def catalog(request: HttpRequest, response: HttpResponse) -> QuerySet[CatalogProduct]:
@@ -53,19 +77,21 @@ def catalog(request: HttpRequest, response: HttpResponse) -> QuerySet[CatalogPro
     return marketplace.drafts(current(request).account)
 
 
-@router.post("/admin/marketplace", response={201: ProductId})
-def create(request: HttpRequest, payload: ProductIn) -> Status[ProductId]:
-    identity = marketplace.save(
-        current(request).account, marketplace.Details(**payload.model_dump())
+def _details(payload: CatalogIn) -> marketplace.Details:
+    return marketplace.Details(
+        **payload.model_dump(exclude={"provider_url"}), provider_url=str(payload.provider_url or "")
     )
+
+
+@router.post("/admin/marketplace", response={201: ProductId})
+def create(request: HttpRequest, payload: CatalogIn) -> Status[ProductId]:
+    identity = marketplace.save(current(request).account, _details(payload))
     return Status(201, ProductId(id=identity))
 
 
 @router.put("/admin/marketplace/{identity}", response={204: None})
-def edit(request: HttpRequest, identity: UUID, payload: ProductIn) -> Status[None]:
-    marketplace.save(
-        current(request).account, marketplace.Details(**payload.model_dump()), identity
-    )
+def edit(request: HttpRequest, identity: UUID, payload: CatalogIn) -> Status[None]:
+    marketplace.save(current(request).account, _details(payload), identity)
     return Status(204, None)
 
 

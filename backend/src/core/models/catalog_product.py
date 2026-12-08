@@ -7,6 +7,10 @@ class ProductKind(models.TextChoices):
     BOOK = "book"
     COURSE = "course"
     TOOL = "tool"
+    LEGAL = "legal"
+    FINANCIAL = "financial"
+    PRACTICE = "practice"
+    FAMILY = "family"
 
 
 class CatalogProduct(models.Model):
@@ -17,6 +21,7 @@ class CatalogProduct(models.Model):
     kind = models.CharField(max_length=12, choices=ProductKind.choices)
     price_rial = models.PositiveBigIntegerField(null=True)
     sponsored = models.BooleanField(default=False)
+    provider_url = models.URLField(max_length=2048, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
 

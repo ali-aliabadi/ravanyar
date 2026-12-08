@@ -53,3 +53,36 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     )
     assert post(publish, admin).status_code == 204
     assert get(PUBLIC, client).json()["items"][0]["sponsored"] is False
+
+
+def test_service_directory_requires_a_safe_provider_link(sign_in: Callable[..., str]) -> None:
+    admin = sign_in(make_phone(632))
+    Account.objects.filter(phone_index=blind_index(make_phone(632))).update(role="admin")
+    client = sign_in(make_phone(633))
+    directory = "/api/professional-services"
+    details = {
+        "title": "خدمت ساختگی خانواده",
+        "description": "معرفی نمونهٔ خدمات",
+        "seller_name": "مرکز نمونه",
+        "kind": "family",
+    }
+    for invalid in (
+        None,
+        "http://example.test/",
+        "https://name@example.test/",
+        "javascript:alert(1)",
+    ):
+        rejected = post(ADMIN, admin, details | {"provider_url": invalid})
+        assert rejected.status_code == 422
+    payload = details | {"provider_url": "https://example.test/family"}
+    created = post(ADMIN, admin, payload)
+    assert created.status_code == 201
+    identity = created.json()["id"]
+    assert get(directory, client).json()["count"] == 0
+    assert post(f"{ADMIN}/{identity}/publish", admin).status_code == 204
+    assert get(PUBLIC, client).json()["count"] == 0
+    assert get(f"{directory}?kind=financial", client).json()["count"] == 0
+    (actual,) = get(f"{directory}?kind=family", client).json()["items"]
+    assert actual["provider_url"] == "https://example.test/family"
+    assert actual["title"] == details["title"]
+    assert "client" not in actual
