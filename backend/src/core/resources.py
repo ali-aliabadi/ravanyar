@@ -21,6 +21,7 @@ class ResourceId(StrEnum):
     SLEEP_GUIDE = "sleep-guide"
     SLEEP_AUDIO = "sleep-audio"
     MENTAL_HEALTH = "mental-health"
+    COMMUNITY_MENTAL_HEALTH = "community-mental-health"
 
 
 class Topic(StrEnum):
@@ -35,6 +36,16 @@ class Format(StrEnum):
     AUDIO = "audio"
 
 
+class Audience(StrEnum):
+    GENERAL = "general"
+    PROFESSIONAL = "professional"
+
+
+class Difficulty(StrEnum):
+    INTRODUCTORY = "introductory"
+    IN_DEPTH = "in_depth"
+
+
 @dataclass(frozen=True)
 class Resource:
     id: ResourceId
@@ -45,6 +56,8 @@ class Resource:
     description: str
     url: str
     format: Format
+    audience: Audience = Audience.GENERAL
+    difficulty: Difficulty = Difficulty.INTRODUCTORY
     source_date: date | None = None
     date_kind: Literal["published", "reviewed"] | None = None
 
@@ -109,6 +122,20 @@ CATALOG: dict[str, Resource] = {
             format=Format.AUDIO,
             source_date=date(2024, 3, 2),
             date_kind="reviewed",
+        ),
+        Resource(
+            id=ResourceId.COMMUNITY_MENTAL_HEALTH,
+            topic=Topic.WELLBEING,
+            title="راهنمای خدمات سلامت روان جامعه‌محور",
+            publisher=_WHO,
+            language="انگلیسی",
+            description="راهنمای ارائه‌دهندگان و برنامه‌ریزان خدمات سلامت روان.",
+            url="https://www.who.int/publications/i/item/9789240025707",
+            format=Format.GUIDE,
+            audience=Audience.PROFESSIONAL,
+            difficulty=Difficulty.IN_DEPTH,
+            source_date=date(2021, 6, 9),
+            date_kind="published",
         ),
     )
 }
