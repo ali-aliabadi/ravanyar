@@ -1,4 +1,4 @@
-import { SPECIALTIES, api, busy, chip, confirmAction, faDateTime, field, h, specialtyNames } from "./lib.js";
+import { SPECIALTIES, api, busy, chip, confirmAction, fa, faDateTime, field, h, specialtyNames } from "./lib.js";
 import { writtenOpinion } from "./written-opinion.js";
 
 const PATH = "/me/referrals";
@@ -77,16 +77,19 @@ async function showDetail(panel, identity, ctx) {
   if (!panel.isConnected) return;
   const client = ctx.me.role === "client";
   const contents = item.consultation_question ? "خلاصه و پرسش نظر دوم" : "خلاصه";
+  const term = h("select", {}, [1, 3, 7, 14].map((days) =>
+    h("option", { value: days, selected: days === 14 }, `${fa(days)} روز`)));
   const approve = h("button", { class: "btn primary small", type: "button" }, `رضایت به اشتراک ${contents}`);
   const withdraw = h("button", { class: "btn ghost small", type: "button" },
     item.status === "proposed" ? "نپذیرفتن ارجاع" : "پس گرفتن دسترسی");
   approve.addEventListener("click", async () => {
+    const days = Number(term.value);
     const ok = await confirmAction(`اشتراک ${contents}`,
-      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ۱۴ روز همین نسخهٔ ${contents} را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
+      `با رضایت شما، ${item.recipient || "درمانگر گیرنده"} می‌تواند به مدت ${fa(days)} روز همین نسخهٔ ${contents} را باز کند. هر زمان می‌توانید دسترسی آینده را پس بگیرید.`,
       "تأیید رضایت");
     if (!ok || !panel.isConnected) return;
     await busy(approve, async () => {
-      await api("PUT", `${path}/consent`, { version: item.consent_version });
+      await api("PUT", `${path}/consent`, { version: item.consent_version, days });
       if (panel.isConnected) await ctx.rerender();
     });
   });
@@ -118,7 +121,8 @@ async function showDetail(panel, identity, ctx) {
       h("h2", {}, "پرسش برای نظر دوم"), h("p", { dir: "auto" }, item.consultation_question)),
     (item.written_opinion_shared || (item.consultation_question && item.status === "shared"
       && item.accepted_at && (client || canRespond))) && writtenOpinion(path, client, item.sender),
-    h("div", { class: "row" }, client && item.status === "proposed" && approve,
+    h("div", { class: "row" }, client && item.status === "proposed" && field("مدت دسترسی گیرنده", term),
+      client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),
       canRespond && respond("decline", "رد ارجاع"), listLink()));

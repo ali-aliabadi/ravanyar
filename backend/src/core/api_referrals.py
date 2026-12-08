@@ -53,6 +53,12 @@ class Approval(Schema):
     version: Annotated[str, StringConstraints(max_length=32)]
 
 
+class ReferralApproval(Approval):
+    days: Annotated[int, Field(strict=True, ge=1, le=referrals.DURATION.days)] = (
+        referrals.DURATION.days
+    )
+
+
 class ResponseIn(Schema):
     decision: referrals.Decision
 
@@ -105,10 +111,10 @@ def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> Refe
 
 @router.put("/me/referrals/{identity}/consent", response={204: None})
 def approve(
-    request: HttpRequest, response: HttpResponse, identity: UUID, payload: Approval
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: ReferralApproval
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
-    referrals.approve(current(request).account, identity, payload.version)
+    referrals.approve(current(request).account, identity, payload.version, payload.days)
     return Status(204, None)
 
 
