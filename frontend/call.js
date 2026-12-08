@@ -81,19 +81,20 @@ function sessionConsent(bookingId, signal) {
     status, change);
 }
 
-export function renderCall(view, bookingId, backHash) {
+export function renderCall(view, identity, backHash, { academic = false } = {}) {
   leaveCall();
   callAttempt = new AbortController();
   const { signal } = callAttempt;
-  const consent = sessionConsent(bookingId, signal);
-  const title = h("h1", { tabindex: -1 }, "آمادگی برای جلسهٔ آنلاین");
+  const consent = academic ? null : sessionConsent(identity, signal);
+  const route = academic ? "/mentoring-requests" : "/bookings";
+  const title = h("h1", { tabindex: -1 }, academic ? "آمادگی برای جلسهٔ آموزشی" : "آمادگی برای جلسهٔ آنلاین");
   const microphone = h("input", { type: "checkbox", checked: true });
   const camera = h("input", { type: "checkbox", checked: true });
   const join = h("button", { class: "btn primary", type: "button" }, "ورود به جلسه");
   join.addEventListener("click", () => busy(join, async () => {
     const devices = { audio: microphone.checked, video: camera.checked };
     try {
-      const call = await api("GET", `/bookings/${encodeURIComponent(bookingId)}/call`);
+      const call = await api("GET", `${route}/${encodeURIComponent(identity)}/call`);
       if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices);
     } catch (error) {
       if (!signal.aborted) throw error;
@@ -116,13 +117,13 @@ export function renderCall(view, bookingId, backHash) {
 async function connectCall(view, call, backHash, consent, signal, devices) {
   const LK = await loadLib();
   if (signal.aborted) return;
-  const other = call.role === "client" ? "درمانگر" : "مراجع";
-  const title = h("h1", { tabindex: -1 }, "جلسهٔ آنلاین");
+  const other = { client: "درمانگر", therapist: "مراجع", learner: "راهنما", mentor: "یادگیرنده" }[call.role];
+  const title = h("h1", { tabindex: -1 }, consent ? "جلسهٔ آنلاین" : "جلسهٔ آموزشی آنلاین");
   const status = h("p", { class: "muted", role: "status" }, "متصل");
   const waiting = h("p", { class: "muted waiting" }, `منتظر ورود ${other}…`);
   const remote = h("div", { class: "video remote", "aria-label": `تصویر ${other}` }, waiting);
   const local = h("div", { class: "video local", "aria-label": "تصویر شما", hidden: true });
-  const helper = h("p", { class: "assistant", hidden: true },
+  const helper = consent && h("p", { class: "assistant", hidden: true },
     chip("دستیار یادداشت در جلسه است", "warn"),
     " گفت‌وگو برای خلاصهٔ جلسه نوشته می‌شود و درمانگر خلاصه را بازبینی می‌کند.");
   const unblock = h("button", { class: "btn primary", type: "button", hidden: true }, "پخش صدا");
@@ -134,7 +135,7 @@ async function connectCall(view, call, backHash, consent, signal, devices) {
   activeRoom = room;
   const people = () => [...room.remoteParticipants.values()];
   const refresh = () => {
-    helper.hidden = !people().some((p) => p.identity === "assistant");
+    if (helper) helper.hidden = !people().some((p) => p.identity === "assistant");
     waiting.hidden = people().some((p) => p.identity !== "assistant");
   };
   room.on(LK.RoomEvent.TrackSubscribed, (track, _pub, participant) => {

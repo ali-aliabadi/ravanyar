@@ -1,5 +1,8 @@
+import base64
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from django.test import Client
@@ -242,3 +245,76 @@ def test_academic_calendar_is_private_and_requires_confirmation(
     assert get(path, other).status_code == 404
     assert app.delete(f"{LEARNER}/{identity}", **bearer(learner)).status_code == 204
     assert get(path, mentor).status_code == 409
+
+
+def test_academic_call_accepts_only_participants_in_the_confirmed_window(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    mentor = therapist(sign_in, 767)
+    learner = sign_in(make_phone(768))
+    unrelated = sign_in(make_phone(769))
+    app = Client()
+    assert (
+        app.put(
+            "/api/therapist/mentoring",
+            {"topics": ["case_study"]},
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    (listed,) = get("/api/academic-mentors", learner).json()["items"]
+    identity = post(LEARNER, learner, {"mentor_id": listed["id"], "topic": "case_study"}).json()[
+        "id"
+    ]
+    path = f"/api/mentoring-requests/{identity}/call"
+    assert app.get(path).status_code == 401
+    assert get(path, unrelated).status_code == 404
+    assert get(path, learner).status_code == 409
+    assert post(f"{MENTOR}/{identity}/reply", mentor, {"accepted": True}).status_code == 204
+
+    def schedule(start: datetime) -> None:
+        data = {"start_at": start.isoformat()}
+        assert (
+            app.put(
+                f"{MENTOR}/{identity}/proposal", data, "application/json", **bearer(mentor)
+            ).status_code
+            == 204
+        )
+        assert post(f"{LEARNER}/{identity}/confirmation", learner, data).status_code == 204
+
+    future = timezone.now() + timedelta(hours=1)
+    schedule(future)
+    assert get(path, mentor).status_code == 409
+    cancel = f"{MENTOR}/{identity}/cancel-confirmation"
+    assert post(cancel, mentor, {"start_at": future.isoformat()}).status_code == 204
+    start = (timezone.now() + timedelta(minutes=2)).replace(microsecond=0)
+    schedule(start)
+
+    def claims(actor: str, role: str) -> str:
+        joined = get(path, actor)
+        assert joined.status_code == 200 and joined["Cache-Control"] == "no-store"
+        payload = joined.json()
+        assert payload["role"] == role and payload["assistant"] is False
+        assert datetime.fromisoformat(payload["closes_at"]) == start + timedelta(minutes=30)
+        encoded = payload["token"].split(".")[1]
+        decoded = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        assert decoded["sub"] == role
+        assert decoded["video"]["roomJoin"] is True
+        stamp = int(timezone.now().timestamp())
+        assert stamp < decoded["exp"] <= stamp + 90
+        room: str = decoded["video"]["room"]
+        return room
+
+    first_room = claims(learner, "learner")
+    assert first_room == claims(mentor, "mentor") and first_room != identity
+    closed: list[str] = []
+    monkeypatch.setattr("core.rooms.end_room", lambda room: closed.append(str(room)))
+    with django_capture_on_commit_callbacks(execute=True):
+        assert post(cancel, mentor, {"start_at": start.isoformat()}).status_code == 204
+    assert closed == [first_room]
+    assert get(path, learner).status_code == 409
+    schedule(start)
+    assert claims(learner, "learner") != first_room

@@ -8,6 +8,7 @@ from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, StrictBool
 
 from core import mentoring_requests
+from core.api_calls import CallOut
 from core.auth import current
 from core.models import MentoringTopic, MentorRequest, MentorRequestStatus, Review, TherapistProfile
 
@@ -61,6 +62,13 @@ def calendar(request: HttpRequest, identity: UUID) -> HttpResponse:
     response["Cache-Control"] = "no-store"
     response["Content-Disposition"] = 'attachment; filename="academic-session.ics"'
     return response
+
+
+@router.get("/mentoring-requests/{identity}/call", response=CallOut)
+def join_call(request: HttpRequest, response: HttpResponse, identity: UUID) -> CallOut:
+    response["Cache-Control"] = "no-store"
+    call = mentoring_requests.join_call(current(request).account, identity)
+    return CallOut(token=call.token, role=call.role, closes_at=call.closes_at, assistant=False)
 
 
 @router.get("/me/mentoring-requests", response=list[LearnerRequestOut])
