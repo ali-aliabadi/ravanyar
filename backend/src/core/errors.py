@@ -36,6 +36,16 @@ class SmsUnavailableError(ServiceError):
     code = "sms_unavailable"
 
 
+class PaymentRequiredError(ServiceError):
+    status = 402
+    code = "payment_required"
+
+
+class PaymentUnavailableError(ServiceError):
+    status = 503
+    code = "payment_unavailable"
+
+
 class NotFoundError(ServiceError):
     status = 404
     code = "not_found"

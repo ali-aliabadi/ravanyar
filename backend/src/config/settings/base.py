@@ -72,6 +72,8 @@ TEST_PHONES: frozenset[str] = frozenset()
 TEST_CODE = ""
 MOCK_STAGING = False
 MOCK_STAGING_GATE_KEY = ""
+ZARINPAL_SANDBOX_MERCHANT_ID = ""
+ZARINPAL_RETURN_URL = ""
 
 # Uploads stay in memory and are encrypted before they are stored: never a plaintext temp
 # file on disk. A file over the limit finds no handler and is refused (SPEC-0003).

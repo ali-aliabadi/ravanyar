@@ -1,0 +1,142 @@
+"""SPEC-0017: reserve a slot and confirm it only after ZarinPal verifies payment."""
+
+from datetime import timedelta
+from urllib.parse import urlencode
+from uuid import UUID
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from core import booking, zarinpal
+from core.access import authorize, seal, unseal
+from core.crypto import aad, blind_index
+from core.errors import NotFoundError, PaymentUnavailableError, WrongStateError
+from core.models import (
+    Account,
+    Booking,
+    BookingStatus,
+    Checkout,
+    CheckoutStatus,
+    Purpose,
+    Review,
+    Role,
+)
+from core.verification import require_role
+
+HOLD = timedelta(minutes=10)
+
+
+def _read_gateway_value(intent: Checkout, field: str, encrypted: bytes) -> str:
+    owner = intent.client
+    grant = authorize(owner, owner, Purpose.BOOKING)
+    return unseal(grant, owner, aad("core_checkout", field, intent.pk), encrypted).decode()
+
+
+def _active_client(client_id: UUID) -> Account:
+    owner = Account.objects.select_for_update().filter(pk=client_id, is_active=True).first()
+    if owner is None:
+        raise NotFoundError
+    return owner
+
+
+@transaction.atomic
+def _reserve(client: Account, slot_id: UUID) -> tuple[Checkout, bool]:
+    slot = booking.lock_slot(slot_id)
+    if slot is None:
+        raise NotFoundError
+    owner = _active_client(client.pk)
+    existing = booking.active_checkouts().filter(slot=slot).first()
+    if existing is not None:
+        if existing.client_id != owner.pk or existing.authority_ct is None:
+            raise WrongStateError
+        existing.client = owner
+        return existing, False
+    if not booking.is_bookable(slot):
+        raise WrongStateError
+    amount = slot.therapist.therapist_profile.fee_rial
+    if amount is None or amount < zarinpal.MIN_AMOUNT:
+        raise WrongStateError
+    return Checkout.objects.create(
+        client=owner, slot=slot, amount=amount, expires_at=timezone.now() + HOLD
+    ), True
+
+
+@transaction.atomic
+def _store_authority(intent: Checkout, authority: str) -> None:
+    owner = _active_client(intent.client_id)
+    intent.authority_ct = seal(
+        owner, aad("core_checkout", "authority", intent.pk), authority.encode()
+    )
+    intent.authority_index = blind_index(f"zarinpal-sandbox:authority:{authority}")
+    intent.save(update_fields=["authority_ct", "authority_index"])
+
+
+def start(client: Account, slot_id: UUID) -> tuple[Checkout, str]:
+    require_role(client, Role.CLIENT)
+    if not zarinpal.enabled():
+        raise WrongStateError
+    pending, new = _reserve(client, slot_id)
+    if not new:
+        assert pending.authority_ct is not None
+        return pending, _read_gateway_value(pending, "authority", bytes(pending.authority_ct))
+    callback = f"{settings.ZARINPAL_RETURN_URL}?{urlencode({'checkout': pending.pk})}"
+    try:
+        authority = zarinpal.request_payment(pending.amount, callback)
+    except PaymentUnavailableError:
+        Checkout.objects.filter(pk=pending.pk).update(status=CheckoutStatus.FAILED)
+        raise
+    _store_authority(pending, authority)
+    return pending, authority
+
+
+@transaction.atomic
+def _finalize(pending: Checkout, reference: str) -> Checkout:
+    slot = booking.lock_slot(pending.slot_id)
+    if slot is None:
+        raise NotFoundError
+    owner = _active_client(pending.client_id)
+    current = Checkout.objects.select_for_update().get(pk=pending.pk)
+    current.client = owner
+    if current.status != CheckoutStatus.PENDING:
+        return current
+    now = timezone.now()
+    available = (
+        current.expires_at > now
+        and slot.start_at > now
+        and slot.withdrawn_at is None
+        and slot.therapist.is_active
+        and slot.therapist.therapist_profile.status == Review.APPROVED
+        and not slot.bookings.filter(status=BookingStatus.BOOKED).exists()
+    )
+    current.reference_ct = seal(
+        owner, aad("core_checkout", "reference", current.pk), reference.encode()
+    )
+    current.reference_index = blind_index(f"zarinpal-sandbox:reference:{reference}")
+    current.status = CheckoutStatus.REVIEW
+    if available:
+        current.booking = Booking.objects.create(slot=slot, client=current.client)
+        current.status = CheckoutStatus.BOOKED
+    current.save(update_fields=["reference_ct", "reference_index", "status", "booking"])
+    return current
+
+
+def verify(client: Account, checkout_id: UUID) -> tuple[Checkout, str | None]:
+    require_role(client, Role.CLIENT)
+    if not zarinpal.enabled():
+        raise WrongStateError
+    pending = (
+        Checkout.objects.select_related("client")
+        .filter(pk=checkout_id, client=client, client__is_active=True)
+        .first()
+    )
+    if pending is None:
+        raise NotFoundError
+    if pending.status == CheckoutStatus.PENDING and pending.authority_ct is not None:
+        authority = _read_gateway_value(pending, "authority", bytes(pending.authority_ct))
+        reference = zarinpal.verify_payment(pending.amount, authority)
+        if reference is not None:
+            pending = _finalize(pending, reference)
+    if pending.reference_ct is None:
+        return pending, None
+    return pending, _read_gateway_value(pending, "reference", bytes(pending.reference_ct))

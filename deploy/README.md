@@ -33,6 +33,14 @@ The checkout simulates payment in the browser and submits the normal booking onl
 the tester completes it. Mock sign-in challenges and sessions are usable only while
 mock mode is on. Do not reuse a staging database as the launch database.
 
+## ZarinPal sandbox checkout (SPEC-0017)
+
+With pre-launch enabled and mock staging off, set `ZARINPAL_SANDBOX_MERCHANT_ID` to a sandbox
+merchant UUID and `ZARINPAL_RETURN_URL` to the HTTPS root of this host. Restart the stack and use
+an invented account to exercise the sandbox redirect and verify an appointment. Verify that the
+health response reports `payment_sandbox: true`. The mode uses only ZarinPal's sandbox. Keep the
+merchant ID stable while testing outstanding checkouts.
+
 ## Calls and AI summaries (SPEC-0005)
 
 - **Firewall:** open TCP 7881, UDP 7882 and UDP 3478 to the world. Port 7880 stays on
