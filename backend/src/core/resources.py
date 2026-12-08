@@ -1,7 +1,16 @@
-"""Publisher metadata for Explore and between-session exercises."""
+"""Publisher metadata and the client's explicit preferences for Explore."""
 
+import json
 from dataclasses import dataclass
 from enum import StrEnum
+
+from django.db import transaction
+
+from core.access import authorize, seal, unseal
+from core.crypto import aad
+from core.errors import NotFoundError
+from core.models import Account, Purpose, Role
+from core.verification import require_role
 
 
 class ResourceId(StrEnum):
@@ -11,10 +20,16 @@ class ResourceId(StrEnum):
     MENTAL_HEALTH = "mental-health"
 
 
+class Topic(StrEnum):
+    STRESS = "stress"
+    SLEEP = "sleep"
+    WELLBEING = "wellbeing"
+
+
 @dataclass(frozen=True)
 class Resource:
     id: ResourceId
-    topic: str
+    topic: Topic
     title: str
     publisher: str
     language: str
@@ -28,7 +43,7 @@ CATALOG: dict[str, Resource] = {
     for item in (
         Resource(
             id=ResourceId.STRESS_GUIDE_FA,
-            topic="stress",
+            topic=Topic.STRESS,
             title="راهنمای مصور مدیریت استرس",
             publisher=_WHO,
             language="فارسی",
@@ -37,7 +52,7 @@ CATALOG: dict[str, Resource] = {
         ),
         Resource(
             id=ResourceId.STRESS_QUESTIONS,
-            topic="stress",
+            topic=Topic.STRESS,
             title="پرسش و پاسخ دربارهٔ استرس",
             publisher=_WHO,
             language="انگلیسی",
@@ -46,7 +61,7 @@ CATALOG: dict[str, Resource] = {
         ),
         Resource(
             id=ResourceId.SLEEP_GUIDE,
-            topic="sleep",
+            topic=Topic.SLEEP,
             title="آشنایی با مشکلات خواب",
             publisher="خدمات ملی سلامت بریتانیا",
             language="انگلیسی",
@@ -55,7 +70,7 @@ CATALOG: dict[str, Resource] = {
         ),
         Resource(
             id=ResourceId.MENTAL_HEALTH,
-            topic="wellbeing",
+            topic=Topic.WELLBEING,
             title="آشنایی با سلامت روان",
             publisher=_WHO,
             language="انگلیسی",
@@ -64,3 +79,29 @@ CATALOG: dict[str, Resource] = {
         ),
     )
 }
+
+
+def _location(client: Account) -> bytes:
+    return aad("core_account", "explore_topics", client.pk)
+
+
+def topics(client: Account) -> list[Topic]:
+    require_role(client, Role.CLIENT)
+    if client.explore_topics_ct is None:
+        return []
+    grant = authorize(client, client, Purpose.EXPLORE)
+    raw = unseal(grant, client, _location(client), bytes(client.explore_topics_ct))
+    return [Topic(value) for value in json.loads(raw)]
+
+
+@transaction.atomic
+def set_topics(client: Account, preferences: list[Topic]) -> None:
+    require_role(client, Role.CLIENT)
+    owner = Account.objects.select_for_update().filter(pk=client.pk, is_active=True).first()
+    if owner is None:
+        raise NotFoundError
+    selected = sorted(set(preferences))
+    owner.explore_topics_ct = (
+        seal(owner, _location(owner), json.dumps(selected).encode()) if selected else None
+    )
+    owner.save(update_fields=["explore_topics_ct"])
