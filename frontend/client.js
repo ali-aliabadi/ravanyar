@@ -3,11 +3,11 @@
 // The search text says what someone needs help with: it stays in memory, never in the URL.
 import {
   SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDay, faTime, h, specialtyNames, toast, toman,
-  sandboxPaymentDestination,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { renderTechnicalReport, technicalReportLink } from "./appointment-support.js";
 import { renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
+import { renderCheckoutResult, startAppointmentCheckout } from "./appointment-checkout.js";
 import { renderSessionAttendance } from "./session-attendance.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
@@ -41,21 +41,6 @@ const card = (p) => h("article", { class: "card profile-card" },
       "aria-label": `مشاهدهٔ پروفایل ${p.display_name}` }, "مشاهدهٔ پروفایل",
       h("span", { class: "icon icon-arrow", "aria-hidden": "true" }))));
 
-async function startSandboxCheckout(button, profile, slot) {
-  const title = "پرداخت آزمایشی با زرین‌پال";
-  const next = "رفتن به درگاه آزمایشی";
-  const amount = (rial) => rial % 10 === 0 ? toman(rial) : `${fa(rial.toLocaleString("en-US"))} ریال`;
-  if (!profile.fee_rial) return toast("هزینهٔ این نوبت برای پرداخت در دسترس نیست.");
-  if (!await confirmAction(title, `هزینهٔ نوبت ${amount(profile.fee_rial)} است. هیچ پولی جابه‌جا نمی‌شود.`, next)) return;
-  return busy(button, async () => {
-    const intent = await api("POST", "/bookings/checkouts", { slot_id: slot.id });
-    if (!button.isConnected) return;
-    if (intent.amount !== profile.fee_rial && !await confirmAction(title,
-      `هزینهٔ فعلی ${amount(intent.amount)} است. هیچ پولی جابه‌جا نمی‌شود.`, next)) return;
-    location.assign(sandboxPaymentDestination(intent.payment_url));
-  });
-}
-
 // `moving`: the id of the client's booking being moved to one of these times, or "".
 async function pickSlot(button, p, slot, moving, view, ctx) {
   const book = async () => {
@@ -64,7 +49,7 @@ async function pickSlot(button, p, slot, moving, view, ctx) {
       ? "پرداخت خیالی انجام شد و جلسه رزرو شد." : "جلسه رزرو شد.";
     location.hash = "bookings";
   };
-  if (ctx.paymentSandbox && !moving) return startSandboxCheckout(button, p, slot);
+  if (!moving && (ctx.paymentLive || ctx.paymentSandbox)) return startAppointmentCheckout(button, p, slot, ctx.paymentLive);
   if (ctx.mockStaging && !moving) return renderMockCheckout(view, p, slot, ctx.rerender, book);
   const [title, verb] = moving ? ["جابه‌جایی جلسه", "جابه‌جایی"] : ["رزرو جلسه", "رزرو"];
   if (!await confirmAction(title, `جلسه با ${p.display_name}، ${when(slot.start_at)}؟`, verb)) return;
@@ -179,39 +164,12 @@ async function renderRecord(view) {
     : h("p", { class: "muted" }, "هنوز خلاصهٔ تأییدشده‌ای ندارید."));
 }
 
-async function renderCheckoutResult(view, id) {
-  const body = h("section", { class: "card stack" }, h("p", { role: "status" }, "در حال بررسی پرداخت…"));
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجهٔ پرداخت آزمایشی")), body);
-  async function check() {
-    const result = await api("POST", `/bookings/checkouts/${encodeURIComponent(id)}/verify`);
-    const label = {
-      booked: "پرداخت آزمایشی تأیید شد و نوبت رزرو شد.",
-      review: result.reviewed_at ? "پرداخت آزمایشی بررسی شد. نوبتی ثبت نشده است."
-        : "پرداخت آزمایشی تأیید شد، اما زمان دیگر قابل رزرو نبود. شمارهٔ پیگیری را برای بررسی نگه دارید.",
-      failed: "شروع پرداخت آزمایشی انجام نشد.",
-      pending: new Date(result.expires_at) <= new Date()
-        ? "مهلت نگهداری نوبت تمام شده است. اگر در درگاه پرداخت کردید، وضعیت را دوباره بررسی کنید."
-        : "هنوز تأیید پرداخت از درگاه دریافت نشده است.",
-    }[result.status];
-    body.replaceChildren(h("p", { role: "status" }, label),
-      ...(result.reference ? [h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference)))] : []),
-      h("div", { class: "row" }, result.status === "pending" && h("button", {
-        class: "btn primary", type: "button", onclick: (event) => busy(event.currentTarget, check),
-      }, "بررسی دوباره"),
-      result.reference && h("a", { class: "btn ghost", href: `#bookings/receipts/${encodeURIComponent(id)}` },
-        "باز کردن رسید"),
-      h("a", { class: "btn ghost", href: "#bookings/pending-payments" }, "پرداخت‌های در انتظار تأیید"),
-      h("a", { class: "btn ghost", href: "#bookings" }, "نوبت‌های من")));
-  }
-  await check();
-}
-
 async function renderBookings(view, ctx) {
-  const [, sub, bookingId] = location.hash.split("/"); // #bookings/call/<booking>
+  const [, sub, bookingId, action] = location.hash.split("/"); // #bookings/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "bookings");
-  if (sub === "checkout") return renderCheckoutResult(view, bookingId);
+  if (sub === "checkout") return renderCheckoutResult(view, bookingId, action === "cancelled");
   if (sub === "receipts") return renderPaymentReceipts(view, bookingId);
-  if (sub === "pending-payments") return renderPendingPayments(view, ctx.paymentSandbox);
+  if (sub === "pending-payments") return renderPendingPayments(view, ctx);
   if (sub === "feedback" && bookingId) return renderSessionFeedback(view, bookingId);
   if (sub === "feedback-share" && bookingId) return renderFeedbackShare(view, bookingId);
   if (sub === "attendance" && bookingId) return renderSessionAttendance(view, bookingId, false);
@@ -237,10 +195,10 @@ async function renderBookings(view, ctx) {
     } }, "فایل تقویم");
   view.replaceChildren(
     h("div", { class: "hero" }, h("h1", {}, "نوبت‌های من"),
-      (ctx.paymentSandbox || me.has_sandbox_receipts) && h("div", { class: "row" },
+      (ctx.paymentSandbox || ctx.paymentLiveVerification || me.has_sandbox_receipts || me.has_live_receipts) && h("div", { class: "row" },
         h("a", { class: "btn ghost small", href: "#bookings/receipts" },
-          "رسیدهای پرداخت آزمایشی"),
-        ctx.paymentSandbox && h("a", { class: "btn ghost small", href: "#bookings/pending-payments" },
+          "رسیدهای پرداخت"),
+        (ctx.paymentSandbox || ctx.paymentLiveVerification) && h("a", { class: "btn ghost small", href: "#bookings/pending-payments" },
           "پرداخت‌های در انتظار تأیید"))),
     h("div", { class: "card" }, h("h2", {}, "جلسه‌های پیش رو"),
       upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => bookingRow(b,

@@ -135,3 +135,52 @@ def test_zarinpal_requires_prelaunch_and_local_return_url(prod_env: pytest.Monke
     prod_env.setenv("ZARINPAL_RETURN_URL", "https://example.test@elsewhere.test/")
     with pytest.raises(ImproperlyConfigured, match="site root"):
         load_prod()
+
+
+LIVE_RETURN = "https://example.test/api/payments/zarinpal/return"
+LIVE_MERCHANT = "00000000-0000-4000-8000-000000000174"
+
+
+def test_live_zarinpal_opens_only_after_launch_configuration(prod_env: pytest.MonkeyPatch) -> None:
+    prod_env.setattr("config.settings.base.CONSENT_VERSIONS", FINAL)
+    prod_env.setenv("ZARINPAL_LIVE_MERCHANT_ID", LIVE_MERCHANT)
+    prod_env.setenv("ZARINPAL_LIVE_RETURN_URL", LIVE_RETURN)
+    prod_env.setenv("ZARINPAL_LIVE_BOOKING_CHECKOUT", "1")
+    assert load_prod().ZARINPAL_LIVE_BOOKING_CHECKOUT
+    prod_env.setenv("RAVANYAR_PRELAUNCH", "1")
+    with pytest.raises(ImproperlyConfigured, match="pre-launch"):
+        load_prod()
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "",
+        "http://example.test/api/payments/zarinpal/return",
+        "https://elsewhere.test/api/payments/zarinpal/return",
+        "https://example.test/",
+        LIVE_RETURN + "?Status=OK",
+    ),
+)
+def test_live_zarinpal_rejects_a_different_return_path(
+    prod_env: pytest.MonkeyPatch, value: str
+) -> None:
+    prod_env.setattr("config.settings.base.CONSENT_VERSIONS", FINAL)
+    prod_env.setenv("ZARINPAL_LIVE_MERCHANT_ID", LIVE_MERCHANT)
+    prod_env.setenv("ZARINPAL_LIVE_BOOKING_CHECKOUT", "1")
+    prod_env.setenv("ZARINPAL_LIVE_RETURN_URL", value)
+    with pytest.raises(ImproperlyConfigured, match="live return URL"):
+        load_prod()
+
+
+def test_live_zarinpal_can_keep_verification_without_new_checkout(
+    prod_env: pytest.MonkeyPatch,
+) -> None:
+    prod_env.setattr("config.settings.base.CONSENT_VERSIONS", FINAL)
+    prod_env.setenv("ZARINPAL_LIVE_MERCHANT_ID", LIVE_MERCHANT)
+    prod = load_prod()
+    assert prod.ZARINPAL_LIVE_MERCHANT_ID == LIVE_MERCHANT
+    assert not prod.ZARINPAL_LIVE_BOOKING_CHECKOUT
+    prod_env.setenv("ZARINPAL_LIVE_MERCHANT_ID", "invalid")
+    with pytest.raises(ImproperlyConfigured, match="merchant ID"):
+        load_prod()

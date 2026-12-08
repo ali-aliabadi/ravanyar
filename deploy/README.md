@@ -52,6 +52,13 @@ For the live gateway return, apply the exact `/api/payments/zarinpal/return` loc
 its access logs. ZarinPal adds its authority to the browser's return URL. The app discards
 that parameter before access logging and uses the stored authority for signed-in verification.
 
+Set `ZARINPAL_LIVE_MERCHANT_ID` and the HTTPS `ZARINPAL_LIVE_RETURN_URL` on the launch
+deployment only, after finalizing the consent versions and confirming the callback and
+payment reconciliation workflow. Enable new appointment checkout with
+`ZARINPAL_LIVE_BOOKING_CHECKOUT=1` and verify that health reports `payment_live: true`.
+Set the flag back to `0` to stop new checkouts. Keep the same merchant ID so existing
+payments remain verifiable.
+
 ## Calls and AI summaries (SPEC-0005)
 
 - **Firewall:** open TCP 7881, UDP 7882 and UDP 3478 to the world. Port 7880 stays on

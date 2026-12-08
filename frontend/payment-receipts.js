@@ -3,6 +3,7 @@ import { api, busy, chip, fa, faDateTime, h } from "./lib.js";
 const PATH = "/me/payment-receipts";
 const PENDING = "/me/pending-payment-checkouts";
 const PAGE_SIZE = 20;
+const paymentMode = (item) => chip(item.gateway_mode === "live" ? "پرداخت واقعی" : "پرداخت آزمایشی");
 const amountLabel = (amount) => `${fa(amount.toLocaleString("fa-IR"))} ریال`;
 const dateLabel = (receipt) => receipt.verified_at
   ? `زمان تأیید: ${faDateTime(receipt.verified_at)}`
@@ -14,12 +15,11 @@ const outcome = (receipt) => receipt.status === "booked"
 
 export async function renderPaymentReceipts(view, id) {
   const body = h("section", { class: "card stack" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رسیدهای پرداخت آزمایشی"),
-    h("p", { class: "muted" }, "این رسیدها مربوط به پرداخت‌های آزمایشی هستند.")), body);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رسیدهای پرداخت")), body);
   if (id) {
     const receipt = await api("GET", `${PATH}/${encodeURIComponent(id)}`);
     body.replaceChildren(h("h2", {}, amountLabel(receipt.amount)),
-      h("p", {}, dateLabel(receipt)), h("div", {}, outcome(receipt)),
+      h("p", {}, dateLabel(receipt)), h("div", { class: "row" }, paymentMode(receipt), outcome(receipt)),
       receipt.booking_start_at && h("p", {}, `زمان فعلی نوبت: ${faDateTime(receipt.booking_start_at)}`),
       h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
       h("div", {}, h("a", { class: "btn ghost", href: "#bookings/receipts" }, "همهٔ رسیدها")));
@@ -27,21 +27,22 @@ export async function renderPaymentReceipts(view, id) {
   }
   await renderHistory(body, PATH, "هنوز رسید پرداخت تأییدشده‌ای ندارید.", (receipt) => h("li", {},
       h("div", { class: "meta" }, h("strong", {}, amountLabel(receipt.amount)),
-        h("small", {}, dateLabel(receipt)), h("div", {}, outcome(receipt))),
+        h("small", {}, dateLabel(receipt)), h("div", { class: "row" }, paymentMode(receipt), outcome(receipt))),
       h("a", { class: "btn ghost small", href: `#bookings/receipts/${encodeURIComponent(receipt.id)}` },
         "باز کردن رسید")));
 }
 
-export async function renderPendingPayments(view, sandbox) {
+export async function renderPendingPayments(view, ctx) {
   const body = h("section", { class: "card stack" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پرداخت‌های آزمایشی در انتظار تأیید"),
-    h("a", { class: "btn ghost small", href: "#bookings/receipts" }, "رسیدهای پرداخت آزمایشی")), body);
-  await renderHistory(body, PENDING, "پرداخت آزمایشی در انتظار تأیید ندارید.", (item) => h("li", {},
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پرداخت‌های در انتظار تأیید"),
+    h("a", { class: "btn ghost small", href: "#bookings/receipts" }, "رسیدهای پرداخت")), body);
+  await renderHistory(body, PENDING, "پرداختی در انتظار تأیید ندارید.", (item) => h("li", {},
     h("div", { class: "meta" }, h("strong", {}, amountLabel(item.amount)),
-      h("small", {}, dateLabel(item)), Date.parse(item.expires_at) <= Date.now()
+      h("small", {}, dateLabel(item)), paymentMode(item), Date.parse(item.expires_at) <= Date.now()
         ? chip("مهلت نگهداری نوبت گذشته", "off") : chip("در انتظار بررسی", "warn")),
-    sandbox ? h("a", { class: "btn ghost small", href: `#bookings/checkout/${encodeURIComponent(item.id)}` },
-      "بررسی وضعیت پرداخت") : h("small", { class: "muted" }, "درگاه آزمایشی در دسترس نیست.")));
+    (item.gateway_mode === "live" ? ctx.paymentLiveVerification : ctx.paymentSandbox)
+      ? h("a", { class: "btn ghost small", href: `#bookings/checkout/${encodeURIComponent(item.id)}` },
+        "بررسی وضعیت پرداخت") : h("small", { class: "muted" }, "درگاه در دسترس نیست.")));
 }
 
 async function renderHistory(body, path, empty, row) {
