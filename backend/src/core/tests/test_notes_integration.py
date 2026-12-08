@@ -121,6 +121,33 @@ def test_confirm_shares_summary_and_drops_transcript(
     assert SessionNote.objects.get().transcript_ct == []
     assert get(path, therapist).json()["transcript"] == ""
     assert get("/api/me/bookings", client).json()[0]["summary"] is True
+    assert Client().delete(path, **bearer(therapist)).status_code == 409
+
+
+def test_discard_erases_draft_without_restarting_assistant(
+    sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
+) -> None:
+    therapist, client, booking_id = session(sign_in, 884, timedelta(minutes=5))
+    unrelated = sign_in(make_phone(886), role="therapist")
+    agree(client, therapist)
+    pk = listened(booking_id)
+    path = f"/api/bookings/{booking_id}/note"
+    app = Client()
+    assert app.delete(path, **bearer(client)).status_code == 403
+    assert app.delete(path, **bearer(unrelated)).status_code == 404
+    assert app.delete(path, **bearer(therapist)).status_code == 204
+    assert app.delete(path, **bearer(therapist)).status_code == 204
+    entry = SessionNote.objects.get(pk=pk)
+    assert entry.summary_ct is None and entry.transcript_ct == []
+    assert get(path, therapist).status_code == 404
+    assert get(path, client).status_code == 404
+    assert get("/api/therapist/notes", therapist).json() == []
+    assert app.put(path, {"summary": "نمونه"}, JSON, **bearer(therapist)).status_code == 404
+    assert post("/api/me/consents/session_ai/withdraw", client).status_code == 204
+    agree(client)
+    assert notes.rooms_to_join() == []
+    Slot.objects.filter(bookings__pk=pk).update(start_at=timezone.now() - timedelta(days=15))
+    assert notes.expire() == 1
 
 
 def test_withdrawal_drops_unconfirmed(
