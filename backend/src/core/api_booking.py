@@ -60,6 +60,10 @@ class BookingOut(Schema):
     feedback_available: bool
 
 
+class BookingHistoryOut(BookingOut):
+    changed_at: datetime | None
+
+
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 Revision = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
@@ -144,9 +148,13 @@ def move_booking(request: HttpRequest, booking_id: UUID, payload: BookIn) -> Boo
     return _booking_out(booking.move(current(request).account, booking_id, payload.slot_id))
 
 
-@router.get("/me/bookings", response=list[BookingOut])
-def my_bookings(request: HttpRequest) -> list[BookingOut]:
-    return [_booking_out(b) for b in booking.my_bookings(current(request).account)]
+@router.get("/me/bookings", response=list[BookingHistoryOut])
+def my_bookings(request: HttpRequest, response: HttpResponse) -> list[BookingHistoryOut]:
+    response["Cache-Control"] = "no-store"
+    return [
+        BookingHistoryOut(**_booking_out(b).model_dump(), changed_at=b.cancelled_at)
+        for b in booking.my_bookings(current(request).account)
+    ]
 
 
 @router.get("/me/bookings/{booking_id}/feedback", response=FeedbackOut, exclude_unset=True)

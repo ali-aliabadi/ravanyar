@@ -54,6 +54,15 @@ def test_client_moves_booking(sign_in: Callable[..., str]) -> None:
     moved = post(move, client, {"slot_id": second})
     assert (moved.status_code, moved.json()["start_at"][:10]) == (200, at(4).isoformat()[:10])
     assert Booking.objects.get(pk=booking_id).status == "moved"
+    history = Client().get("/api/me/bookings", **bearer(client)).json()
+    changes = {row["id"]: row["changed_at"] for row in history}
+    changed = Booking.objects.get(pk=booking_id).cancelled_at
+    assert changed is not None
+    assert abs(datetime.fromisoformat(changes[booking_id]) - changed) < timedelta(milliseconds=1)
+    assert changes[moved.json()["id"]] is None
+    assert all(
+        row["id"] != booking_id for row in Client().get("/api/me/bookings", **bearer(rival)).json()
+    )
     assert post(f"/api/bookings/{booking_id}/move", client, {"slot_id": first}).status_code == 409
     profile = TherapistProfile.objects.get()
     free = Client().get(f"/api/therapists/{profile.pk}/slots", **bearer(client))
