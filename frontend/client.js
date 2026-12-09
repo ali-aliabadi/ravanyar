@@ -256,7 +256,7 @@ async function renderBookings(view, ctx) {
           href: `#bookings/feedback/${encodeURIComponent(b.id)}` }, "ارزیابی جلسه"),
         b.status === "booked" && h("a", { class: "btn ghost small",
           href: `#bookings/attendance/${encodeURIComponent(b.id)}` }, "وضعیت برگزاری"),
-        b.status === "booked" && technicalReportLink(b.id, "bookings"),
+        (b.status === "booked" || b.changed_at) && technicalReportLink(b.id, "bookings"),
         sessionConsentReceiptLink(b.id, "bookings"),
         b.status === "booked" && b.therapist_name && h("a", {
           class: "btn ghost small", href: `#find/${encodeURIComponent(b.therapist_id)}`,

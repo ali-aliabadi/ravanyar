@@ -15,7 +15,15 @@ from core.access import authorize, seal, unseal
 from core.booking import OPENS, SESSION, participant
 from core.crypto import aad
 from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
-from core.models import Account, AppointmentTechnicalReport, Booking, BookingStatus, Purpose, Role
+from core.models import (
+    Account,
+    AppointmentTechnicalReport,
+    Booking,
+    BookingStatus,
+    Party,
+    Purpose,
+    Role,
+)
 from core.verification import require_role
 
 WINDOW = timedelta(days=30)
@@ -41,6 +49,7 @@ class Report:
     reviewed_at: datetime | None = None
     review_version: str = AppointmentTechnicalReport.REVIEW_VERSION
     can_report_missed: bool = False
+    scheduling_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -68,22 +77,32 @@ def _owned(actor: Account, booking: Booking) -> QuerySet[AppointmentTechnicalRep
 
 def _window(booking: Booking, now: datetime) -> bool:
     start = booking.slot.start_at
-    return start - OPENS <= now < start + WINDOW
+    return booking.status == BookingStatus.BOOKED and start - OPENS <= now < start + WINDOW
+
+
+def _change_window(booking: Booking, party: Party, now: datetime) -> bool:
+    changed = booking.cancelled_at
+    return (
+        party == Party.CLIENT
+        and booking.status in (BookingStatus.CANCELLED, BookingStatus.MOVED)
+        and changed is not None
+        and changed <= now < changed + WINDOW
+    )
 
 
 def read(actor: Account, booking_id: UUID) -> Report:
-    booking, _ = participant(actor, booking_id)
+    booking, party = participant(actor, booking_id)
     now = timezone.now()
-    can_submit = (
-        booking.status == BookingStatus.BOOKED
-        and booking.client.is_active
-        and booking.slot.therapist.is_active
-        and _window(booking, now)
-    )
-    can_report_missed = can_submit and now >= booking.slot.start_at + SESSION
+    active = booking.client.is_active and booking.slot.therapist.is_active
+    booked = active and _window(booking, now)
+    scheduling_only = active and _change_window(booking, party, now)
+    can_submit = booked or scheduling_only
+    can_report_missed = booked and now >= booking.slot.start_at + SESSION
     row = _owned(actor, booking).first()
     if row is None:
-        return Report(can_submit, can_report_missed=can_report_missed)
+        return Report(
+            can_submit, can_report_missed=can_report_missed, scheduling_only=scheduling_only
+        )
     current = row.review_version == AppointmentTechnicalReport.REVIEW_VERSION
     return Report(
         can_submit,
@@ -92,6 +111,7 @@ def read(actor: Account, booking_id: UUID) -> Report:
         row.shared_at if current else None,
         row.reviewed_at if current else None,
         can_report_missed=can_report_missed,
+        scheduling_only=scheduling_only,
     )
 
 
@@ -106,16 +126,12 @@ def submit(actor: Account, booking_id: UUID, category: Category) -> None:
     }
     if len(active) != 2:
         raise NotFoundError
+    booking, party = participant(actor, booking_id, lock=True)
     now = timezone.now()
-    if not _window(booking, now) or (
-        category == Category.MISSED_SESSION and now < booking.slot.start_at + SESSION
-    ):
-        raise WrongStateError
-    if not (
-        Booking.objects.select_for_update()
-        .filter(pk=booking.pk, status=BookingStatus.BOOKED)
-        .exists()
-    ):
+    missed_too_early = category == Category.MISSED_SESSION and now < booking.slot.start_at + SESSION
+    during_appointment = _window(booking, now) and not missed_too_early
+    after_change = category == Category.SCHEDULING and _change_window(booking, party, now)
+    if not (during_appointment or after_change):
         raise WrongStateError
     owner = active[actor.pk]
     row = _owned(owner, booking).select_for_update(of=("self",)).first()

@@ -79,6 +79,7 @@ class TechnicalReportOut(Schema):
     shared_at: datetime | None
     reviewed_at: datetime | None
     review_version: str
+    scheduling_only: bool = False
 
 
 class TechnicalReviewConsent(Schema):
