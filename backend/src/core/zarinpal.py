@@ -7,6 +7,7 @@ from http.client import HTTPException, HTTPSConnection
 
 from django.conf import settings
 
+from core.crypto import blind_index
 from core.errors import PaymentUnavailableError
 
 SANDBOX = "sandbox.zarinpal.com"
@@ -41,13 +42,23 @@ def live_enabled() -> bool:
 
 
 def appointment_mode() -> Mode | None:
-    if (
-        live_enabled()
-        and settings.ZARINPAL_LIVE_BOOKING_CHECKOUT
-        and settings.ZARINPAL_LIVE_RETURN_URL
-    ):
+    return _checkout_mode(settings.ZARINPAL_LIVE_BOOKING_CHECKOUT)
+
+
+def learning_pack_mode() -> Mode | None:
+    return _checkout_mode(settings.ZARINPAL_LIVE_LEARNING_CHECKOUT)
+
+
+def _checkout_mode(allow_live: bool) -> Mode | None:
+    if live_enabled() and allow_live and settings.ZARINPAL_LIVE_RETURN_URL:
         return Mode.LIVE
     return Mode.SANDBOX if enabled() else None
+
+
+def account_fingerprint(mode: Mode) -> str:
+    if mode == Mode.LIVE:
+        return blind_index(f"zarinpal-live:merchant:{settings.ZARINPAL_LIVE_MERCHANT_ID}")
+    return ""
 
 
 def _request(operation: str, payload: dict[str, int | str], *, mode: Mode) -> dict[str, object]:

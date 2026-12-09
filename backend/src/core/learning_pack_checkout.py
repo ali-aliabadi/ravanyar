@@ -1,18 +1,15 @@
-"""Pre-launch sandbox purchases scoped to one buyer and one reviewed pack edition."""
+"""Purchases scoped to one buyer and one reviewed pack edition."""
 
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
 from uuid import UUID
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
-from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from core import zarinpal
+from core import learning_pack_gateway, zarinpal
 from core.access import authorize, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import (
@@ -54,6 +51,7 @@ class Receipt:
     reviewed_at: datetime | None
     can_resume: bool = False
     completed_at: datetime | None = None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 @dataclass(frozen=True)
@@ -105,13 +103,15 @@ def _active_owner(identity: UUID) -> Account:
 
 @transaction.atomic
 def _reserve(
-    client: Account, pack_id: UUID, number: int, expected_amount: int | None
+    client: Account, pack_id: UUID, number: int, mode: zarinpal.Mode, expected_amount: int | None
 ) -> tuple[LearningPackPurchase, Offer, bool]:
     owner = _active_owner(client.pk)
     offer = _current_offer(pack_id, number)
     if offer is None:
         raise WrongStateError
-    if expected_amount is not None and offer.amount != expected_amount:
+    if (
+        mode == zarinpal.Mode.LIVE or expected_amount is not None
+    ) and offer.amount != expected_amount:
         raise PaymentAmountChangedError
     index = blind_index(f"learning-pack-purchase:{owner.pk}:{pack_id}:{number}")
     attempts = LearningPackPurchase.objects.filter(client=owner, offer_index=index)
@@ -119,12 +119,24 @@ def _reserve(
     if attempts.filter(status=PackPurchaseStatus.GRANTED, access_until__gt=now).exists():
         raise WrongStateError
     existing = attempts.filter(status=PackPurchaseStatus.PENDING, expires_at__gt=now).first()
+    gateway_account = zarinpal.account_fingerprint(mode)
     if existing is not None:
         existing.client = owner
-        if existing.authority_ct is None or _offer(existing) != offer:
+        if (
+            existing.authority_ct is None
+            or existing.gateway_mode != mode
+            or existing.gateway_account_index != gateway_account
+            or _offer(existing) != offer
+        ):
             raise WrongStateError
         return existing, offer, False
-    row = LearningPackPurchase(client=owner, offer_index=index, expires_at=now + HOLD)
+    row = LearningPackPurchase(
+        client=owner,
+        offer_index=index,
+        expires_at=now + HOLD,
+        gateway_mode=mode,
+        gateway_account_index=gateway_account,
+    )
     quote = {"pack": str(pack_id), "edition": number, "amount": offer.amount, "days": offer.days}
     row.offer_ct = seal(owner, _location(row, "offer"), json.dumps(quote).encode())
     row.save(force_insert=True)
@@ -135,29 +147,29 @@ def _reserve(
 def _save_authority(row: LearningPackPurchase, authority: str) -> None:
     owner = _active_owner(row.client_id)
     row.authority_ct = seal(owner, _location(row, "authority"), authority.encode())
-    row.authority_index = blind_index(f"learning-sandbox:authority:{authority}")
+    row.authority_index = blind_index(f"learning-{row.gateway_mode}:authority:{authority}")
     row.save(update_fields=["authority_ct", "authority_index"])
 
 
 def start(
     client: Account, pack_id: UUID, number: int, expected_amount: int | None = None
-) -> tuple[UUID, int, str]:
+) -> learning_pack_gateway.Started:
     require_role(client, Role.CLIENT)
-    if not zarinpal.enabled():
+    mode = zarinpal.learning_pack_mode()
+    if mode is None:
         raise WrongStateError
-    row, offer, created = _reserve(client, pack_id, number, expected_amount)
+    row, offer, created = _reserve(client, pack_id, number, mode, expected_amount)
     if not created:
         assert row.authority_ct is not None
         authority = _read(row, "authority", bytes(row.authority_ct))
-        return row.pk, offer.amount, authority
-    callback = f"{settings.ZARINPAL_RETURN_URL}?{urlencode({'learning_checkout': row.pk})}"
+        return learning_pack_gateway.payment(row, offer.amount, authority)
     try:
-        authority = zarinpal.request_payment(offer.amount, callback)
+        authority = learning_pack_gateway.request_authority(row, offer.amount)
     except PaymentUnavailableError:
         LearningPackPurchase.objects.filter(pk=row.pk).update(status=PackPurchaseStatus.FAILED)
         raise
     _save_authority(row, authority)
-    return row.pk, offer.amount, authority
+    return learning_pack_gateway.payment(row, offer.amount, authority)
 
 
 def history(client: Account) -> QuerySet[LearningPackPurchase]:
@@ -177,7 +189,8 @@ def owned_purchase(client: Account, identity: UUID, *, lock: bool = False) -> Le
 
 def _resumable(row: LearningPackPurchase) -> bool:
     return (
-        zarinpal.enabled()
+        row.gateway_mode == zarinpal.learning_pack_mode()
+        and learning_pack_gateway.can_verify(row)
         and row.status == PackPurchaseStatus.PENDING
         and row.authority_ct is not None
         and row.expires_at > timezone.now()
@@ -185,7 +198,7 @@ def _resumable(row: LearningPackPurchase) -> bool:
 
 
 @transaction.atomic
-def resume(client: Account, identity: UUID) -> tuple[UUID, int, str]:
+def resume(client: Account, identity: UUID) -> learning_pack_gateway.Started:
     require_role(client, Role.CLIENT)
     _active_owner(client.pk)
     row = owned_purchase(client, identity, lock=True)
@@ -194,7 +207,8 @@ def resume(client: Account, identity: UUID) -> tuple[UUID, int, str]:
     offer = _offer(row)
     if _current_offer(offer.pack_id, offer.edition) != offer:
         raise WrongStateError
-    return row.pk, offer.amount, _read(row, "authority", bytes(row.authority_ct))
+    authority = _read(row, "authority", bytes(row.authority_ct))
+    return learning_pack_gateway.payment(row, offer.amount, authority)
 
 
 @transaction.atomic
@@ -206,7 +220,7 @@ def _finalize(row: LearningPackPurchase, offer: Offer, reference: str) -> Learni
         return current
     now = timezone.now()
     current.reference_ct = seal(owner, _location(current, "reference"), reference.encode())
-    current.reference_index = blind_index(f"learning-sandbox:reference:{reference}")
+    current.reference_index = blind_index(f"learning-{current.gateway_mode}:reference:{reference}")
     current.verified_at = now
     current.status = PackPurchaseStatus.REVIEW
     if current.expires_at > now and _current_offer(offer.pack_id, offer.edition) == offer:
@@ -232,6 +246,7 @@ def _receipt(row: LearningPackPurchase, offer: Offer) -> Receipt:
         row.reviewed_at,
         _resumable(row) and _current_offer(offer.pack_id, offer.edition, lock=False) == offer,
         row.completed_at,
+        zarinpal.Mode(row.gateway_mode),
     )
 
 
@@ -242,12 +257,16 @@ def receipt(client: Account, identity: UUID) -> Receipt:
 
 def verify(client: Account, identity: UUID) -> Receipt:
     row = owned_purchase(client, identity)
-    if not zarinpal.enabled():
+    if not (zarinpal.enabled() or zarinpal.live_enabled()):
         raise WrongStateError
     offer = _offer(row)
     if row.status == PackPurchaseStatus.PENDING and row.authority_ct is not None:
+        if not learning_pack_gateway.can_verify(row):
+            raise PaymentUnavailableError
         authority = _read(row, "authority", bytes(row.authority_ct))
-        reference = zarinpal.verify_payment(offer.amount, authority)
+        reference = zarinpal.verify_payment(
+            offer.amount, authority, mode=zarinpal.Mode(row.gateway_mode)
+        )
         if reference is not None:
             row = _finalize(row, offer, reference)
     return _receipt(row, offer)
@@ -272,29 +291,3 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     if edition is None or not edition.lesson_snapshot:
         raise NotFoundError
     return Lesson(edition.lesson_title, edition.lesson_snapshot, offer.edition, row.completed_at)
-
-
-def _unmatched() -> QuerySet[LearningPackPurchase]:
-    return LearningPackPurchase.objects.filter(
-        status=PackPurchaseStatus.REVIEW, verified_at__isnull=False
-    )
-
-
-def review_queue(admin: Account) -> QuerySet[LearningPackPurchase]:
-    require_role(admin, Role.ADMIN)
-    return (
-        _unmatched()
-        .filter(reviewed_at=None)
-        .only("id", "verified_at")
-        .order_by("verified_at", "id")
-    )
-
-
-def acknowledge(admin: Account, identity: UUID) -> None:
-    require_role(admin, Role.ADMIN)
-    if (
-        not _unmatched()
-        .filter(pk=identity)
-        .update(reviewed_at=Coalesce("reviewed_at", timezone.now()))
-    ):
-        raise NotFoundError

@@ -16,11 +16,12 @@ def _checkout_return_query(raw: bytes) -> bytes:
     if len(raw) > 2048:
         return b""
     try:
-        query = parse_qs(raw.decode("ascii"), max_num_fields=16)
-        identities = query.get("checkout", [])
-        if len(identities) != 1:
+        query = parse_qs(raw.decode("ascii"), max_num_fields=16, keep_blank_values=True)
+        keys = [key for key in ("checkout", "learning_checkout") if key in query]
+        if len(keys) != 1 or len(query[keys[0]]) != 1:
             return b""
-        result = {"checkout": str(UUID(identities[0]))}
+        key = keys[0]
+        result: dict[str, str] = {key: str(UUID(query[key][0]))}
     except ValueError:
         return b""
     status = query.get("Status")

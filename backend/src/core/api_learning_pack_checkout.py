@@ -8,7 +8,12 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StrictBool
 
-from core import learning_pack_checkout, learning_pack_progress, zarinpal
+from core import (
+    learning_pack_checkout,
+    learning_pack_payment_review,
+    learning_pack_progress,
+    zarinpal,
+)
 from core.auth import current
 from core.models import LearningPackPurchase, PackPurchaseStatus
 
@@ -32,6 +37,7 @@ class PurchaseSummary(Schema):
     status: PackPurchaseStatus
     created_at: datetime
     access_until: datetime | None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class LearningPackPaymentReceipt(Schema):
@@ -44,6 +50,7 @@ class LearningPackPaymentReceipt(Schema):
     reviewed_at: datetime | None
     can_resume: bool = False
     completed_at: datetime | None = None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class Lesson(Schema):
@@ -71,15 +78,10 @@ def start(
     request: HttpRequest, response: HttpResponse, payload: LearningPackCheckoutIn
 ) -> Status[LearningPackCheckoutStarted]:
     response["Cache-Control"] = "no-store"
-    identity, amount, authority = learning_pack_checkout.start(
+    started = learning_pack_checkout.start(
         current(request).account, payload.pack_id, payload.edition, payload.expected_amount
     )
-    return Status(
-        201,
-        LearningPackCheckoutStarted(
-            id=identity, amount=amount, payment_url=zarinpal.payment_url(authority)
-        ),
-    )
+    return Status(201, LearningPackCheckoutStarted.model_validate(started))
 
 
 @router.post("/me/learning-pack-purchases/{identity}/resume", response=LearningPackCheckoutStarted)
@@ -87,18 +89,16 @@ def resume(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> LearningPackCheckoutStarted:
     response["Cache-Control"] = "no-store"
-    identity, amount, authority = learning_pack_checkout.resume(current(request).account, identity)
-    return LearningPackCheckoutStarted(
-        id=identity, amount=amount, payment_url=zarinpal.payment_url(authority)
-    )
+    started = learning_pack_checkout.resume(current(request).account, identity)
+    return LearningPackCheckoutStarted.model_validate(started)
 
 
-@router.get("/me/learning-pack-purchases", response=list[PurchaseSummary])
+@router.get("/me/learning-pack-purchases", response=list[PurchaseSummary], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def history(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
     response["Cache-Control"] = "no-store"
     return learning_pack_checkout.history(current(request).account).only(
-        "id", "status", "created_at", "access_until"
+        "id", "status", "created_at", "access_until", "gateway_mode"
     )
 
 
@@ -147,11 +147,11 @@ def completion(
 @paginate(PageNumberPagination, page_size=20)
 def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
     response["Cache-Control"] = "no-store"
-    return learning_pack_checkout.review_queue(current(request).account)
+    return learning_pack_payment_review.review_queue(current(request).account)
 
 
 @router.post("/admin/learning-pack-payment-reviews/{identity}", response={204: None})
 def acknowledge(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
     response["Cache-Control"] = "no-store"
-    learning_pack_checkout.acknowledge(current(request).account, identity)
+    learning_pack_payment_review.acknowledge(current(request).account, identity)
     return Status(204, None)

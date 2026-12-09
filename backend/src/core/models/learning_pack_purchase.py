@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from django.db import models
 
+from core import zarinpal
 from core.models.accounts import Account
 
 
@@ -17,6 +18,12 @@ class LearningPackPurchase(models.Model):
     client = models.ForeignKey(Account, on_delete=models.CASCADE)
     offer_index = models.CharField(max_length=64)
     offer_ct = models.BinaryField()
+    gateway_mode = models.CharField(
+        max_length=8,
+        choices=[(mode.value, mode.name.title()) for mode in zarinpal.Mode],
+        default=zarinpal.Mode.SANDBOX,
+    )
+    gateway_account_index = models.CharField(max_length=64, blank=True, default="")
     status = models.CharField(
         max_length=12, choices=PackPurchaseStatus.choices, default=PackPurchaseStatus.PENDING
     )
@@ -33,6 +40,13 @@ class LearningPackPurchase(models.Model):
 
     class Meta:
         indexes = (models.Index(fields=("client", "offer_index", "status")),)
+        constraints = (
+            models.CheckConstraint(
+                condition=models.Q(gateway_mode=zarinpal.Mode.SANDBOX, gateway_account_index="")
+                | (models.Q(gateway_mode=zarinpal.Mode.LIVE) & ~models.Q(gateway_account_index="")),
+                name="learning_pack_environment_requires_gateway_account",
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)
