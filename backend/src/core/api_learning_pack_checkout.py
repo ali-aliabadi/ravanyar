@@ -18,6 +18,7 @@ router = Router()
 class LearningPackCheckoutIn(Schema):
     pack_id: UUID
     edition: Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+    expected_amount: Annotated[int, Field(strict=True, gt=0)] | None = None
 
 
 class LearningPackCheckoutStarted(Schema):
@@ -41,6 +42,7 @@ class LearningPackPaymentReceipt(Schema):
     reference: str | None
     access_until: datetime | None
     reviewed_at: datetime | None
+    can_resume: bool = False
 
 
 class Lesson(Schema):
@@ -60,13 +62,24 @@ def start(
 ) -> Status[LearningPackCheckoutStarted]:
     response["Cache-Control"] = "no-store"
     identity, amount, authority = learning_pack_checkout.start(
-        current(request).account, payload.pack_id, payload.edition
+        current(request).account, payload.pack_id, payload.edition, payload.expected_amount
     )
     return Status(
         201,
         LearningPackCheckoutStarted(
             id=identity, amount=amount, payment_url=zarinpal.payment_url(authority)
         ),
+    )
+
+
+@router.post("/me/learning-pack-purchases/{identity}/resume", response=LearningPackCheckoutStarted)
+def resume(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> LearningPackCheckoutStarted:
+    response["Cache-Control"] = "no-store"
+    identity, amount, authority = learning_pack_checkout.resume(current(request).account, identity)
+    return LearningPackCheckoutStarted(
+        id=identity, amount=amount, payment_url=zarinpal.payment_url(authority)
     )
 
 
@@ -79,7 +92,11 @@ def history(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPa
     )
 
 
-@router.get("/me/learning-pack-purchases/{identity}", response=LearningPackPaymentReceipt)
+@router.get(
+    "/me/learning-pack-purchases/{identity}",
+    response=LearningPackPaymentReceipt,
+    exclude_defaults=True,
+)
 def receipt(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> learning_pack_checkout.Receipt:
@@ -87,7 +104,11 @@ def receipt(
     return learning_pack_checkout.receipt(current(request).account, identity)
 
 
-@router.post("/me/learning-pack-purchases/{identity}/verify", response=LearningPackPaymentReceipt)
+@router.post(
+    "/me/learning-pack-purchases/{identity}/verify",
+    response=LearningPackPaymentReceipt,
+    exclude_defaults=True,
+)
 def verify(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> learning_pack_checkout.Receipt:

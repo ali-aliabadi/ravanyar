@@ -12,7 +12,7 @@ def test_payment_openapi_documents_distinct_routes() -> None:
 
     for path, fields in (
         ("/api/bookings/checkouts", {"slot_id", "expected_amount"}),
-        ("/api/me/learning-pack-purchases", {"pack_id", "edition"}),
+        ("/api/me/learning-pack-purchases", {"pack_id", "edition", "expected_amount"}),
         ("/api/me/workshop-checkouts", {"workshop_id", "publication", "amount", "version"}),
         ("/api/me/marketplace-orders", {"revision"}),
     ):
