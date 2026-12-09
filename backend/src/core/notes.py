@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
@@ -42,6 +43,7 @@ class NoteContents:
     summary: str
     transcript: str = ""
     follow_up: str | None = None
+    demo: bool = False
 
 
 def _where(booking_id: UUID, column: str) -> bytes:
@@ -173,6 +175,7 @@ def for_therapist(therapist: Account, booking_id: UUID) -> NoteContents:
         _summary(note, therapist),
         _transcript(note, therapist),
         confirmed_follow_up(note, therapist),
+        note.demo,
     )
 
 
@@ -196,7 +199,7 @@ def _confirm_summary(
     note.summary_ct = seal(client, _where(note.pk, "summary"), summary.encode())
     note.transcript_ct = []
     note.status, note.confirmed_at = NoteStatus.CONFIRMED, timezone.now()
-    fields = ["summary_ct", "transcript_ct", "status", "confirmed_at"]
+    fields = ["summary_ct", "transcript_ct", "status", "confirmed_at", "demo"]
     if follow_up is not None:
         note.follow_up_ct = (
             seal(client, _where(note.pk, "follow_up"), follow_up.encode()) if follow_up else None
@@ -222,16 +225,15 @@ def _manual_appointments(therapist: Account) -> QuerySet[Booking]:
 def available_for_manual(therapist: Account) -> QuerySet[Booking]:
     return (
         _manual_appointments(therapist)
+        .select_related("client", "slot__therapist")
+        .annotate(has_note=Exists(SessionNote.objects.filter(pk=OuterRef("pk"))))
         .filter(status=BookingStatus.BOOKED, slot__start_at__lte=timezone.now() - CLOSES)
         .exclude(note__status__in=VISIBLE_NOTES)
         .order_by("-slot__start_at", "-id")[:30]
     )
 
 
-@transaction.atomic
-def publish_manual(
-    therapist: Account, booking_id: UUID, summary: str, follow_up: str | None = None
-) -> None:
+def lock_finished_note_booking(therapist: Account, booking_id: UUID) -> tuple[Booking, Account]:
     bookings = _manual_appointments(therapist).filter(pk=booking_id)
     booking = bookings.first()
     if booking is None:
@@ -247,10 +249,47 @@ def publish_manual(
         raise NotFoundError
     if booking.status != BookingStatus.BOOKED or booking.slot.start_at > timezone.now() - CLOSES:
         raise WrongStateError
+    return booking, owners[booking.client_id]
+
+
+@transaction.atomic
+def publish_manual(
+    therapist: Account, booking_id: UUID, summary: str, follow_up: str | None = None
+) -> None:
+    booking, owner = lock_finished_note_booking(therapist, booking_id)
     note, _ = SessionNote.objects.select_for_update().get_or_create(booking=booking)
     if note.status in VISIBLE_NOTES:
         raise WrongStateError
-    _confirm_summary(note, owners[booking.client_id], summary, follow_up)
+    note.demo = False
+    _confirm_summary(note, owner, summary, follow_up)
+
+
+def demo_eligible(booking: Booking) -> bool:
+    return settings.PRELAUNCH and session_consent.allowlisted_pair(booking)
+
+
+@transaction.atomic
+def create_demo(therapist: Account, identity: UUID) -> None:
+    booking, client = lock_finished_note_booking(therapist, identity)
+    if not demo_eligible(booking):
+        raise WrongStateError
+    summary = "نمونهٔ ساختگی: مراجع و درمانگر برای هفتهٔ آینده یک زمان کوتاه برای تمرین تعیین کردند."
+    transcript = (
+        "[00:00:03] مراجع نمونه: می‌خواهم تمرین را در زمانی کوتاه شروع کنم.\n"
+        "[00:00:08] درمانگر نمونه: بیایید یک زمان مناسب برای این هفته پیدا کنیم."
+    )
+    _, created = SessionNote.objects.get_or_create(
+        booking=booking,
+        defaults={
+            "status": NoteStatus.DRAFTED,
+            "drafted_at": timezone.now(),
+            "demo": True,
+            "summary_ct": seal(client, _where(identity, "summary"), summary.encode()),
+            "transcript_ct": [seal(client, _where(identity, "transcript"), transcript.encode())],
+        },
+    )
+    if not created:
+        raise WrongStateError
 
 
 @transaction.atomic
@@ -279,7 +318,10 @@ def for_client(client: Account, booking_id: UUID) -> NoteContents:
     if note is None:
         raise NotFoundError
     return NoteContents(
-        note.status, _summary(note, client), follow_up=confirmed_follow_up(note, client)
+        note.status,
+        _summary(note, client),
+        follow_up=confirmed_follow_up(note, client),
+        demo=note.demo,
     )
 
 
@@ -287,7 +329,7 @@ def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:
     note = (
         _therapists(therapist)
         .defer("transcript_ct", "follow_up_ct", "themes_ct")
-        .filter(pk=booking_id, status=NoteStatus.CONFIRMED)
+        .filter(pk=booking_id, status=NoteStatus.CONFIRMED, demo=False)
         .first()
     )
     if note is None:
