@@ -442,3 +442,44 @@ def test_service_formats_filter_published_listings(sign_in: Callable[..., str]) 
         if item["id"] == identities["online"]
     )
     assert updated["provider_reviewed_at"] is None
+
+
+def test_provider_directory_lists_and_filters_only_published_service_areas(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(782)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    client = sign_in(make_phone(783))
+    directory = "/api/professional-services"
+    app = Client()
+    details = {
+        "title": "خدمت ساختگی",
+        "description": "توضیح ساختگی",
+        "seller_name": "ارائه‌دهندهٔ نمونه",
+        "provider_url": "https://example.test/",
+    }
+    listed: dict[str, str] = {}
+    for kind, mode, area, published in (
+        ("family", "both", "ناحیهٔ الف", True),
+        ("legal", "online", "ناحیهٔ الف", True),
+        ("family", "in_person", "ناحیهٔ ب", True),
+        ("family", "online", "ناحیهٔ پیش‌نویس", False),
+        ("family", "online", "", True),
+    ):
+        payload = details | {"kind": kind, "service_mode": mode, "service_area": area}
+        identity = post(ADMIN, admin, payload).json()["id"]
+        if published:
+            assert post(f"{ADMIN}/{identity}/publish", admin).status_code == 204
+        listed[mode] = identity
+    areas = f"{directory}/areas"
+    assert app.get(areas).status_code == 401
+    assert set(get(areas, client).json()) == {"ناحیهٔ الف", "ناحیهٔ ب"}
+    filters = {"kind": "family", "mode": "online", "area": "ناحیهٔ الف"}
+    matches = app.get(directory, filters, **bearer(client))
+    assert matches.status_code == 200 and matches["Cache-Control"] == "no-store"
+    assert [item["id"] for item in matches.json()["items"]] == [listed["both"]]
+    assert app.get(directory, {"area": "ناحیهٔ پیش‌نویس"}, **bearer(client)).json()["count"] == 0
+    assert app.get(directory, {"area": "x" * 101}, **bearer(client)).status_code == 422
+    assert app.delete(f"{ADMIN}/{listed['in_person']}/publish", **bearer(admin)).status_code == 204
+    assert get(areas, client).json() == ["ناحیهٔ الف"]

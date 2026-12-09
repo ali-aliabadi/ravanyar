@@ -30,6 +30,10 @@ async function renderCatalog(view, client) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const mode = h("select", {}, h("option", { value: "" }, "همهٔ شیوه‌ها"), options(CONTACT_MODES));
+  const area = services && h("select", {}, h("option", { value: "" }, "همهٔ محدوده‌ها"));
+  const areaField = area && field("محدودهٔ ارائهٔ خدمت", area);
+  if (areaField) areaField.hidden = true;
+  const availableAreas = services ? api("GET", `${SERVICES}/areas`).catch(() => []) : null;
   const topic = sponsored && h("select", { disabled: client },
     h("option", { value: "" }, "همهٔ موضوع‌ها"), options(SPONSOR_TOPICS));
   const saveTopic = h("button", { type: "button", class: "btn ghost small", disabled: true }, "ذخیرهٔ موضوع");
@@ -44,6 +48,7 @@ async function renderCatalog(view, client) {
     const filters = { ...baseFilters };
     if (kind.value) filters.kind = kind.value;
     if (services && mode.value) filters.mode = mode.value;
+    if (area?.value) filters.area = area.value;
     if (topic && topic.value) filters.sponsor_topic = topic.value;
     return filters;
   }
@@ -78,6 +83,7 @@ async function renderCatalog(view, client) {
   }
   kind.addEventListener("change", filter);
   mode.addEventListener("change", filter);
+  if (area) area.addEventListener("change", filter);
   if (topic) topic.addEventListener("change", filter);
   if (preferences) {
     saveTopic.addEventListener("click", () => persistTopic(topic.value));
@@ -93,7 +99,8 @@ async function renderCatalog(view, client) {
     services && h("a", { class: "btn ghost small", href: "#marketplace/services/saved" }, "خدمات ذخیره‌شده"),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
     h("div", { class: services || topic ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
-      services && field("شیوهٔ دریافت خدمت", mode), topic && field("موضوع محصول تبلیغاتی", topic), preferences), list);
+      services && field("شیوهٔ دریافت خدمت", mode), areaField,
+      topic && field("موضوع محصول تبلیغاتی", topic), preferences), list);
   if (preferences) {
     const current = await api("GET", SPONSORED_PREFERENCE).catch(() => null);
     if (!list.isConnected) return;
@@ -105,7 +112,15 @@ async function renderCatalog(view, client) {
       syncPreferenceControls();
     }
   }
-  await load(1, query());
+  const initial = load(1, query());
+  if (availableAreas) {
+    const choices = await availableAreas;
+    if (area.isConnected && choices.length) {
+      area.append(...choices.map((value) => h("option", { value, dir: "auto" }, value)));
+      areaField.hidden = false;
+    }
+  }
+  await initial;
 }
 
 function providerReport(item) {
