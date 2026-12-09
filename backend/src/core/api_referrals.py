@@ -6,7 +6,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StringConstraints
 
-from core import opinions, referrals
+from core import opinions, referral_goals, referrals
 from core.auth import current
 from core.models import ReferralStatus
 
@@ -66,6 +66,18 @@ class ReferralApproval(Approval):
 
 class ResponseIn(Schema):
     decision: referrals.Decision
+
+
+class GoalsApproval(Approval):
+    revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class ReferralGoals(Schema):
+    shared: str | None
+    shared_at: datetime | None
+    preview: str | None
+    revision: str | None
+    version: str | None
 
 
 class OpinionOut(Schema):
@@ -142,6 +154,28 @@ def approve(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     referrals.approve(current(request).account, identity, payload.version, payload.days)
+    return Status(204, None)
+
+
+@router.get("/me/referrals/{identity}/goals", response=ReferralGoals)
+def goals(request: HttpRequest, response: HttpResponse, identity: UUID) -> referral_goals.State:
+    response["Cache-Control"] = "no-store"
+    return referral_goals.read(current(request).account, identity)
+
+
+@router.put("/me/referrals/{identity}/goals", response={204: None})
+def share_goals(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: GoalsApproval
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    referral_goals.share(current(request).account, identity, payload.version, payload.revision)
+    return Status(204, None)
+
+
+@router.delete("/me/referrals/{identity}/goals", response={204: None})
+def withdraw_goals(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    referral_goals.withdraw(current(request).account, identity)
     return Status(204, None)
 
 
