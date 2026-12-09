@@ -13,9 +13,12 @@ export function voiceComposer(onSaved) {
   const start = h("button", { class: "btn ghost", type: "button" }, "شروع ضبط");
   const stop = h("button", { class: "btn ghost", type: "button", hidden: true }, "پایان ضبط");
   const save = canSave && h("button", { class: "btn primary", type: "button" }, "ذخیرهٔ صدا");
+  const localFile = !canSave && h("a", { class: "btn ghost" }, "دریافت فایل صدا");
   const discard = h("button", { class: "btn ghost", type: "button" }, "حذف پیش‌نمایش");
   const preview = h("audio", { class: "journal-audio", controls: true, "aria-label": "پیش‌نمایش یادداشت صوتی" });
-  const draft = h("div", { class: "stack", hidden: true }, preview, h("div", { class: "row" }, save, discard));
+  const draft = h("div", { class: "stack", hidden: true }, preview,
+    localFile && h("small", { class: "muted" }, "با دریافت فایل، یک نسخهٔ صوتی روی این دستگاه ذخیره می‌شود."),
+    h("div", { class: "row" }, save, localFile, discard));
   const panel = h("section", { class: "card stack" }, h("h2", {}, canSave ? "یادداشت صوتی" : "پیش‌نمایش ضبط صدا"), status,
     h("div", { class: "row" }, start, stop), draft);
 
@@ -31,6 +34,7 @@ export function voiceComposer(onSaved) {
     preview.pause();
     preview.removeAttribute("src");
     preview.load();
+    if (localFile) localFile.removeAttribute("href");
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = undefined;
     draft.hidden = true;
@@ -85,6 +89,10 @@ export function voiceComposer(onSaved) {
         clip = new Blob(chunks, { type: mimeType.split(";")[0] });
         previewUrl = URL.createObjectURL(clip);
         preview.src = previewUrl;
+        if (localFile) {
+          localFile.href = previewUrl;
+          localFile.download = clip.type === "audio/ogg" ? "recording.ogg" : "recording.webm";
+        }
         draft.hidden = false;
         status.textContent = "پیش‌نمایش آماده است.";
       });
