@@ -3,12 +3,34 @@ from uuid import uuid4
 from django.db import models
 
 
+class AssessmentPurpose(models.TextChoices):
+    UNSPECIFIED = "unspecified"
+    PERSONALITY = "personality"
+    INTERESTS = "interests"
+    SKILLS = "skills"
+    APTITUDE = "aptitude"
+    OTHER = "other"
+
+
+class AssessmentAgeGroup(models.TextChoices):
+    UNSPECIFIED = "unspecified"
+    CHILDREN = "children"
+    ADOLESCENTS = "adolescents"
+    ADULTS = "adults"
+
+
 class AssessmentInstrument(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     name = models.CharField(max_length=120)
     edition = models.CharField(max_length=80)
     publisher = models.CharField(max_length=120)
     source_url = models.URLField(max_length=2048)
+    purpose = models.CharField(
+        max_length=16, choices=AssessmentPurpose, default=AssessmentPurpose.UNSPECIFIED
+    )
+    age_group = models.CharField(
+        max_length=16, choices=AssessmentAgeGroup, default=AssessmentAgeGroup.UNSPECIFIED
+    )
     reviewed_at = models.DateTimeField()
     withdrawn_at = models.DateTimeField(null=True)
 

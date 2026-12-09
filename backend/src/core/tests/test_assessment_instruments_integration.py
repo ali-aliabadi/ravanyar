@@ -54,3 +54,45 @@ def test_reference_requires_an_admin_review_and_an_approved_therapist(
     assert get(ADMIN, admin).json()["items"][0]["withdrawn_at"] is not None
     assert post(ADMIN, admin, content).json()["id"] == identity
     assert get(CATALOG, therapist).json()["items"][0]["id"] == identity
+
+
+def test_catalog_filters_reviewed_references_without_retagging_legacy_editions(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(851)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    therapist_phone = make_phone(852)
+    therapist = sign_in(therapist_phone, role="therapist")
+    owner = Account.objects.get(phone_index=blind_index(therapist_phone))
+    TherapistProfile.objects.create(account=owner, status=Review.APPROVED)
+
+    content = {
+        "name": "Synthetic reference",
+        "edition": "1",
+        "publisher": "Example publisher",
+        "source_url": "https://example.test/assessment",
+        "rights_reviewed": True,
+    }
+    legacy_id = post(ADMIN, admin, content).json()["id"]
+    tagged = content | {"edition": "2", "purpose": "interests", "age_group": "adolescents"}
+    tagged_id = post(ADMIN, admin, tagged).json()["id"]
+    adult_id = post(ADMIN, admin, tagged | {"edition": "3", "age_group": "adults"}).json()["id"]
+    assert post(ADMIN, admin, tagged | {"purpose": "unknown"}).status_code == 422
+    assert get(f"{CATALOG}?age_group=unknown", therapist).status_code == 422
+
+    assert post(ADMIN, admin, content | {"edition": "2"}).json()["id"] == tagged_id
+    all_items = get(CATALOG, therapist).json()["items"]
+    assert [item["id"] for item in all_items] == [legacy_id, tagged_id, adult_id]
+    assert all_items[0]["purpose"] == all_items[0]["age_group"] == "unspecified"
+    assert all_items[1]["purpose"] == "interests"
+    assert all_items[1]["age_group"] == "adolescents"
+
+    by_purpose = get(f"{CATALOG}?purpose=interests", therapist).json()
+    assert by_purpose["count"] == 2
+    both = get(f"{CATALOG}?purpose=interests&age_group=adolescents", therapist).json()
+    assert [item["id"] for item in both["items"]] == [tagged_id]
+    assert Client().delete(f"{ADMIN}/{tagged_id}", **bearer(admin)).status_code == 204
+    assert get(f"{CATALOG}?age_group=adolescents", therapist).json()["count"] == 0
+    assert post(ADMIN, admin, tagged | {"purpose": "unspecified"}).json()["id"] == tagged_id
+    assert get(f"{CATALOG}?purpose=interests", therapist).json()["count"] == 1

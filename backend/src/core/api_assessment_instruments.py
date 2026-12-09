@@ -11,6 +11,7 @@ from pydantic import HttpUrl, StrictBool, StringConstraints, model_validator
 from core import assessment_instruments
 from core.auth import current
 from core.models import AssessmentInstrument
+from core.models.assessment_instrument import AssessmentAgeGroup, AssessmentPurpose
 
 router = Router()
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -25,6 +26,8 @@ class ReferenceFields(Schema):
 class Registration(ReferenceFields):
     source_url: HttpUrl
     rights_reviewed: StrictBool
+    purpose: AssessmentPurpose | None = None
+    age_group: AssessmentAgeGroup | None = None
 
     @model_validator(mode="after")
     def reviewed_public_source(self) -> Self:
@@ -43,6 +46,8 @@ class ReferenceId(Schema):
 class Reference(ReferenceFields, ReferenceId):
     source_url: str
     reviewed_at: datetime
+    purpose: AssessmentPurpose
+    age_group: AssessmentAgeGroup
 
 
 class EditorialReference(Reference):
@@ -51,9 +56,16 @@ class EditorialReference(Reference):
 
 @router.get("/therapist/assessment-instruments", response=list[Reference])
 @paginate(PageNumberPagination, page_size=20)
-def catalog(request: HttpRequest, response: HttpResponse) -> QuerySet[AssessmentInstrument]:
+def catalog(
+    request: HttpRequest,
+    response: HttpResponse,
+    purpose: AssessmentPurpose | None = None,
+    age_group: AssessmentAgeGroup | None = None,
+) -> QuerySet[AssessmentInstrument]:
     response["Cache-Control"] = "no-store"
-    return assessment_instruments.available(current(request).account)
+    return assessment_instruments.available(
+        current(request).account, purpose=purpose, age_group=age_group
+    )
 
 
 @router.get("/admin/assessment-instruments", response=list[EditorialReference])
@@ -71,6 +83,8 @@ def register(request: HttpRequest, payload: Registration) -> Status[ReferenceId]
         edition=payload.edition,
         publisher=payload.publisher,
         source_url=str(payload.source_url),
+        purpose=payload.purpose,
+        age_group=payload.age_group,
     )
     return Status(201, ReferenceId(id=identity))
 
