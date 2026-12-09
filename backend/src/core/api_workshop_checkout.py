@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from core import workshop_checkout, zarinpal
+from core import workshop_checkout, workshop_payment_reviews, zarinpal
 from core.auth import current
 from core.models import CheckoutStatus, WorkshopCheckout
 
@@ -49,6 +49,15 @@ class WorkshopPaymentReceipt(Schema):
 class WorkshopPaymentReview(Schema):
     id: UUID
     verified_at: datetime | None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    can_reconcile: bool = False
+
+
+class WorkshopReconciliation(Schema):
+    id: UUID
+    amount: int
+    verified_at: datetime
+    reference: str
 
 
 @router.post("/me/workshop-checkouts", response={201: Intent})
@@ -99,14 +108,24 @@ def verify(
     return workshop_checkout.verify(current(request).account, identity)
 
 
-@router.get("/admin/workshop-payment-reviews", response=list[WorkshopPaymentReview])
+@router.get(
+    "/admin/workshop-payment-reviews", response=list[WorkshopPaymentReview], exclude_defaults=True
+)
 @paginate(PageNumberPagination, page_size=20)
 def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkshopCheckout]:
     response["Cache-Control"] = "no-store"
-    return workshop_checkout.review_queue(current(request).account)
+    return workshop_payment_reviews.review_queue(current(request).account)
+
+
+@router.get("/admin/workshop-payment-reviews/{identity}/reference", response=WorkshopReconciliation)
+def reconciliation(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> workshop_payment_reviews.Reconciliation:
+    response["Cache-Control"] = "no-store"
+    return workshop_payment_reviews.reconciliation_reference(current(request).account, identity)
 
 
 @router.post("/admin/workshop-payment-reviews/{identity}", response={204: None})
 def acknowledge(request: HttpRequest, identity: UUID) -> Status[None]:
-    workshop_checkout.acknowledge(current(request).account, identity)
+    workshop_payment_reviews.acknowledge(current(request).account, identity)
     return Status(204, None)

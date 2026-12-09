@@ -7,7 +7,15 @@ from django.utils import timezone
 
 from core import zarinpal
 from core.crypto import blind_index
-from core.models import Account, Role, WorkshopCheckout, WorkshopRegistration
+from core.models import (
+    AccessLog,
+    Account,
+    Decision,
+    Purpose,
+    Role,
+    WorkshopCheckout,
+    WorkshopRegistration,
+)
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
@@ -155,6 +163,7 @@ def test_only_admins_acknowledge_unmatched_workshop_payments(
     assert response["Cache-Control"] == "no-store"
     (item,) = response.json()["items"]
     assert set(item) == {"id", "verified_at"} and item["id"] == identity and item["verified_at"]
+    assert get(f"{queue}/{identity}/reference", admin).status_code == 404
     assert get(path, buyer).json()["reviewed_at"] is None
     with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
         assert post(f"{queue}/{identity}", admin).status_code == 204
@@ -231,3 +240,62 @@ def test_live_workshop_pins_the_quote_merchant_and_capacity(
     assert seat.client_id == row.client_id and seat.participation_version == PARTICIPATION_VERSION
     assert post(f"{receipt}/verify", buyer).json() == verified
     assert checked == [live_authority]
+
+
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID=MERCHANT,
+    ZARINPAL_LIVE_RETURN_URL=f"{RETURN}api/payments/zarinpal/return",
+    ZARINPAL_LIVE_WORKSHOP_CHECKOUT=True,
+)
+def test_workshop_reconciliation_exposes_live_reference_only_while_open(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, buyer, other, publish, quote = listing(sign_in)
+    admin_phone = make_phone(907)
+    admin = sign_in(admin_phone)
+    reviewer = Account.objects.get(phone_index=blind_index(admin_phone))
+    Account.objects.filter(pk=reviewer.pk).update(role=Role.ADMIN)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *args, mode: "A" + "r" * 35)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *args, mode: REFERENCE)
+    identity = post(PATH, buyer, quote).json()["id"]
+    receipt = f"{PATH}/{identity}"
+    queue = "/api/admin/workshop-payment-reviews"
+    case = f"{queue}/{identity}"
+    reference = f"{case}/reference"
+    assert get(reference, admin).status_code == 404
+    assert Client().delete(publish, **bearer(organizer)).status_code == 204
+    assert post(f"{receipt}/verify", buyer).json()["status"] == "review"
+    (item,) = get(queue, admin).json()["items"]
+    assert item["id"] == identity and item["gateway_mode"] == "live" and item["can_reconcile"]
+    assert "reference" not in item and "amount" not in item and "client_id" not in item
+    assert get(reference, buyer).status_code == 403
+    assert get(reference, organizer).status_code == 403
+    assert post(case, other).status_code == 403
+    opened = get(reference, admin)
+    assert opened.status_code == 200 and opened["Cache-Control"] == "no-store"
+    assert opened.json() == {
+        "id": identity,
+        "amount": PRICE,
+        "reference": REFERENCE,
+        "verified_at": item["verified_at"],
+    }
+    row = WorkshopCheckout.objects.get(pk=identity)
+    assert (
+        AccessLog.objects.filter(
+            actor=reviewer,
+            subject_id=row.client_id,
+            purpose=Purpose.WORKSHOP_PAYMENT_RECONCILIATION,
+            decision=Decision.ALLOWED,
+        ).count()
+        == 1
+    )
+    assert post(case, admin).status_code == 204
+    row.refresh_from_db()
+    assert row.reviewed_by_id == reviewer.pk and row.reviewed_at
+    assert post(case, admin).status_code == 204
+    assert get(reference, admin).status_code == 404
+    assert get(queue, admin).json()["items"] == []
+    assert get(receipt, buyer).json()["reference"] == REFERENCE
+    assert not WorkshopRegistration.objects.exists()
