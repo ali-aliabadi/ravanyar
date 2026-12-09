@@ -262,8 +262,8 @@ async function renderJournal(view) {
     h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
     mood.panel, form, calendarReminder(), activityPanel(openCategory), panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
-    if (!availability?.enabled || !active || !panel.isConnected) return;
-    voice = voiceComposer(showLatest);
+    if (!active || !panel.isConnected || (!availability?.enabled && !availability?.preview)) return;
+    voice = voiceComposer(availability.enabled ? showLatest : null);
     panel.before(voice.panel);
   });
   await Promise.all([showPage(1), addVoice]);

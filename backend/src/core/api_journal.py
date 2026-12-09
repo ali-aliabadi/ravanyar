@@ -2,6 +2,7 @@ from datetime import date, datetime, time
 from typing import Annotated
 from uuid import UUID
 
+from django.conf import settings
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import File, Router, Schema, Status
@@ -49,6 +50,7 @@ class AudioText(Schema):
 
 class VoiceAvailability(Schema):
     enabled: bool
+    preview: bool = False
 
 
 class ReminderIn(Schema):
@@ -131,10 +133,11 @@ def create_audio(
     return Status(201, EntryDate.model_validate(entry, from_attributes=True))
 
 
-@router.get("/me/journal/audio", response=VoiceAvailability)
+@router.get("/me/journal/audio", response=VoiceAvailability, exclude_defaults=True)
 def voice_availability(request: HttpRequest, response: HttpResponse) -> VoiceAvailability:
     response["Cache-Control"] = "no-store"
-    return VoiceAvailability(enabled=journal.voice_uploads(current(request).account))
+    enabled = journal.voice_uploads(current(request).account)
+    return VoiceAvailability(enabled=enabled, preview=settings.PRELAUNCH and not enabled)
 
 
 @router.get("/me/journal/mood", response=MoodHistory)
