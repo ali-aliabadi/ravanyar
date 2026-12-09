@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, fa, faDateTime, h, sandboxPaymentDestination } from "./lib.js";
+import { deliveryStatus } from "./marketplace-delivery.js";
 import { listingPanel } from "./catalog-listing.js";
 import { priceLabel } from "./marketplace-cart.js";
 
@@ -78,6 +79,7 @@ export async function renderOrderReceipt(view, identity, sandbox, fromGateway) {
     panel.replaceChildren(h("p", { role: "status" }, label),
       h("p", {}, `مبلغ آزمایشی ${priceLabel(result.amount)}`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
+      result.status === "verified" && deliveryStatus(result),
       h("div", { class: "row" }, sandbox && result.status === "pending" && check,
         link(`${BASE}/${encodeURIComponent(result.draft_id)}`, "دیدن پیش‌نویس")));
   }

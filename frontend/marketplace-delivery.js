@@ -1,0 +1,35 @@
+import { api, busy, confirmAction, faDateTime, h } from "./lib.js";
+import { listingPanel } from "./catalog-listing.js";
+
+const PATH = "/admin/marketplace-delivery";
+export const DELIVERY = "#marketplace/delivery";
+
+export function deliveryStatus(order) {
+  return h("div", { class: "stack" },
+    order.dispatched_at
+      ? h("small", {}, `ارسال آزمایشی: ${faDateTime(order.dispatched_at)}`)
+      : h("small", {}, "در انتظار ارسال آزمایشی"),
+    order.delivered_at && h("small", {}, `تحویل آزمایشی: ${faDateTime(order.delivered_at)}`));
+}
+
+export async function renderMarketplaceDelivery(view) {
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پیگیری تحویل آزمایشی"),
+    h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به مدیریت فروشگاه")), list);
+  const load = listingPanel(list, PATH, (item, page) => {
+    const stage = item.dispatched_at ? "delivered" : "dispatched";
+    const label = stage === "delivered" ? "ثبت تحویل آزمایشی" : "ثبت ارسال آزمایشی";
+    const action = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+      if (!await confirmAction(label, "وضعیت این سفارش آزمایشی به‌روز می‌شود.", label)
+          || !action.isConnected) return;
+      await busy(action, async () => {
+        await api("PUT", `${PATH}/${encodeURIComponent(item.id)}`, { stage });
+        if (action.isConnected) await load(page);
+      });
+    } }, label);
+    return h("article", { class: "card stack" }, h("code", { dir: "ltr" }, item.id),
+      h("small", {}, `تأیید پرداخت آزمایشی: ${faDateTime(item.verified_at)}`),
+      deliveryStatus(item), !item.delivered_at && h("div", {}, action));
+  }, "هنوز سفارش آزمایشی تأییدشده‌ای ثبت نشده است.");
+  await load(1);
+}
