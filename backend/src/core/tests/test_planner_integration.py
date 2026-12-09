@@ -60,6 +60,33 @@ def test_private_tasks_and_week_filter(sign_in: Callable[..., str]) -> None:
     assert not PersonalTask.objects.exists()
 
 
+def test_single_day_tasks_are_filtered_before_pagination(sign_in: Callable[..., str]) -> None:
+    app = Client()
+    owner = bearer(sign_in(make_phone(534)))
+    other = bearer(sign_in(make_phone(535)))
+    therapist = bearer(sign_in(make_phone(536), role="therapist"))
+    today = timezone.localdate(timezone=ZoneInfo("Asia/Tehran"))
+    day, tomorrow = (today + timedelta(days=offset) for offset in (0, 1))
+    selected = {"day": day.isoformat()}
+    for date in (day, tomorrow, None):
+        body = {"title": TITLE, "due_on": date.isoformat() if date else None}
+        assert app.post(PATH, body, JSON, **owner).status_code == 201
+    for offset in range(20):
+        body = {"title": f"کار ساختگی {offset}", "due_on": day.isoformat()}
+        assert app.post(PATH, body, JSON, **owner).status_code == 201
+    response = app.get(PATH, selected, **owner)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert response.json()["count"] == 21
+    assert len(response.json()["items"]) == 20
+    assert {task["due_on"] for task in response.json()["items"]} == {day.isoformat()}
+    assert [
+        task["title"] for task in app.get(PATH, selected | {"page": 2}, **owner).json()["items"]
+    ] == [TITLE]
+    assert app.get(PATH, selected, **other).json()["count"] == 0
+    assert app.get(PATH, selected, **therapist).status_code == 403
+    assert app.get(PATH, selected | {"week": day.isoformat()}, **owner).status_code == 422
+
+
 def test_weekly_occurrences_keep_individual_completion_and_stop_safely(
     sign_in: Callable[..., str],
 ) -> None:

@@ -122,7 +122,8 @@ async function renderPlanner(view) {
     editor, panel);
 
   let editing = null;
-  let week = "";
+  const today = location.hash === "#planner/today";
+  let week = location.hash === "#planner/week" ? currentWeek() : "";
   let page = 1;
   let latest = 0;
 
@@ -147,7 +148,7 @@ async function renderPlanner(view) {
     templates.hidden = Boolean(item);
     template.value = "";
     apply.disabled = true;
-    updateDates(item?.due_on ?? "");
+    updateDates(item ? item.due_on ?? "" : today ? tehranDay(Date.now()) : "");
     summary.textContent = item ? "ویرایش کار شخصی" : "افزودن کار شخصی";
     editor.open = Boolean(item);
     if (item) title.focus();
@@ -194,16 +195,19 @@ async function renderPlanner(view) {
   }
 
   function zoneControls() {
-    const toggle = (label, active, selected) => h("button", {
-      type: "button", class: active ? "btn primary small" : "btn ghost small",
-      "aria-pressed": String(active), onclick: (event) => changeWeek(selected, event),
+    const mode = (label, path, active) => h("a", {
+      href: path, class: active ? "btn primary small" : "btn ghost small",
+      "aria-current": active ? "page" : null,
     }, label);
-    toolbar.replaceChildren(toggle("همهٔ کارها", !week, ""), toggle("تقویم هفتگی", Boolean(week), currentWeek()));
+    toolbar.replaceChildren(mode("همهٔ کارها", "#planner", !week && !today),
+      mode("کارهای امروز", "#planner/today", today), mode("تقویم هفتگی", "#planner/week", Boolean(week)));
     if (week) {
       const step = (days, label) => h("button", { type: "button", class: "btn ghost small",
         onclick: (event) => changeWeek(shiftDay(week, days), event) }, label);
       toolbar.append(h("b", {}, `${dayLabel(week)} تا ${dayLabel(shiftDay(week, 6))}`),
         step(-7, "هفتهٔ قبل"), step(7, "هفتهٔ بعد"));
+      if (week !== currentWeek()) toolbar.append(h("button", { type: "button", class: "btn ghost small",
+        onclick: (event) => changeWeek(currentWeek(), event) }, "هفتهٔ جاری"));
     }
   }
 
@@ -258,6 +262,7 @@ async function renderPlanner(view) {
   async function load(number) {
     const request = ++latest;
     const query = new URLSearchParams({ page: String(number) });
+    if (today) query.set("day", tehranDay(Date.now()));
     if (week) query.set("week", week);
     const [{ items, count }, agenda] = await Promise.all([
       api("GET", `${PATH}?${query}`),
@@ -276,7 +281,8 @@ async function renderPlanner(view) {
     });
     listing.replaceChildren(...(agenda ? [agendaList(agenda)] : []),
       rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
+      : h("p", { class: "muted" }, today ? "کاری با مهلت امروز ثبت نشده است."
+        : week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
     h("div", { class: "row" }, number > 1 && go(number - 1, "صفحهٔ قبل"),
       number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")));
   }
