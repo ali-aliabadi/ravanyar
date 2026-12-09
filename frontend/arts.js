@@ -27,14 +27,29 @@ const WORKS = [
     source: "دورهٔ آزاد ام‌آی‌تی",
     url: "https://ocw.mit.edu/courses/21l-011-the-film-experience-fall-2013/pages/films-readings/public-domain-films/",
   },
+  {
+    title: "سمفونی ششم، پاستورال", creator: "لودویگ فان بتهوون", theme: "emotion", format: "موسیقی",
+    reading: "بتهوون برای بخش اول سمفونی از احساس ورود به روستا الهام گرفته است. هنگام شنیدن، ببینید تکرار ملودی و تغییر شدت صدا چه تأثیری بر برداشت شما از حال‌وهوای قطعه دارند.",
+    prompts: ["وقتی ملودی آغازین دوباره شنیده می‌شود، حس شما چه تغییری می‌کند؟"],
+    source: "موزوپن",
+    url: "https://musopen.org/music/2568-symphony-no-6-in-f-major-pastoral-op-68/",
+  },
 ];
 
 export function renderArts(view) {
   const choice = h("select", {}, h("option", { value: "" }, "همهٔ موضوع‌ها"),
     Object.entries(THEMES).map(([value, label]) => h("option", { value }, label)));
+  const formats = [...new Set(WORKS.map((work) => work.format))];
+  const format = h("select", {}, h("option", { value: "" }, "همهٔ نوع‌ها"),
+    formats.map((value) => h("option", { value }, value)));
   const collection = h("section", { class: "directory-grid", "aria-live": "polite" });
   function filter() {
-    const selected = WORKS.filter((work) => !choice.value || work.theme === choice.value);
+    const selected = WORKS.filter((work) => (!choice.value || work.theme === choice.value)
+      && (!format.value || work.format === format.value));
+    if (!selected.length) {
+      collection.replaceChildren(h("p", { class: "muted" }, "اثری با این موضوع و نوع پیدا نشد."));
+      return;
+    }
     collection.replaceChildren(...selected.map((work) => h("article", { class: "card stack" },
       h("div", {}, h("h2", {}, work.title), h("small", { class: "muted" }, `${work.creator}، ${work.format}`)),
       h("div", {}, chip(THEMES[work.theme])), h("p", {}, work.reading),
@@ -44,8 +59,9 @@ export function renderArts(view) {
         rel: "noopener noreferrer" }, `دیدن اثر در ${work.source}`)))));
   }
   choice.addEventListener("change", filter);
+  format.addEventListener("change", filter);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "هنر و روان‌شناسی"),
     h("a", { href: "#explore", class: "btn ghost small" }, "بازگشت به اکسپلور")),
-    h("div", { class: "card" }, field("موضوع", choice)), collection);
+    h("div", { class: "card row" }, field("موضوع", choice), field("نوع اثر", format)), collection);
   filter();
 }
