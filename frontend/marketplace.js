@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDate, field, h } from "./lib.js";
 import { renderLearningPacks } from "./learning-packs.js";
 import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
 import { DELIVERY, renderMarketplaceDelivery } from "./marketplace-delivery.js";
@@ -15,6 +15,7 @@ const SPONSORED_PREFERENCE = "/me/marketplace-sponsored-topic";
 const REVIEW_SOURCES = { "": "ثبت نشده", website: "وب‌سایت ارائه‌دهنده", registry: "فهرست عمومی حرفه‌ای" };
 const SPONSOR_TOPICS = { parenting: "فرزندپروری", communication: "ارتباط و گفت‌وگو",
   education: "آموزش و یادگیری", work: "محیط کار" };
+const PERMISSION_BASES = { "": "ثبت نشده", publisher_terms: "شرایط ناشر", distributor_terms: "شرایط توزیع‌کننده" };
 const options = (labels) => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
 const learningLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/learning-packs" },
   admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار");
@@ -165,6 +166,33 @@ function qualityReview(item, refresh) {
     control);
 }
 
+function salePermission(item, refresh) {
+  const basis = h("select", {}, options(PERMISSION_BASES));
+  basis.value = item.sale_permission_basis;
+  const source = h("input", { type: "url", dir: "ltr", maxlength: 2048,
+    disabled: !basis.value, required: Boolean(basis.value) });
+  source.value = item.sale_permission_source;
+  basis.addEventListener("change", () => {
+    source.disabled = !basis.value;
+    source.required = Boolean(basis.value);
+  });
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ثبت بررسی مجوز عرضه");
+  const form = h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    busy(save, async () => {
+      await api("PUT", `${ADMIN}/${encodeURIComponent(item.id)}/sale-permission`, {
+        revision: item.quality_review_revision, basis: basis.value || null,
+        source: basis.value ? source.value.trim() : null,
+      });
+      if (form.isConnected) await refresh();
+    });
+  } }, field("مبنای مجوز عرضه", basis), field("نشانی عمومی شرایط عرضه", source), save);
+  return h("details", {}, h("summary", {}, item.sale_permission_reviewed_at
+    ? `مجوز عرضه بررسی شد · ${faDate(item.sale_permission_reviewed_at)}` : "ثبت وضعیت مجوز عرضه"),
+  item.sale_permission_source && h("a", { href: item.sale_permission_source, target: "_blank",
+    rel: "noopener noreferrer" }, "شرایط ثبت‌شدهٔ عرضه"), form);
+}
+
 function providerCredentialCheck(item, refresh) {
   const checked = Boolean(item.provider_credential_checked_at);
   const label = checked ? "برداشتن بررسی صلاحیت" : "ثبت بررسی صلاحیت";
@@ -259,6 +287,7 @@ async function renderAdministration(view) {
     item.provider_review_revision && providerReview(item, () => refresh(page)),
     item.provider_review_revision && providerCredentialCheck(item, () => refresh(page)),
     item.quality_review_revision && qualityReview(item, () => refresh(page)),
+    item.quality_review_revision && salePermission(item, () => refresh(page)),
     !published && !item.provider_review_revision && sellerAssignment(item, () => refresh(page)),
     item.provider_report_count > 0 && h("div", { class: "row" },
       chip(`${fa(item.provider_report_count)} گزارش`, "warn"), h("button", { type: "button", class: "btn ghost small",

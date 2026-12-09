@@ -19,7 +19,7 @@ from core.models import (
     ProviderListingReport,
     Role,
 )
-from core.models.catalog_product import ServiceMode, SponsorTopic
+from core.models.catalog_product import SalePermissionBasis, ServiceMode, SponsorTopic
 from core.verification import require_role
 
 SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
@@ -104,6 +104,9 @@ def save(
             provider_credential_checked_at=None,
             provider_credential_checked_by_id=None,
             quality_reviewed_at=None,
+            sale_permission_reviewed_at=None,
+            sale_permission_basis="",
+            sale_permission_source="",
         )
         product.provider_reports.all().delete()
     if details.kind in SERVICE_KINDS:
@@ -157,9 +160,13 @@ def assign_seller(admin: Account, identity: UUID, seller: UUID | None) -> None:
     ):
         raise NotFoundError
     if product.seller_profile_id != seller:
-        product.seller_profile_id = seller
-        product.quality_reviewed_at = None
-        product.save(update_fields=["seller_profile", "quality_reviewed_at"])
+        CatalogProduct.objects.filter(pk=identity).update(
+            seller_profile_id=seller,
+            quality_reviewed_at=None,
+            sale_permission_reviewed_at=None,
+            sale_permission_basis="",
+            sale_permission_source="",
+        )
 
 
 @transaction.atomic
@@ -174,6 +181,26 @@ def review_quality(admin: Account, identity: UUID, revision: str, reviewed: bool
     if (product.quality_reviewed_at is not None) != reviewed:
         product.quality_reviewed_at = timezone.now() if reviewed else None
         product.save(update_fields=["quality_reviewed_at"])
+
+
+@transaction.atomic
+def review_sale_permission(
+    admin: Account, identity: UUID, revision: str, basis: SalePermissionBasis | None, source: str
+) -> None:
+    require_role(admin, Role.ADMIN)
+    product = _lock(identity)
+    current_revision = quality_review_revision(product)
+    if current_revision is None:
+        raise NotFoundError
+    if current_revision != revision:
+        raise WrongStateError
+    if (product.sale_permission_basis, product.sale_permission_source) == (basis or "", source):
+        return
+    CatalogProduct.objects.filter(pk=identity).update(
+        sale_permission_reviewed_at=timezone.now() if basis is not None else None,
+        sale_permission_basis=basis or "",
+        sale_permission_source=source,
+    )
 
 
 @transaction.atomic
