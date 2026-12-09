@@ -139,3 +139,56 @@ def test_session_feedback_shares_only_the_exact_rating_the_client_confirmed(
     assert get(inbox, therapist).json()["items"] == []
     assert app.put(share, newer, JSON, **bearer(client)).status_code == 422
     assert get(path, client).json() == {"score": 2}
+
+
+def test_private_reply_belongs_to_the_current_feedback_share(sign_in: Callable[..., str]) -> None:
+    therapist, client, identity = session(sign_in, 871, timedelta(hours=-2))
+    other, outsider, _ = session(sign_in, 873, timedelta(hours=-2))
+    path = f"/api/me/bookings/{identity}/feedback"
+    share = f"{path}/share"
+    recipient = f"/api/therapist/bookings/{identity}/shared-feedback"
+    reply = f"{recipient}/reply"
+    app = Client()
+
+    def put(route: str, who: str, payload: dict[str, object]) -> int:
+        return app.put(route, payload, JSON, **bearer(who)).status_code
+
+    def grant() -> str:
+        state = get(share, client).json()
+        assert put(share, client, {key: state[key] for key in ("version", "revision")}) == 204
+        return str(get(recipient, therapist).json()["grant_revision"])
+
+    assert put(path, client, {"score": 4}) == 204
+    assert put(reply, therapist, {"grant_revision": "0" * 64, "reply": "Draft"}) == 404
+    revision = grant()
+    text = "Synthetic private response"
+    payload: dict[str, object] = {"grant_revision": revision, "reply": text}
+    assert put(reply, other, payload) == 404
+    assert put(reply, client, payload) == 403
+    assert put(reply, therapist, payload | {"reply": " "}) == 422
+    assert put(reply, therapist, payload | {"reply": "x" * 1201}) == 422
+    assert put(reply, therapist, payload) == 204
+    client_view = get(share, client)
+    assert client_view["Cache-Control"] == "no-store"
+    assert client_view.json()["reply"] == text and client_view.json()["acknowledged_at"]
+    assert get(recipient, therapist).json()["reply"] == text
+    assert get(recipient, other).status_code == 404
+    assert get(share, outsider).status_code == 404
+    assert "reply" not in get(path, client).json()
+    stored = SessionFeedback.objects.get(booking_id=identity).reply_ct
+    assert stored is not None and text.encode() not in bytes(stored)
+
+    assert put(reply, therapist, payload | {"reply": "Replacement"}) == 204
+    assert get(share, client).json()["reply"] == "Replacement"
+    assert put(reply, therapist, payload | {"reply": None}) == 204
+    assert get(share, client).json()["reply"] is None
+    assert put(reply, therapist, payload) == 204
+    assert app.delete(share, **bearer(client)).status_code == 204
+    assert SessionFeedback.objects.get(booking_id=identity).reply_ct is None
+    assert get(share, client).json()["reply"] is None
+    next_revision = grant()
+    assert put(reply, therapist, payload) == 422
+    assert put(reply, therapist, payload | {"grant_revision": next_revision}) == 204
+    assert put(path, client, {"score": 3}) == 204
+    assert SessionFeedback.objects.get(booking_id=identity).reply_ct is None
+    assert get(share, client).json()["reply"] is None

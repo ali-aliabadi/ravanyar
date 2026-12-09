@@ -10,6 +10,7 @@ class SessionFeedback(models.Model):
     shared_at = models.DateTimeField(null=True)
     share_withdrawn_at = models.DateTimeField(null=True)
     acknowledged_at = models.DateTimeField(null=True)
+    reply_ct = models.BinaryField(null=True)
 
     def __str__(self) -> str:
         return str(self.pk)

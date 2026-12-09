@@ -1,5 +1,5 @@
 import { privateRating } from "./private-rating.js";
-import { api, busy, chip, confirmAction, fa, faDateTime, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDateTime, field, h } from "./lib.js";
 
 const CRITERIA = { punctuality: "وقت‌شناسی", booking_ease: "سهولت رزرو", communication: "ارتباط حرفه‌ای" };
 
@@ -25,7 +25,7 @@ export async function renderFeedbackShare(view, bookingId) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "اشتراک امتیاز جلسه"),
     h("a", { class: "btn ghost small", href: `#bookings/feedback/${id}` }, "بازگشت به ارزیابی")), panel);
   async function load() {
-    const { ratings, revision, version, active, can_share, acknowledged_at } = await api("GET", path);
+    const { ratings, revision, version, active, can_share, acknowledged_at, reply } = await api("GET", path);
     if (!panel.isConnected) return;
     if (!revision) {
       panel.replaceChildren(h("p", {}, "برای اشتراک، ابتدا امتیاز جلسه را ذخیره کنید."));
@@ -44,6 +44,7 @@ export async function renderFeedbackShare(view, bookingId) {
     panel.replaceChildren(scoreList(ratings),
       h("p", {}, active ? "درمانگر این جلسه به امتیازها دسترسی دارد." : "امتیازها در حساب شما خصوصی هستند."),
       acknowledged_at && h("p", {}, "درمانگر دریافت امتیازها را تأیید کرد."),
+      reply && h("section", {}, h("h2", {}, "پاسخ درمانگر"), h("p", { dir: "auto" }, reply)),
       h("p", { class: "muted" }, "تغییر امتیازها دسترسی قبلی را لغو می‌کند."),
       (active || can_share) && button);
   }
@@ -96,7 +97,29 @@ export async function renderSharedFeedback(view, bookingId, fromInbox = false) {
           await api("PUT", `${path}/acknowledge`, { grant_revision: ratings.grant_revision });
           if (panel.isConnected) await load();
         }) }, "تأیید دریافت");
-      panel.replaceChildren(scoreList(ratings), ratings.acknowledged_at ? h("p", {}, "دریافت ثبت شد.") : acknowledge);
+      const reply = h("textarea", { required: true, maxlength: 1200, rows: 4, dir: "auto" });
+      reply.value = ratings.reply ?? "";
+      async function publish(value) {
+        await api("PUT", `${path}/reply`, { grant_revision: ratings.grant_revision, reply: value });
+        if (panel.isConnected) await load();
+      }
+      const submit = h("button", { class: "btn primary small", type: "submit" }, "ارسال پاسخ");
+      const remove = ratings.reply && h("button", { class: "btn ghost small", type: "button",
+        onclick: async (event) => {
+          const button = event.currentTarget;
+          if (!await confirmAction("حذف پاسخ", "پاسخ از صفحهٔ بازخورد مراجع حذف می‌شود.", "حذف پاسخ")
+            || !button.isConnected) return;
+          await busy(button, () => publish(null));
+        } }, "حذف پاسخ");
+      const form = h("form", { class: "stack" },
+        field("پاسخ خصوصی برای مراجع", reply, "پاسخ در صفحهٔ اشتراک امتیاز همین مراجع نمایش داده می‌شود."),
+        h("div", { class: "row" }, submit, remove));
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        busy(submit, () => publish(reply.value.trim()));
+      });
+      panel.replaceChildren(scoreList(ratings),
+        ratings.acknowledged_at ? h("p", {}, "دریافت ثبت شد.") : acknowledge, form);
     } catch (error) {
       if (error.status !== 404) throw error;
       if (panel.isConnected) panel.replaceChildren(h("p", {}, "امتیازی برای این نوبت به اشتراک گذاشته نشده است."));

@@ -66,6 +66,7 @@ class BookingHistoryOut(BookingOut):
 
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 Revision = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+ReplyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
 
 
 class FeedbackCriteria(Schema):
@@ -94,15 +95,21 @@ class FeedbackShare(Schema):
     active: bool
     can_share: bool
     acknowledged_at: datetime | None
+    reply: str | None
 
 
 class ReceivedFeedback(FeedbackOut):
     grant_revision: str
     acknowledged_at: datetime | None
+    reply: str | None
 
 
 class FeedbackAcknowledgment(Schema):
     grant_revision: Revision
+
+
+class FeedbackReply(FeedbackAcknowledgment):
+    reply: ReplyText | None
 
 
 class Attendance(Schema):
@@ -207,6 +214,7 @@ def feedback_share(request: HttpRequest, response: HttpResponse, booking_id: UUI
         active=state.active,
         can_share=state.can_share,
         acknowledged_at=state.acknowledged_at,
+        reply=state.reply,
     )
 
 
@@ -262,6 +270,7 @@ def shared_feedback(
         | {
             "grant_revision": result.grant_revision,
             "acknowledged_at": result.acknowledged_at,
+            "reply": result.reply,
         }
     )
 
@@ -272,6 +281,17 @@ def acknowledge_feedback(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     session_feedback.acknowledge(current(request).account, booking_id, payload.grant_revision)
+    return Status(204, None)
+
+
+@router.put("/therapist/bookings/{booking_id}/shared-feedback/reply", response={204: None})
+def reply_to_feedback(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID, payload: FeedbackReply
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    session_feedback.reply_to_feedback(
+        current(request).account, booking_id, payload.grant_revision, payload.reply
+    )
     return Status(204, None)
 
 
