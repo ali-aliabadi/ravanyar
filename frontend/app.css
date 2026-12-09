@@ -167,6 +167,8 @@ small.muted { display: block; margin-top: 6px; font-size: 0.82rem; }
 .card.narrow { width: min(100%, 460px); margin: 4vh auto 0; }
 .card.danger { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 .stack { display: grid; gap: 18px; min-width: 0; }
+.signin-introductions { gap: 8px; margin-block-start: 20px; }
+.signin-introductions .card { padding: 12px 16px; }
 .hero {
   padding: clamp(20px, 4vw, 42px); border-radius: var(--radius);
   background: var(--primary-soft); border: 1px solid var(--border);

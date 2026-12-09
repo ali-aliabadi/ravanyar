@@ -38,11 +38,13 @@ const GUIDES = {
   },
 };
 
-function introduction(role) {
+export const INSTALL_GUIDANCE = "در مرورگرهای پشتیبانی‌شده، از منوی مرورگر گزینهٔ نصب یا افزودن به صفحهٔ اصلی را انتخاب کنید. روان‌یار برای ورود و استفاده به اینترنت نیاز دارد.";
+
+export function introduction(role, description = "راهنمای نوشتاری در ادامه آمده است.") {
   const label = role === "client" ? "ویدئوی معرفی برای مراجعان" : "ویدئوی معرفی برای درمانگران";
   const video = h("video", { controls: true, playsinline: true, preload: "none", "aria-label": label });
   const section = h("details", { class: "card intro-video" }, h("summary", {}, label),
-    h("p", { class: "muted" }, "۳۶ ثانیه، بدون صدا. راهنمای نوشتاری در ادامه آمده است."), video);
+    h("p", { class: "muted" }, `۳۶ ثانیه، بدون صدا. ${description}`), video);
   section.addEventListener("toggle", () => {
     if (section.open && !video.hasAttribute("src")) video.src = `/media/${role}-intro.mp4`;
     if (!section.open) video.pause();
@@ -94,7 +96,7 @@ export const guide = {
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),
       h("section", { class: "card stack" }, h("h2", {}, "نصب روان‌یار"),
-        h("p", {}, "در مرورگرهای پشتیبانی‌شده، از منوی مرورگر گزینهٔ نصب یا افزودن به صفحهٔ اصلی را انتخاب کنید. روان‌یار برای ورود و استفاده به اینترنت نیاز دارد.")),
+        h("p", {}, INSTALL_GUIDANCE)),
     );
   },
 };
