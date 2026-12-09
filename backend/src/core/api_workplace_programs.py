@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -25,6 +25,7 @@ class Overview(Schema):
 class AdminProgram(Overview):
     id: UUID
     retired_at: datetime | None
+    invite_ends_on: date | None
     offers_private_consultation: bool
     collects_feedback: bool = False
     collects_needs: bool = False
@@ -42,6 +43,7 @@ class IssueIn(Overview):
     collect_feedback: StrictBool = False
     collect_needs: StrictBool = False
     offers_private_consultation: StrictBool = False
+    invite_ends_on: date | None = None
 
 
 class InviteCode(Schema):
@@ -69,6 +71,7 @@ class InvitedProgram(Overview):
     feedback_submitted: bool | None = None
     needs_version: str | None = None
     needs_submitted: bool | None = None
+    invite_ends_on: date | None = None
 
 
 class FeedbackIn(InviteCode):
@@ -106,6 +109,7 @@ def issue(
             collect_feedback=payload.collect_feedback,
             collect_needs=payload.collect_needs,
             offers_private_consultation=payload.offers_private_consultation,
+            invite_ends_on=payload.invite_ends_on,
         ),
     )
 

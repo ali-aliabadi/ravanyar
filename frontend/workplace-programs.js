@@ -1,8 +1,11 @@
-import { api, busy, chip, confirmAction, download, faDateTime, field, h, tehranIso } from "./lib.js";
+import { api, busy, chip, confirmAction, download, faDateTime, field, h, tehranDay, tehranIso } from "./lib.js";
+import { dayLabel } from "./planner-dates.js";
 import { trainingNeedsReport, trainingNeedsSurvey } from "./workplace-needs.js";
 
 const ADMIN = "/admin/workplace-programs";
 const SIZE = 20;
+const inviteDeadline = (day) => day && h("p", { class: "muted" },
+  "آخرین روز کارکرد کد دعوت ", h("time", { datetime: day }, dayLabel(day)));
 const FEEDBACK_BANDS = {
   suppressed: "برای نمایش گزارش، پاسخ‌های هر گزینه باید به حداقل تعداد برسند.",
   mostly_helpful: "برنامه برای بیشتر پاسخ‌دهندگان مفید بود.",
@@ -72,6 +75,7 @@ export function renderWorkplaceGuide(view) {
             "program.ics", { method: "POST", body: { code: invitation } })) }, "دریافت تقویم برنامه");
       result.replaceChildren(h("section", { class: "card stack" }, title,
         h("p", { class: "learning-text", dir: "auto" }, program.overview),
+        inviteDeadline(program.invite_ends_on),
         program.schedule?.length > 0 && h("section", { class: "stack" },
           h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule), calendar),
         program.feedback_version && programFeedback(program, invitation),
@@ -153,12 +157,14 @@ async function renderAdmin(view) {
   const issued = h("div", { "aria-live": "polite" });
   const title = h("input", { maxlength: 120, required: true, dir: "auto" });
   const overview = h("textarea", { rows: 4, maxlength: 1600, required: true, dir: "auto" });
+  const deadline = h("input", { type: "date", min: tehranDay(Date.now()) });
   const feedback = h("input", { type: "checkbox" });
   const needs = h("input", { type: "checkbox" });
   const consultation = h("input", { type: "checkbox" });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ساخت کد دعوت");
   const form = h("form", { class: "stack" }, field("نام برنامه", title), field("معرفی آموزشی", overview,
     "فقط متن آموزشی بنویسید. نام کارکنان، اطلاعات سازمانی محرمانه یا جزئیات پرونده‌ها را وارد نکنید."),
+    field("آخرین روز کارکرد کد (اختیاری)", deadline, "کد تا پایان این روز به وقت تهران کار می‌کند."),
     h("div", { class: "checks" }, h("label", {}, feedback, "دریافت بازخورد اختیاری دعوت‌شدگان"),
       h("label", {}, needs, "پرسش اختیاری دربارهٔ موضوع آموزش بعدی"),
       h("label", {}, consultation, "نمایش مسیر مشاورهٔ فردی محرمانه")),
@@ -172,7 +178,7 @@ async function renderAdmin(view) {
     event.preventDefault();
     const payload = { title: title.value.trim(), overview: overview.value.trim(),
       collect_feedback: feedback.checked, collect_needs: needs.checked,
-      offers_private_consultation: consultation.checked };
+      offers_private_consultation: consultation.checked, invite_ends_on: deadline.value || null };
     busy(save, async () => {
       const invite = await api("POST", ADMIN, payload);
       if (!form.isConnected) return;
@@ -188,6 +194,8 @@ async function renderAdmin(view) {
 
   function row(item, page) {
     const label = "غیرفعال کردن کد";
+    const expired = item.invite_ends_on && item.invite_ends_on < tehranDay(Date.now());
+    const state = item.retired_at ? "غیرفعال" : expired ? "مهلت کد تمام شده" : "کد فعال";
     const retire = !item.retired_at && h("button", { class: "btn ghost small", type: "button",
       onclick: async (event) => {
         const button = event.currentTarget;
@@ -203,13 +211,14 @@ async function renderAdmin(view) {
       } }, label);
     return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, item.title),
       h("p", { class: "learning-text", dir: "auto" }, item.overview),
-      h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire),
+      h("div", { class: "row" }, chip(state, item.retired_at || expired ? "off" : "ok"), retire),
+      inviteDeadline(item.invite_ends_on),
       item.collects_feedback && h("small", {}, "بازخورد اختیاری برنامه"),
       item.collects_needs && h("small", {}, "پرسش موضوع آموزش بعدی"),
       item.offers_private_consultation && h("small", {}, "مسیر مشاورهٔ فردی محرمانه"),
       item.retired_at && item.collects_feedback && feedbackReport(item),
       item.retired_at && item.collects_needs && trainingNeedsReport(item),
-      !item.retired_at && scheduleEditor(item));
+      !item.retired_at && !expired && scheduleEditor(item));
   }
 
   async function load(page = 1) {

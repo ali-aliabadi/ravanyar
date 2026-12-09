@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.test import Client
@@ -46,6 +47,72 @@ def test_workplace_program_codes_are_blinded_and_revocable(sign_in: Callable[...
     assert Client().delete(revoke, **bearer(learner)).status_code == 403
     assert Client().delete(revoke, **bearer(admin)).status_code == 204
     assert post(REDEEM, learner, {"code": code}).status_code == 404
+
+
+def test_workplace_invitation_ends_after_its_final_tehran_day(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin_phone = make_phone(1320)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(1321))
+    now = timezone.now()
+    today = now.astimezone(ZoneInfo("Asia/Tehran")).date()
+    details = {
+        "title": "برنامهٔ نمونه",
+        "overview": "معرفی ساختگی",
+        "collect_feedback": True,
+        "collect_needs": True,
+    }
+    past = details | {"invite_ends_on": (today - timedelta(days=1)).isoformat()}
+    assert post(ADMIN, admin, past).status_code == 422
+    issued = post(ADMIN, admin, details | {"invite_ends_on": today.isoformat()})
+    assert issued.status_code == 201
+    invitation = {"code": issued.json()["code"]}
+    base = f"{ADMIN}/{issued.json()['id']}"
+    start = now + timedelta(days=2)
+    activity = {
+        "title": "کارگاه نمونه",
+        "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=1)).isoformat(),
+    }
+    assert post(f"{base}/schedule", admin, activity).status_code == 201
+    program = post(REDEEM, learner, invitation).json()
+    assert program["invite_ends_on"] == today.isoformat()
+    assert get(ADMIN, admin).json()["items"][0]["invite_ends_on"] == today.isoformat()
+    calendar = "/api/workplace-programs/calendar"
+    assert post(calendar, learner, invitation).status_code == 200
+
+    monkeypatch.setattr(timezone, "now", lambda: now + timedelta(days=1))
+    assert post(REDEEM, learner, invitation).status_code == 404
+    assert post(calendar, learner, invitation).status_code == 404
+    assert (
+        post(
+            "/api/workplace-programs/feedback",
+            learner,
+            invitation
+            | {
+                "version": program["feedback_version"],
+                "helpful": True,
+            },
+        ).status_code
+        == 404
+    )
+    assert (
+        post(
+            "/api/workplace-programs/needs",
+            learner,
+            invitation
+            | {
+                "version": program["needs_version"],
+                "topic": "workload",
+            },
+        ).status_code
+        == 404
+    )
+    assert get(f"{base}/feedback-report", admin).status_code == 409
+    assert Client().delete(f"{base}/invite", **bearer(admin)).status_code == 204
+    assert get(f"{base}/feedback-report", admin).json() == {"band": "suppressed"}
 
 
 def test_workplace_schedule_uses_the_existing_invitation(
