@@ -29,8 +29,13 @@ class Call:
 def join(account: Account, booking_id: UUID) -> Call:
     booking, role = participant(account, booking_id, lock=True)
     start, now = booking.slot.start_at, timezone.now()
-    if booking.status != BookingStatus.BOOKED or not start - OPENS <= now < start + CLOSES:
+    if (
+        booking.status != BookingStatus.BOOKED
+        or not booking.client.is_active
+        or not booking.slot.therapist.is_active
+        or not start - OPENS <= now < start + CLOSES
+    ):
         raise WrongStateError
     closes = start + CLOSES
-    rooms.ensure_room(booking.pk)
+    rooms.provision(booking.pk, closes)
     return Call(rooms.token(role, booking.pk, closes), role, closes, notes.assisted(booking))

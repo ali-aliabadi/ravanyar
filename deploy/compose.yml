@@ -63,6 +63,18 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
 
+  room-cleanup:
+    build: ../backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${DB_APP_USER}
+      POSTGRES_PASSWORD: ${DB_APP_PASSWORD}
+      LIVEKIT_HOST: http://livekit:7880
+    command: ["python", "manage.py", "close_video_rooms"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
   # SPEC-0005: the call server (ADR 0007). Signalling only on localhost, for nginx's /livekit/;
   # media and TURN on the public IP, which Cloudflare does not proxy.
   livekit:

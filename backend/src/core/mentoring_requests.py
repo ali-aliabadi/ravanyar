@@ -133,7 +133,7 @@ def join_call(account: Account, identity: UUID) -> Call:
         raise WrongStateError
     role = "learner" if account.role == Role.CLIENT else "mentor"
     room = _academic_room(request.pk, confirmed)
-    rooms.ensure_room(room)
+    rooms.provision(room, closes)
     token = rooms.token(role, room, min(closes, now + TOKEN_LIFE))
     return Call(token, role, closes, assistant=False)
 
@@ -146,7 +146,7 @@ def _close_active_call(request: MentorRequest, now: datetime) -> None:
         and start - EARLY_ENTRY <= now < start + mentoring_schedule.ACADEMIC_SESSION
     ):
         room = _academic_room(request.pk, confirmed)
-        transaction.on_commit(lambda: rooms.end_room(room))
+        rooms.close_after_commit(room)
 
 
 @transaction.atomic
@@ -253,10 +253,14 @@ def withdraw(learner: Account, identity: UUID) -> None:
 def forget(account: Account) -> None:
     requests = MentorRequest.objects.filter(Q(learner=account) | Q(mentor=account))
     now = timezone.now()
-    for request in requests.filter(
-        confirmed_at__isnull=False,
-        proposed_start__gt=now - mentoring_schedule.ACADEMIC_SESSION,
-        proposed_start__lte=now + EARLY_ENTRY,
+    for request in (
+        requests.select_for_update(of=("self",))
+        .order_by("pk")
+        .filter(
+            confirmed_at__isnull=False,
+            proposed_start__gt=now - mentoring_schedule.ACADEMIC_SESSION,
+            proposed_start__lte=now + EARLY_ENTRY,
+        )
     ):
         _close_active_call(request, now)
     requests.delete()
