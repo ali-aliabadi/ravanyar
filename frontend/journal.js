@@ -309,7 +309,8 @@ async function renderJournal(view) {
     });
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
-    h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
+    h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید."),
+    h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر")),
     mood.panel, form, calendarReminder(), activityPanel(openCategory), panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!active || !panel.isConnected || (!availability?.enabled && !availability?.preview)) return;
