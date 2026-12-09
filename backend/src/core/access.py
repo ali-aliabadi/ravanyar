@@ -112,9 +112,8 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
     return open_referrals().filter(recipient=therapist)
 
 
-def active_opinion_shares(therapist: Account) -> QuerySet[Referral]:
+def open_opinion_shares() -> QuerySet[Referral]:
     return Referral.objects.filter(
-        booking__slot__therapist=therapist,
         booking__slot__therapist__is_active=True,
         booking__slot__therapist__role=Role.THERAPIST,
         booking__slot__therapist__therapist_profile__status=Review.APPROVED,
@@ -132,9 +131,12 @@ def active_opinion_shares(therapist: Account) -> QuerySet[Referral]:
     )
 
 
-def shared_session_feedback(therapist: Account) -> QuerySet[SessionFeedback]:
+def active_opinion_shares(therapist: Account) -> QuerySet[Referral]:
+    return open_opinion_shares().filter(booking__slot__therapist=therapist)
+
+
+def open_session_feedback_shares() -> QuerySet[SessionFeedback]:
     return SessionFeedback.objects.filter(
-        booking__slot__therapist=therapist,
         booking__slot__therapist__is_active=True,
         booking__slot__therapist__role=Role.THERAPIST,
         booking__slot__therapist__therapist_profile__status=Review.APPROVED,
@@ -144,6 +146,10 @@ def shared_session_feedback(therapist: Account) -> QuerySet[SessionFeedback]:
         shared_at__isnull=False,
         share_withdrawn_at=None,
     )
+
+
+def shared_session_feedback(therapist: Account) -> QuerySet[SessionFeedback]:
+    return open_session_feedback_shares().filter(booking__slot__therapist=therapist)
 
 
 def _published_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
