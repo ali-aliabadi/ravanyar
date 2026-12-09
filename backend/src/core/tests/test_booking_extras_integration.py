@@ -82,6 +82,42 @@ def test_weekly_slots_skip_what_does_not_fit(sign_in: Callable[..., str]) -> Non
     assert post("/api/therapist/slots/weekly", token, body).status_code == 422  # nothing fits
 
 
+def test_therapist_sees_recent_booking_changes_without_client_identity(
+    sign_in: Callable[..., str],
+) -> None:
+    own = therapist(sign_in, 1820)
+    other = therapist(sign_in, 1821)
+    client = sign_in(make_phone(1822))
+    app = Client()
+    name = "نام ساختگی محرمانه"
+    assert app.put("/api/me/name", {"name": name}, JSON, **bearer(client)).status_code == 204
+    first, second, third = [slot(own, at(day)) for day in (3, 4, 5)]
+    booking = post("/api/bookings", client, {"slot_id": first}).json()["id"]
+    cancelled = post("/api/bookings", client, {"slot_id": third}).json()["id"]
+    moved = post(f"/api/bookings/{booking}/move", client, {"slot_id": second})
+    assert moved.status_code == 200
+    assert post(f"/api/bookings/{cancelled}/cancel", client).status_code == 200
+    path = "/api/therapist/slots/changes"
+    response = app.get(path, **bearer(own))
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    rows = response.json()
+    assert [row["status"] for row in rows] == ["cancelled", "moved"]
+    assert all(set(row) == {"status", "start_at", "changed_at"} for row in rows)
+    original = Booking.objects.get(pk=booking)
+    assert abs(datetime.fromisoformat(rows[1]["start_at"]) - original.slot.start_at) < timedelta(
+        milliseconds=1
+    )
+    assert original.cancelled_at is not None
+    assert abs(datetime.fromisoformat(rows[1]["changed_at"]) - original.cancelled_at) < timedelta(
+        milliseconds=1
+    )
+    assert name not in response.content.decode() and booking not in response.content.decode()
+    assert app.get(path, **bearer(other)).json() == []
+    assert app.get(path, **bearer(client)).status_code == 403
+    Booking.objects.filter(pk=cancelled).update(cancelled_at=timezone.now() - timedelta(days=7))
+    assert [row["status"] for row in app.get(path, **bearer(own)).json()] == ["moved"]
+
+
 def test_therapist_sees_first_name_of_booked_client_only(sign_in: Callable[..., str]) -> None:
     token = therapist(sign_in, 704)
     slot_id = slot(token, at(3))

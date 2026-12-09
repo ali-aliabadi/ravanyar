@@ -2,7 +2,7 @@
 // SPEC-0004: publish free times and see which are booked (never by whom).
 // SPEC-0005: join a session's call; review, edit and confirm AI summary drafts.
 import {
-  MAX_SPECIALTIES, SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDate, faDay,
+  MAX_SPECIALTIES, SPECIALTIES, api, busy, byDay, chip, confirmAction, download, fa, faDate, faDateTime, faDay,
   faTime, field, h, tehranDay, tehranIso, toast,
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
@@ -235,10 +235,20 @@ async function renderSlots(view, ctx) {
     }) }, "افزودن زمان"));
   const list = [...byDay(slots)].map(([, items]) => h("div", { class: "stack" },
     h("h3", {}, faDay(items[0].start_at)), h("ul", { class: "docs" }, items.map((s) => slotItem(s, ctx)))));
+  const changes = h("section", { class: "card", hidden: true });
   view.replaceChildren(hero,
     h("div", { class: "card" }, h("h2", {}, "افزودن زمان آزاد"), picker, add),
+    changes,
     h("div", { class: "card" }, h("h2", {}, "زمان‌های پیش رو"),
       ...(list.length ? list : [h("p", { class: "muted" }, "هنوز زمانی اعلام نکرده‌اید.")])));
+  const updates = await api("GET", "/therapist/slots/changes").catch(() => []);
+  if (!changes.isConnected || !updates.length) return;
+  changes.replaceChildren(h("h2", {}, "تغییرهای اخیر نوبت‌ها"),
+    h("ul", { class: "docs" }, updates.map((item) => h("li", {},
+      h("div", { class: "meta" }, h("time", { datetime: item.start_at }, faDateTime(item.start_at)),
+        h("small", { class: "muted" }, "زمان تغییر ", h("time", { datetime: item.changed_at }, faDateTime(item.changed_at)))),
+      item.status === "moved" ? chip("جابه‌جا شده") : chip("لغو شده", "off")))));
+  changes.hidden = false;
 }
 
 // SPEC-0005: the AI draft is the therapist's to edit; the client sees only what they confirm.
