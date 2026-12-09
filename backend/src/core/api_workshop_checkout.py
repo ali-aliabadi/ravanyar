@@ -9,6 +9,7 @@ from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
 from core import workshop_checkout, workshop_payment_reviews, zarinpal
+from core.api_checkout import RefundReview, RefundReviewIn
 from core.auth import current
 from core.models import CheckoutStatus, WorkshopCheckout
 
@@ -45,6 +46,7 @@ class WorkshopPaymentReceipt(Schema):
     reviewed_at: datetime | None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
     seat_cancelled_at: datetime | None = None
+    refund_review: RefundReview | None = None
 
 
 class WorkshopPaymentReview(Schema):
@@ -52,6 +54,7 @@ class WorkshopPaymentReview(Schema):
     verified_at: datetime | None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
     can_reconcile: bool = False
+    refund_requested_at: datetime | None = None
 
 
 class WorkshopReconciliation(Schema):
@@ -59,6 +62,7 @@ class WorkshopReconciliation(Schema):
     amount: int
     verified_at: datetime
     reference: str
+    refund_requested_at: datetime | None = None
 
 
 @router.post("/me/workshop-checkouts", response={201: Intent})
@@ -109,6 +113,22 @@ def verify(
     return workshop_checkout.verify(current(request).account, identity)
 
 
+@router.post("/me/workshop-checkouts/{identity}/refund-review", response={204: None})
+def request_refund_review(
+    request: HttpRequest, identity: UUID, payload: RefundReviewIn
+) -> Status[None]:
+    workshop_payment_reviews.request_refund_review(
+        current(request).account, identity, payload.version
+    )
+    return Status(204, None)
+
+
+@router.delete("/me/workshop-checkouts/{identity}/refund-review", response={204: None})
+def withdraw_refund_review(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_payment_reviews.request_refund_review(current(request).account, identity, None)
+    return Status(204, None)
+
+
 @router.get(
     "/admin/workshop-payment-reviews", response=list[WorkshopPaymentReview], exclude_defaults=True
 )
@@ -118,7 +138,11 @@ def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[Works
     return workshop_payment_reviews.review_queue(current(request).account)
 
 
-@router.get("/admin/workshop-payment-reviews/{identity}/reference", response=WorkshopReconciliation)
+@router.get(
+    "/admin/workshop-payment-reviews/{identity}/reference",
+    response=WorkshopReconciliation,
+    exclude_defaults=True,
+)
 def reconciliation(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> workshop_payment_reviews.Reconciliation:

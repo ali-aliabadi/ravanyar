@@ -228,10 +228,29 @@ def live_pack_reconciliation_cases() -> QuerySet[LearningPackPurchase]:
     )
 
 
-def live_workshop_reconciliation_cases() -> QuerySet[WorkshopCheckout]:
+def cancelled_paid_workshop_seats() -> QuerySet[WorkshopCheckout]:
     return WorkshopCheckout.objects.filter(
         gateway_mode=zarinpal.Mode.LIVE,
-        status=CheckoutStatus.REVIEW,
+        status=CheckoutStatus.BOOKED,
+        seat_cancelled_at__isnull=False,
+        reference_ct__isnull=False,
+        verified_at__isnull=False,
+        client__is_active=True,
+        client__wrapped_key__isnull=False,
+    )
+
+
+def workshop_refund_review_cases() -> QuerySet[WorkshopCheckout]:
+    return cancelled_paid_workshop_seats().filter(
+        refund_requested_at__isnull=False,
+        refund_review_version=WorkshopCheckout.REFUND_REVIEW_VERSION,
+    )
+
+
+def live_workshop_reconciliation_cases() -> QuerySet[WorkshopCheckout]:
+    return WorkshopCheckout.objects.filter(
+        Q(status=CheckoutStatus.REVIEW) | Q(pk__in=workshop_refund_review_cases()),
+        gateway_mode=zarinpal.Mode.LIVE,
         reference_ct__isnull=False,
         verified_at__isnull=False,
         reviewed_at__isnull=True,

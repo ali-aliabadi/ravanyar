@@ -5,15 +5,35 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
-from core.access import authorize, live_workshop_reconciliation_cases, unseal
+from core import zarinpal
+from core.access import (
+    authorize,
+    cancelled_paid_workshop_seats,
+    live_workshop_reconciliation_cases,
+    unseal,
+    workshop_refund_review_cases,
+)
 from core.checkout import lock_active_client
 from core.crypto import aad
-from core.errors import NotFoundError
+from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
 from core.models import Account, CheckoutStatus, Purpose, Role, WorkshopCheckout
 from core.verification import require_role
+
+REFUND_NOTICE = (
+    "با ثبت درخواست، مبلغ، زمان پرداخت و شمارهٔ پیگیری کارگاه را با پشتیبانی پرداخت روان‌یار "
+    "به‌اشتراک می‌گذارید. می‌توانید تا پیش از پایان بررسی درخواست را پس بگیرید."
+)
+
+
+@dataclass(frozen=True)
+class RefundReview:
+    version: str
+    notice: str
+    requested_at: datetime | None
+    reviewed_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -22,21 +42,57 @@ class Reconciliation:
     amount: int
     verified_at: datetime
     reference: str
+    refund_requested_at: datetime | None = None
 
 
-def _unmatched() -> QuerySet[WorkshopCheckout]:
-    return WorkshopCheckout.objects.filter(status=CheckoutStatus.REVIEW, verified_at__isnull=False)
+def refund_review(row: WorkshopCheckout) -> RefundReview | None:
+    if (
+        row.gateway_mode != zarinpal.Mode.LIVE
+        or row.status != CheckoutStatus.BOOKED
+        or row.seat_cancelled_at is None
+        or row.reference_ct is None
+    ):
+        return None
+    version = WorkshopCheckout.REFUND_REVIEW_VERSION
+    requested = row.refund_requested_at if row.refund_review_version == version else None
+    return RefundReview(version, REFUND_NOTICE, requested, row.reviewed_at)
+
+
+@transaction.atomic
+def request_refund_review(client: Account, identity: UUID, version: str | None) -> None:
+    require_role(client, Role.CLIENT)
+    lock_active_client(client.pk)
+    eligible = cancelled_paid_workshop_seats().filter(pk=identity, client=client)
+    case = eligible.select_for_update(of=("self",)).first()
+    if case is None:
+        raise NotFoundError
+    if case.reviewed_at is not None:
+        raise WrongStateError
+    if version is None:
+        eligible.update(refund_requested_at=None, refund_review_version="")
+        return
+    if version != WorkshopCheckout.REFUND_REVIEW_VERSION:
+        raise OutdatedVersionError
+    if case.refund_review_version != version or case.refund_requested_at is None:
+        eligible.update(refund_requested_at=timezone.now(), refund_review_version=version)
+
+
+def _reviewable() -> QuerySet[WorkshopCheckout]:
+    return WorkshopCheckout.objects.filter(
+        Q(status=CheckoutStatus.REVIEW) | Q(pk__in=workshop_refund_review_cases()),
+        verified_at__isnull=False,
+    )
 
 
 def review_queue(admin: Account) -> QuerySet[WorkshopCheckout]:
     require_role(admin, Role.ADMIN)
     return (
-        _unmatched()
+        _reviewable()
         .filter(reviewed_at=None)
         .annotate(
             can_reconcile=Exists(live_workshop_reconciliation_cases().filter(pk=OuterRef("pk")))
         )
-        .only("id", "verified_at", "gateway_mode")
+        .only("id", "verified_at", "gateway_mode", "refund_requested_at")
         .order_by("verified_at", "id")
     )
 
@@ -51,7 +107,7 @@ def reconciliation_reference(admin: Account, identity: UUID) -> Reconciliation:
     client = lock_active_client(owner)
     case = (
         eligible.select_for_update(of=("self",))
-        .only("id", "verified_at", "amount_ct", "reference_ct")
+        .only("id", "verified_at", "amount_ct", "reference_ct", "refund_requested_at")
         .first()
     )
     if case is None or case.reference_ct is None or case.verified_at is None:
@@ -63,13 +119,21 @@ def reconciliation_reference(admin: Account, identity: UUID) -> Reconciliation:
     reference = unseal(
         grant, client, aad("core_workshopcheckout", "reference", case.pk), bytes(case.reference_ct)
     ).decode()
-    return Reconciliation(case.pk, int(amount), case.verified_at, reference)
+    return Reconciliation(
+        case.pk, int(amount), case.verified_at, reference, case.refund_requested_at
+    )
 
 
 @transaction.atomic
 def acknowledge(admin: Account, identity: UUID) -> None:
     require_role(admin, Role.ADMIN)
-    case = _unmatched().select_for_update().only("reviewed_at").filter(pk=identity).first()
+    case = (
+        _reviewable()
+        .select_for_update(of=("self",))
+        .only("reviewed_at")
+        .filter(pk=identity)
+        .first()
+    )
     if case is None:
         raise NotFoundError
     if case.reviewed_at is None:
