@@ -256,6 +256,17 @@ def feedback_inbox(
 
 
 @router.get(
+    "/therapist/shared-feedback/experience-summary",
+    response=session_feedback.ExperienceSummary | None,
+)
+def feedback_summary(
+    request: HttpRequest, response: HttpResponse
+) -> session_feedback.ExperienceSummary | None:
+    response["Cache-Control"] = "no-store"
+    return session_feedback.experience_summary(current(request).account)
+
+
+@router.get(
     "/therapist/bookings/{booking_id}/shared-feedback",
     response=ReceivedFeedback,
     exclude_unset=True,
