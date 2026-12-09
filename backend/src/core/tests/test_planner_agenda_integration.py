@@ -102,7 +102,9 @@ def test_agenda_only_includes_owned_confirmed_academic_sessions(
     app = Client()
     path = "/api/me/planner/agenda"
     query = {"week": week.isoformat()}
+    calendar = f"{path}/{week.isoformat()}/learning-calendar"
     assert "academic_sessions" not in app.get(path, query, **bearer(learner)).json()
+    assert app.get(calendar, **bearer(learner)).status_code == 409
 
     current.confirmed_at = timezone.now()
     current.save(update_fields=["confirmed_at"])
@@ -110,6 +112,13 @@ def test_agenda_only_includes_owned_confirmed_academic_sessions(
     assert result["Cache-Control"] == "no-store"
     (entry,) = result.json()["academic_sessions"]
     assert set(entry) == {"start_at"} and datetime.fromisoformat(entry["start_at"]) == start
+    download = app.get(calendar, {"minutes_before": 15}, **bearer(learner))
+    assert download.status_code == 200 and download["Cache-Control"] == "no-store"
+    assert download["Content-Disposition"] == 'attachment; filename="learning-week.ics"'
+    content = download.content.decode()
+    assert content.count("BEGIN:VEVENT") == 1 and "SUMMARY:Learning reminder" in content
+    assert "TRIGGER:-PT15M" in content and str(current.pk) not in content
+    assert str(other_account.pk) not in content and "case_study" not in content
     (other_entry,) = app.get(path, query, **bearer(other)).json()["academic_sessions"]
     assert datetime.fromisoformat(other_entry["start_at"]) == start + timedelta(hours=2)
     assert app.get(path, query, **bearer(mentor)).status_code == 403
@@ -119,6 +128,7 @@ def test_agenda_only_includes_owned_confirmed_academic_sessions(
         app.delete(f"/api/me/mentoring-requests/{current.pk}", **bearer(learner)).status_code == 204
     )
     assert "academic_sessions" not in app.get(path, query, **bearer(learner)).json()
+    assert app.get(calendar, **bearer(learner)).status_code == 409
 
 
 def test_agenda_only_includes_owned_active_workshop_reservations(
@@ -237,6 +247,12 @@ def test_workshop_stages_cross_the_week_boundary_without_exposing_other_attendee
     assert set(practice) == {"kind", "start_at"}
     assert practice["kind"] == "practice" and datetime.fromisoformat(practice["start_at"]) == start
     assert wrap["kind"] == "wrap"
+    calendar = f"{path}/{week.isoformat()}/learning-calendar"
+    download = app.get(calendar, **bearer(attendee))
+    assert download.status_code == 200 and download.content.count(b"BEGIN:VEVENT") == 2
+    assert b"practice" not in download.content and b"wrap" not in download.content
+    assert app.get(calendar, **bearer(other)).status_code == 409
     assert "workshop_stages" not in app.get(path, query, **bearer(other)).json()
     assert app.delete(seat, **bearer(attendee)).status_code == 204
     assert "workshop_stages" not in app.get(path, query, **bearer(attendee)).json()
+    assert app.get(calendar, **bearer(attendee)).status_code == 409

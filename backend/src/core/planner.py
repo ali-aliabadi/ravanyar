@@ -64,6 +64,21 @@ class Agenda:
     workshop_stages: list[workshop_agenda.Scheduled]
 
 
+def academic_starts(owner: Account, start: datetime, end: datetime) -> list[datetime]:
+    times = (
+        mentoring_requests.sent(owner)
+        .filter(
+            mentor__is_active=True,
+            confirmed_at__isnull=False,
+            proposed_start__gte=start,
+            proposed_start__lt=end,
+        )
+        .order_by("proposed_start", "id")
+        .values_list("proposed_start", flat=True)
+    )
+    return [instant for instant in times if instant is not None]
+
+
 def agenda(owner: Account, week: date) -> Agenda:
     require_role(owner, Role.CLIENT)
     earliest, start, end = agenda_bounds(week)
@@ -78,18 +93,7 @@ def agenda(owner: Account, week: date) -> Agenda:
         .values_list("slot__start_at", flat=True)
     )
     appointments = [Appointment(time) for time in bookings]
-    academic_times = (
-        mentoring_requests.sent(owner)
-        .filter(
-            mentor__is_active=True,
-            confirmed_at__isnull=False,
-            proposed_start__gte=start,
-            proposed_start__lt=end,
-        )
-        .order_by("proposed_start", "id")
-        .values_list("proposed_start", flat=True)
-    )
-    academic = [Appointment(instant) for instant in academic_times if instant is not None]
+    academic = [Appointment(instant) for instant in academic_starts(owner, start, end)]
     workshop_times, stages = workshop_agenda.week(owner, start, end)
     return Agenda(
         appointments,
