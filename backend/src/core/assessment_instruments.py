@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from core.errors import AccessDeniedError, NotFoundError
 from core.models import Account, AssessmentInstrument, Review, Role, TherapistProfile
+from core.models.assessment_instrument import AssessmentAgeGroup, AssessmentPurpose
 from core.verification import require_role
 
 
@@ -16,26 +17,48 @@ def editorial(admin: Account) -> QuerySet[AssessmentInstrument]:
     return AssessmentInstrument.objects.order_by("-reviewed_at", "pk")
 
 
-def available(therapist: Account) -> QuerySet[AssessmentInstrument]:
+def available(
+    therapist: Account,
+    *,
+    purpose: AssessmentPurpose | None,
+    age_group: AssessmentAgeGroup | None,
+) -> QuerySet[AssessmentInstrument]:
     require_role(therapist, Role.THERAPIST)
     if not TherapistProfile.objects.filter(
         account=therapist, account__is_active=True, status=Review.APPROVED
     ).exists():
         raise AccessDeniedError
-    return AssessmentInstrument.objects.filter(withdrawn_at=None).order_by("name", "edition")
+    references = AssessmentInstrument.objects.filter(withdrawn_at=None)
+    if purpose is not None:
+        references = references.filter(purpose=purpose)
+    if age_group is not None:
+        references = references.filter(age_group=age_group)
+    return references.order_by("name", "edition")
 
 
-def register(admin: Account, *, name: str, edition: str, publisher: str, source_url: str) -> UUID:
+def register(
+    admin: Account,
+    *,
+    name: str,
+    edition: str,
+    publisher: str,
+    source_url: str,
+    purpose: AssessmentPurpose | None,
+    age_group: AssessmentAgeGroup | None,
+) -> UUID:
     require_role(admin, Role.ADMIN)
+    defaults = {
+        "publisher": publisher,
+        "source_url": source_url,
+        "reviewed_at": timezone.now(),
+        "withdrawn_at": None,
+    }
+    if purpose is not None:
+        defaults["purpose"] = purpose
+    if age_group is not None:
+        defaults["age_group"] = age_group
     reference, _ = AssessmentInstrument.objects.update_or_create(
-        name=name,
-        edition=edition,
-        defaults={
-            "publisher": publisher,
-            "source_url": source_url,
-            "reviewed_at": timezone.now(),
-            "withdrawn_at": None,
-        },
+        name=name, edition=edition, defaults=defaults
     )
     return reference.pk
 
