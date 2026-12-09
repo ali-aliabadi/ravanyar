@@ -37,6 +37,16 @@ class ExercisePage(Schema):
     count: int
 
 
+class AssignedResource(ExerciseId):
+    resource: Resource
+    complete: bool
+
+
+class AssignedResourcePage(Schema):
+    items: list[AssignedResource]
+    count: int
+
+
 class AssignIn(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
     resource_id: ResourceId | None = None
@@ -84,6 +94,17 @@ def mine(request: HttpRequest, response: HttpResponse, page: Page = 1) -> Exerci
     response["Cache-Control"] = "no-store"
     items, count = exercises.client_page(current(request).account, page)
     return ExercisePage(items=[ExerciseOut.model_validate(item) for item in items], count=count)
+
+
+@router.get("/me/exercises/resources", response=AssignedResourcePage)
+def assigned_resources(
+    request: HttpRequest, response: HttpResponse, page: Page = 1
+) -> AssignedResourcePage:
+    response["Cache-Control"] = "no-store"
+    items, count = exercises.client_resources(current(request).account, page)
+    return AssignedResourcePage(
+        items=[AssignedResource.model_validate(item) for item in items], count=count
+    )
 
 
 @router.put("/me/exercises/{entry_id}", response={204: None})

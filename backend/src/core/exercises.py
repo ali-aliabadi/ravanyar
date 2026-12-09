@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import chain
 from typing import NotRequired, TypedDict
 from uuid import UUID
 
@@ -52,6 +53,16 @@ class Deadline:
 class Progress:
     assigned: int
     completed: int
+
+
+@dataclass(frozen=True)
+class AssignedResource:
+    id: UUID
+    resource: Resource
+    complete: bool
+
+
+PAGE_SIZE = 20
 
 
 def _location(entry: Exercise) -> bytes:
@@ -137,7 +148,9 @@ def assign(
 def _page(
     actor: Account, owner: Account, entries: QuerySet[Exercise], number: int
 ) -> tuple[list[Entry], int]:
-    page = Paginator(entries.select_related("booking__slot").order_by("-created_at", "-id"), 20)
+    page = Paginator(
+        entries.select_related("booking__slot").order_by("-created_at", "-id"), PAGE_SIZE
+    )
     selected = list(page.get_page(number))
     if not selected:
         return [], page.count
@@ -168,6 +181,33 @@ def _page(
 def client_page(client: Account, number: int) -> tuple[list[Entry], int]:
     require_role(client, Role.CLIENT)
     return _page(client, client, Exercise.objects.filter(booking__client=client), number)
+
+
+def client_resources(client: Account, number: int) -> tuple[list[AssignedResource], int]:
+    require_role(client, Role.CLIENT)
+    rows = (
+        Exercise.objects.filter(booking__client=client, booking__client__is_active=True)
+        .only("id", "payload_ct")
+        .order_by("-created_at", "-id")
+        .iterator(chunk_size=100)
+    )
+    first = next(rows, None)
+    if first is None:
+        return [], 0
+    grant = authorize(client, client, Purpose.EXERCISE)
+    published: dict[str, Resource] = {resource.id: resource for resource in catalog()}
+    offset = (number - 1) * PAGE_SIZE
+    items: list[AssignedResource] = []
+    count = 0
+    for row in chain((first,), rows):
+        payload = _payload(grant, client, row)
+        resource = published.get(payload.get("resource_id", ""))
+        if resource is None:
+            continue
+        if offset <= count < offset + PAGE_SIZE:
+            items.append(AssignedResource(row.pk, resource, payload["complete"]))
+        count += 1
+    return items, count
 
 
 def deadlines(
