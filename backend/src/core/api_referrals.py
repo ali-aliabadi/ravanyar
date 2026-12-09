@@ -101,6 +101,15 @@ def propose(request: HttpRequest, response: HttpResponse, payload: Proposal) -> 
     return Status(201, ReferralId(id=referral))
 
 
+@router.get("/me/referrals/{identity}/case", response=ReferralPage)
+def case_entries(
+    request: HttpRequest, response: HttpResponse, identity: UUID, page: Page = 1
+) -> ReferralPage:
+    response["Cache-Control"] = "no-store"
+    items, count = referrals.case_page(current(request).account, identity, page)
+    return ReferralPage(items=[ReferralEntry.model_validate(item) for item in items], count=count)
+
+
 @router.get("/me/referrals/{identity}", response=ReferralDetail)
 def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> ReferralDetail:
     response["Cache-Control"] = "no-store"

@@ -107,6 +107,46 @@ def test_alternative_after_decline_requires_new_recipient_and_consent(
     assert Referral.objects.get(pk=original).question_ct is None
 
 
+def test_case_list_is_limited_to_the_client_and_originating_therapist(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 960)
+    phone = make_phone(963)
+    other_specialist = sign_in(phone, role="therapist")
+    account = Account.objects.get(phone_index=blind_index(phone))
+    TherapistProfile.objects.create(
+        account=account, display_name="پاسخ‌دهندهٔ دوم نمونه", status=Review.APPROVED
+    )
+    first = post(PATH, sender, payload).json()["id"]
+    second = post(PATH, sender, payload | {"recipient_id": str(account.pk)}).json()["id"]
+    other_sender, other_client, _, _, foreign = referral_parties(sign_in, 965)
+    unrelated = post(PATH, other_sender, foreign).json()["id"]
+    app = Client()
+    assert (
+        app.put(
+            f"{PATH}/{first}/consent", {"version": REFERRAL_VERSION}, JSON, **bearer(owner)
+        ).status_code
+        == 204
+    )
+    assert get(f"{PATH}/{first}", recipient).status_code == 200
+    assert get(f"{PATH}/{second}", other_specialist).status_code == 404
+    case = f"{PATH}/{first}/case"
+    for party in (owner, sender):
+        response = get(case, party)
+        assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+        items = {item["id"]: item for item in response.json()["items"]}
+        assert set(items) == {first, second} and unrelated not in items
+        assert items[first]["status"] == "shared" and items[second]["status"] == "proposed"
+        for item in items.values():
+            assert "summary" not in item and "consultation_question" not in item
+    for party in (recipient, other_specialist, other_client, other_sender):
+        assert get(case, party).status_code == 404
+    origin = Referral.objects.values_list("booking__slot__therapist_id", flat=True).get(pk=first)
+    TherapistProfile.objects.filter(pk=origin).update(status=Review.REJECTED)
+    assert get(case, sender).status_code == 404
+    assert get(case, owner).status_code == 200
+
+
 def test_second_opinion_question_requires_its_own_consent_version(
     sign_in: Callable[..., str],
 ) -> None:
