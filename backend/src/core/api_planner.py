@@ -49,6 +49,10 @@ class TaskPage(Schema):
     count: int
 
 
+class TodayReminder(Schema):
+    due: bool
+
+
 class CompletionIn(Schema):
     complete: StrictBool
 
@@ -103,6 +107,12 @@ def tasks(
     response["Cache-Control"] = "no-store"
     items, count = planner.page(current(request).account, page, week, day=day)
     return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
+
+
+@router.get("/me/planner/today-reminder", response=TodayReminder)
+def today_reminder(request: HttpRequest, response: HttpResponse) -> TodayReminder:
+    response["Cache-Control"] = "no-store"
+    return TodayReminder(due=planner.has_tasks_due_today(current(request).account))
 
 
 @router.post("/me/planner/tasks/{task_id}/calendar")

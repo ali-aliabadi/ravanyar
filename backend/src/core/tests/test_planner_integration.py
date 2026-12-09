@@ -87,6 +87,33 @@ def test_single_day_tasks_are_filtered_before_pagination(sign_in: Callable[..., 
     assert app.get(PATH, selected | {"week": day.isoformat()}, **owner).status_code == 422
 
 
+def test_today_reminder_contains_only_the_owners_unfinished_due_state(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Client()
+    now = datetime(2030, 1, 2, 21, tzinfo=UTC)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    owner = bearer(sign_in(make_phone(537)))
+    other = bearer(sign_in(make_phone(538)))
+    therapist = bearer(sign_in(make_phone(539), role="therapist"))
+    reminder = "/api/me/planner/today-reminder"
+    assert app.get(reminder, **therapist).status_code == 403
+    assert app.get(reminder, **owner).json() == {"due": False}
+    older = app.post(PATH, {"title": TITLE, "due_on": "2030-01-03"}, JSON, **owner).json()["id"]
+    app.post(PATH, {"title": TITLE, "due_on": "2030-01-05"}, JSON, **owner)
+    app.post(PATH, {"title": TITLE}, JSON, **owner)
+    response = app.get(reminder, **owner)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert response.json() == {"due": True}
+    assert app.get(reminder, **other).json() == {"due": False}
+    change = f"{PATH}/{older}/completion"
+    assert app.put(change, {"complete": True}, JSON, **owner).status_code == 204
+    assert app.get(reminder, **owner).json() == {"due": False}
+    assert app.put(change, {"complete": False}, JSON, **owner).status_code == 204
+    now += timedelta(days=1)
+    assert app.get(reminder, **owner).json() == {"due": False}
+
+
 def test_weekly_occurrences_keep_individual_completion_and_stop_safely(
     sign_in: Callable[..., str],
 ) -> None:
