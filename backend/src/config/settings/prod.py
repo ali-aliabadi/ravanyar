@@ -6,7 +6,7 @@ from uuid import UUID
 from django.core.exceptions import ImproperlyConfigured
 
 from core.crypto import load_key, normalise_phone
-from core.zarinpal import LIVE_RETURN_PATH
+from core.zarinpal import BROWSER_RETURN_PATH
 
 from .base import *
 from .base import BASE_DIR, CONSENT_VERSIONS, OPTIONAL_CONSENTS, env
@@ -82,7 +82,7 @@ if ZARINPAL_LIVE_MERCHANT_ID or live_checkout:
                 live_callback.scheme == "https"
                 and live_callback.hostname in ALLOWED_HOSTS
                 and live_callback.netloc == live_callback.hostname
-                and live_callback.path == LIVE_RETURN_PATH
+                and live_callback.path == BROWSER_RETURN_PATH
                 and not live_callback.query
                 and not live_callback.fragment
             )

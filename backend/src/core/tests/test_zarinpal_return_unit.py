@@ -6,7 +6,7 @@ from asgiref.typing import ASGIReceiveEvent, ASGISendEvent, HTTPScope
 from django.test import Client, override_settings
 
 from config.asgi import _checkout_return_query, application
-from core.zarinpal import LIVE_RETURN_PATH
+from core.zarinpal import BROWSER_RETURN_PATH
 
 pytestmark = pytest.mark.unit
 CHECKOUT = UUID("00000000-0000-4000-8000-000000000171")
@@ -38,8 +38,11 @@ def test_return_query_discards_untrusted_fields_and_ambiguity() -> None:
     assert _checkout_return_query(f"{workshop}&{marketplace}".encode()) == b""
 
 
-@override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
-def test_callback_sanitizes_asgi_scope_before_return() -> None:
+@pytest.mark.parametrize("prelaunch", [True, False])
+@override_settings(
+    MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test", ZARINPAL_SANDBOX_MERCHANT_ID="test"
+)
+def test_callback_sanitizes_asgi_scope_before_return(prelaunch: bool) -> None:
     async def run() -> None:
         scope: HTTPScope = {
             "type": "http",
@@ -47,8 +50,8 @@ def test_callback_sanitizes_asgi_scope_before_return() -> None:
             "http_version": "1.1",
             "scheme": "https",
             "method": "GET",
-            "path": LIVE_RETURN_PATH,
-            "raw_path": LIVE_RETURN_PATH.encode(),
+            "path": BROWSER_RETURN_PATH,
+            "raw_path": BROWSER_RETURN_PATH.encode(),
             "query_string": f"checkout={CHECKOUT}&Authority={FOREIGN}&Status=OK".encode(),
             "headers": [(b"host", b"testserver")],
             "server": ("testserver", 443),
@@ -78,15 +81,30 @@ def test_callback_sanitizes_asgi_scope_before_return() -> None:
         assert headers[b"referrer-policy"] == b"no-referrer"
         assert scope["query_string"] == f"checkout={CHECKOUT}&status=OK".encode()
 
-    asyncio.run(run())
+    with override_settings(PRELAUNCH=prelaunch):
+        asyncio.run(run())
 
 
 @override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
 def test_unconfirmed_callback_leads_to_cancelled_view() -> None:
-    callback = Client().get(LIVE_RETURN_PATH, {"checkout": str(CHECKOUT), "status": "NOK"})
+    callback = Client().get(BROWSER_RETURN_PATH, {"checkout": str(CHECKOUT), "status": "NOK"})
     assert callback.status_code == 303
     assert callback["Location"] == f"/#bookings/checkout/{CHECKOUT}/cancelled"
-    assert Client().get(LIVE_RETURN_PATH)["Location"] == "/#bookings"
+    assert Client().get(BROWSER_RETURN_PATH)["Location"] == "/#bookings"
+
+
+@override_settings(PRELAUNCH=True, MOCK_STAGING=False, ZARINPAL_SANDBOX_MERCHANT_ID="test")
+def test_sandbox_callback_only_routes_appointments() -> None:
+    client = Client()
+    response = client.get(BROWSER_RETURN_PATH, {"checkout": str(CHECKOUT), "status": "NOK"})
+    assert response.status_code == 303
+    assert response["Location"] == f"/#bookings/checkout/{CHECKOUT}/cancelled"
+    assert response["Cache-Control"] == "no-store"
+    other = client.get(BROWSER_RETURN_PATH, {"learning_checkout": str(CHECKOUT), "status": "OK"})
+    assert other["Location"] == "/#bookings"
+    with override_settings(MOCK_STAGING=True):
+        disabled = client.get(BROWSER_RETURN_PATH, {"checkout": str(CHECKOUT), "status": "OK"})
+        assert disabled["Location"] == "/#bookings"
 
 
 @override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
@@ -101,10 +119,10 @@ def test_product_callback_has_its_own_return_and_cancellation(key: str, route: s
     client = Client()
     payload = {key: str(CHECKOUT)}
     for status, step in (("OK", "return"), ("NOK", "cancelled")):
-        response = client.get(LIVE_RETURN_PATH, payload | {"status": status})
+        response = client.get(BROWSER_RETURN_PATH, payload | {"status": status})
         assert response.status_code == 303
         assert response["Location"] == f"/#{route}/{CHECKOUT}/{step}"
         assert response["Referrer-Policy"] == "no-referrer"
-    assert client.get(LIVE_RETURN_PATH, payload | {"checkout": str(CHECKOUT)})["Location"] == (
+    assert client.get(BROWSER_RETURN_PATH, payload | {"checkout": str(CHECKOUT)})["Location"] == (
         "/#bookings"
     )

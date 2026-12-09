@@ -42,12 +42,13 @@ mock mode is on. Do not reuse a staging database as the launch database.
 ## ZarinPal sandbox checkout (SPEC-0017)
 
 With pre-launch enabled and mock staging off, set `ZARINPAL_SANDBOX_MERCHANT_ID` to a sandbox
-merchant UUID and `ZARINPAL_RETURN_URL` to the HTTPS root of this host. Restart the stack and use
+merchant UUID and `ZARINPAL_RETURN_URL` to the HTTPS root of this host. Apply the browser return
+location below before enabling appointment checkout. Restart the stack and use
 an invented account to exercise the sandbox redirect and verify an appointment. Verify that the
 health response reports `payment_sandbox: true`. The mode uses only ZarinPal's sandbox. Keep the
 merchant ID stable while testing outstanding checkouts.
 
-For the live gateway return, apply the exact `/api/payments/zarinpal/return` location from
+For the appointment sandbox and live gateway returns, apply the exact `/api/payments/zarinpal/return` location from
 `nginx-margin.conf`. Check that every proxy in front of it omits return query parameters from
 its access logs. ZarinPal adds its authority to the browser's return URL. The app discards
 that parameter before access logging and uses the stored authority for signed-in verification.

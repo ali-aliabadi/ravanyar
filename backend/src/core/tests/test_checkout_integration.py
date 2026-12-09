@@ -63,7 +63,7 @@ def test_checkout_uses_server_price_and_rejects_booking_around_hold(
     assert stored.authority_ct is not None
     assert AUTHORITY.encode() not in bytes(stored.authority_ct)
     assert stored.authority_index == blind_index(f"zarinpal-sandbox:authority:{AUTHORITY}")
-    assert sandbox == [(PRICE, f"{RETURN}?checkout={result['id']}")]
+    assert sandbox == [(PRICE, f"{RETURN}api/payments/zarinpal/return?checkout={result['id']}")]
     assert post("/api/bookings/checkouts", client, {"slot_id": later}).json() == result
     assert len(sandbox) == 1
     assert post("/api/bookings/checkouts", other, {"slot_id": later}).status_code == 409

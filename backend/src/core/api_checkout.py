@@ -87,8 +87,8 @@ class LivePaymentReconciliation(Schema):
     refund_requested_at: datetime | None = None
 
 
-@router.get(zarinpal.LIVE_RETURN_PATH.removeprefix("/api"), auth=None)
-def live_return(
+@router.get(zarinpal.BROWSER_RETURN_PATH.removeprefix("/api"), auth=None)
+def browser_return(
     request: HttpRequest,
     checkout: UUID | None = None,
     status: str | None = None,
@@ -104,7 +104,8 @@ def live_return(
         (marketplace_checkout, "/#marketplace/orders/live-payment"),
     )
     links = [(identity, path) for identity, path in routes if identity is not None]
-    if len(links) == 1 and zarinpal.live_enabled():
+    enabled = zarinpal.live_enabled() or (checkout is not None and zarinpal.enabled())
+    if len(links) == 1 and enabled:
         identity, path = links[0]
         step = "return" if status == "OK" else "cancelled"
         destination = f"{path}/{identity}/{step}"
