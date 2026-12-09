@@ -156,6 +156,14 @@ def test_case_list_is_limited_to_the_client_and_originating_therapist(
     assert get(f"{PATH}?status=shared", owner).json()["items"] == []
     accepted = get(f"{PATH}?status=accepted", owner).json()["items"]
     assert [row["id"] for row in accepted] == [first]
+    sent = get(f"{PATH}?direction=sent&status=accepted", sender).json()["items"]
+    assert [row["id"] for row in sent] == [first]
+    received = get(f"{PATH}?direction=received&status=accepted", recipient).json()["items"]
+    assert [row["id"] for row in received] == [first]
+    assert get(f"{PATH}?direction=sent", recipient).json()["items"] == []
+    assert get(f"{PATH}?direction=received", other_specialist).json()["items"] == []
+    assert get(f"{PATH}?direction=received", owner).status_code == 403
+    assert get(f"{PATH}?direction=other", sender).status_code == 422
     Referral.objects.filter(pk=second).update(expires_at=timezone.now() - timedelta(minutes=1))
     closed = get(f"{case}?status=closed", owner).json()["items"]
     assert [(row["id"], row["status"]) for row in closed] == [(second, "closed")]

@@ -100,9 +100,10 @@ def entries(
     response: HttpResponse,
     page: Page = 1,
     status: referrals.ListStatus | None = None,
+    direction: referrals.Direction | None = None,
 ) -> ReferralPage:
     response["Cache-Control"] = "no-store"
-    items, count = referrals.page(current(request).account, page, status)
+    items, count = referrals.page(current(request).account, page, status, direction)
     return ReferralPage(items=[ReferralEntry.model_validate(item) for item in items], count=count)
 
 

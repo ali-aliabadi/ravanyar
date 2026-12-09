@@ -60,6 +60,11 @@ class ListStatus(StrEnum):
     DECLINED = "declined"
 
 
+class Direction(StrEnum):
+    SENT = "sent"
+    RECEIVED = "received"
+
+
 @dataclass(frozen=True)
 class Entry:
     id: UUID
@@ -147,8 +152,20 @@ def _visible(actor: Account) -> QuerySet[Referral]:
     raise AccessDeniedError
 
 
-def page(actor: Account, number: int, status: ListStatus | None = None) -> tuple[list[Entry], int]:
-    return _page(_by_status(_visible(actor), status), actor, number)
+def page(
+    actor: Account,
+    number: int,
+    status: ListStatus | None = None,
+    direction: Direction | None = None,
+) -> tuple[list[Entry], int]:
+    rows = _visible(actor)
+    if direction is not None:
+        require_role(actor, Role.THERAPIST)
+        if direction == Direction.SENT:
+            rows = rows.filter(booking__slot__therapist=actor)
+        else:
+            rows = rows.filter(pk__in=active_referrals(actor).values("pk"))
+    return _page(_by_status(rows, status), actor, number)
 
 
 def case_page(
