@@ -1,6 +1,6 @@
 import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
 import { resourceLink } from "./explore.js";
-import { dayLabel, deadlineOptions } from "./planner-dates.js";
+import { dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES } from "./planner-dates.js";
 
 const MINE = "/me/exercises";
 const ASSIGNED = "/therapist/exercises";
@@ -68,17 +68,34 @@ async function renderExercises(view, { me }) {
   const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
     catalog.map((item) => h("option", { value: item.id }, item.title)));
   const due = h("select", { name: "due_on" });
-  deadlineOptions(due);
+  const repeat = h("input", { type: "checkbox" });
+  const days = h("input", { type: "number", min: 2, max: MAX_DAILY_OCCURRENCES, step: 1, required: true });
+  const countField = field("تعداد روزها", days);
+  function deadlineChoices(day) {
+    days.disabled = countField.hidden = !repeat.checked;
+    due.required = repeat.checked;
+    const span = repeat.checked ? Math.max(2, Math.min(MAX_DAILY_OCCURRENCES, Number(days.value) || 2)) - 1 : 0;
+    deadlineOptions(due, day, span);
+  }
+  repeat.addEventListener("change", () => {
+    days.value = repeat.checked ? "2" : "";
+    deadlineChoices(due.value);
+  });
+  days.addEventListener("change", () => deadlineChoices(due.value));
+  deadlineChoices("");
   resource.addEventListener("change", () => { text.required = !resource.value; });
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
   const form = h("form", { class: "stack" }, field("متن تمرین", text),
-    field("منبع آموزشی", resource), field("روز پایان مهلت (تهران)", due), h("div", {}, send));
+    field("منبع آموزشی", resource), field("روز پایان مهلت (تهران)", due),
+    h("div", { class: "checks" }, h("label", {}, repeat, "تکرار روزانه از مهلت انتخاب‌شده")),
+    countField, h("div", {}, send));
   const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", () => {
     choose();
     text.value = "";
     resource.value = "";
-    due.value = "";
+    repeat.checked = false;
+    deadlineChoices("");
     text.required = true;
     list.replaceChildren();
     busy(select, () => loadPage(1));
@@ -88,14 +105,19 @@ async function renderExercises(view, { me }) {
     const value = text.value.trim();
     const resourceId = resource.value;
     const deadline = due.value;
+    const occurrences = repeat.checked ? Number(days.value) : 1;
     if (!value && !resourceId) return;
     const target = path;
     busy(send, async () => {
-      await api("POST", target, { text: value, resource_id: resourceId || null, due_on: deadline || null });
+      await api("POST", target, { text: value, resource_id: resourceId || null,
+        due_on: deadline || null, repeat_days: occurrences });
       if (path !== target || !panel.isConnected) return;
       if (text.value.trim() === value) text.value = "";
       if (resource.value === resourceId) resource.value = "";
-      if (due.value === deadline) due.value = "";
+      if (due.value === deadline && (repeat.checked ? Number(days.value) : 1) === occurrences) {
+        repeat.checked = false;
+        deadlineChoices("");
+      }
       text.required = !resource.value;
       await loadPage(1);
     });

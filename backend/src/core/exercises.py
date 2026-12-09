@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from itertools import chain
 from typing import NotRequired, TypedDict
 from uuid import UUID
@@ -16,11 +16,13 @@ from core.access import Grant, authorize, seal, unseal
 from core.booking import SESSION
 from core.crypto import aad
 from core.editorial_resources import catalog, require_published
-from core.errors import NotFoundError, WrongStateError
+from core.errors import BadDeadlineError, NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
 from core.planner_dates import tehran_today, validate_deadline
 from core.resources import Resource, ResourceId
 from core.verification import require_role
+
+MAX_REPEAT_DAYS = 61
 
 
 class Payload(TypedDict):
@@ -120,9 +122,15 @@ def assign(
     text: str,
     resource_id: ResourceId | None = None,
     due_on: date | None = None,
+    *,
+    repeat_days: int = 1,
 ) -> UUID:
     booking = finished_session(therapist, booking_id)
     validate_deadline(due_on)
+    if not 1 <= repeat_days <= MAX_REPEAT_DAYS or (repeat_days > 1 and due_on is None):
+        raise BadDeadlineError
+    if due_on is not None:
+        validate_deadline(due_on + timedelta(days=repeat_days - 1))
     # Account deletion locks its account row before removing exercises.
     accounts = {
         account.pk: account
@@ -133,16 +141,19 @@ def assign(
     owner = accounts[booking.client_id]
     if not owner.is_active or not accounts[therapist.pk].is_active:
         raise NotFoundError
-    entry = Exercise(booking=booking)
     payload: Payload = {"text": text, "complete": False}
     if resource_id is not None:
         require_published(resource_id)
         payload["resource_id"] = resource_id
-    if due_on is not None:
-        payload["due_on"] = due_on.isoformat()
-    entry.payload_ct = _sealed(owner, entry, payload)
-    entry.save(force_insert=True)
-    return entry.pk
+    entries = []
+    for offset in range(repeat_days):
+        entry = Exercise(booking=booking)
+        if due_on is not None:
+            payload["due_on"] = (due_on + timedelta(days=offset)).isoformat()
+        entry.payload_ct = _sealed(owner, entry, payload)
+        entries.append(entry)
+    Exercise.objects.bulk_create(entries)
+    return entries[0].pk
 
 
 def _page(
