@@ -44,21 +44,22 @@ const card = (p) => h("article", { class: "card profile-card" },
 
 // `moving`: the id of the client's booking being moved to one of these times, or "".
 async function pickSlot(button, p, slot, moving, view, ctx) {
+  const demo = !moving && (ctx.mockStaging || (ctx.me.demo_appointment_checkout && p.fee_rial > 0));
   const book = async () => {
     await api("POST", moving ? `/bookings/${moving}/move` : "/bookings", { slot_id: slot.id });
-    flash = moving ? "جلسه جابه‌جا شد." : ctx.mockStaging
-      ? "پرداخت خیالی انجام شد و جلسه رزرو شد." : "جلسه رزرو شد.";
+    flash = moving ? "جلسه جابه‌جا شد." : demo
+      ? "جلسهٔ آزمایشی رزرو شد. مبلغی دریافت نشد." : "جلسه رزرو شد.";
     location.hash = "bookings";
   };
   if (!moving && (ctx.paymentLive || ctx.paymentSandbox)) return startAppointmentCheckout(button, p, slot, ctx.paymentLive);
-  if (ctx.mockStaging && !moving) return renderMockCheckout(view, p, slot, ctx.rerender, book);
+  if (demo) return renderMockCheckout(view, p, slot, ctx.rerender, book);
   const [title, verb] = moving ? ["جابه‌جایی جلسه", "جابه‌جایی"] : ["رزرو جلسه", "رزرو"];
   if (!await confirmAction(title, `جلسه با ${p.display_name}، ${when(slot.start_at)}؟`, verb)) return;
   await busy(button, book);
 }
 
 function renderMockCheckout(view, profile, slot, goBack, book) {
-  const title = h("h1", { id: "checkout-title", tabindex: -1 }, "صندوق خیالی روان‌یار");
+  const title = h("h1", { id: "checkout-title", tabindex: -1 }, "رزرو آزمایشی جلسه");
   const back = h("button", { class: "btn ghost", type: "button", onclick: goBack }, "بازگشت به زمان‌ها");
   const pay = h("button", {
     class: "btn primary", type: "button", onclick: async () => {
@@ -66,18 +67,16 @@ function renderMockCheckout(view, profile, slot, goBack, book) {
       try { await busy(pay, book); }
       finally { back.disabled = false; }
     },
-  }, "پرداخت آزمایشی و رزرو");
+  }, "تأیید و رزرو آزمایشی");
   view.replaceChildren(h("section", { class: "mock-checkout", "aria-labelledby": title.id },
     h("header", { class: "mock-checkout-head" },
-      h("div", {}, chip("محیط آزمایشی"), title, h("p", {}, "کیف پول خیالی‌تان آماده است.")),
-      h("span", { class: "mock-checkout-icon", "aria-hidden": "true" }, "✦")),
+      title),
     h("div", { class: "mock-checkout-body stack" },
       h("dl", { class: "rows" },
         h("div", {}, h("dt", {}, "جلسه"), h("dd", {}, profile.display_name)),
         h("div", {}, h("dt", {}, "زمان به وقت تهران"), h("dd", {}, when(slot.start_at))),
-        h("div", {}, h("dt", {}, "پرداخت‌کننده"), h("dd", {}, "مراجع آزمایشی")),
         h("div", {}, h("dt", {}, "مبلغ نمایشی"), h("dd", {}, toman(profile.fee_rial ?? 0)))),
-      h("p", { class: "mock-checkout-note" }, "هیچ پولی کم نمی‌شود. حتی قلک هم می‌تواند راحت بخوابد."),
+      h("p", { class: "mock-checkout-note" }, "برای این رزرو مبلغی دریافت نمی‌شود."),
       h("div", { class: "mock-checkout-actions" }, pay, back))));
   title.focus();
 }

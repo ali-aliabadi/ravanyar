@@ -71,6 +71,7 @@ class MeOut(Schema):
     name: str  # SPEC-0004: the first name a therapist the client books sees; "" when not set
     has_sandbox_receipts: bool
     has_live_receipts: bool = False
+    demo_appointment_checkout: bool = False
 
 
 class NameIn(Schema):
@@ -172,6 +173,7 @@ def me(request: HttpRequest, response: HttpResponse) -> MeOut:
         name=services.profile_name(account),
         has_sandbox_receipts=checkout.has_receipts(account, zarinpal.Mode.SANDBOX),
         has_live_receipts=checkout.has_receipts(account, zarinpal.Mode.LIVE),
+        demo_appointment_checkout=checkout.demo_available(account),
     )
 
 
