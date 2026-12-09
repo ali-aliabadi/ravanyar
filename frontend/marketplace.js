@@ -12,6 +12,8 @@ const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
 const SERVICES = "/professional-services";
 const REVIEW_SOURCES = { "": "ثبت نشده", website: "وب‌سایت ارائه‌دهنده", registry: "فهرست عمومی حرفه‌ای" };
+const SPONSOR_TOPICS = { parenting: "فرزندپروری", communication: "ارتباط و گفت‌وگو",
+  education: "آموزش و یادگیری", work: "محیط کار" };
 const options = (labels) => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
 const learningLink = (admin) => h("a", { class: "btn ghost small", href: "#marketplace/learning-packs" },
   admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار");
@@ -26,6 +28,7 @@ async function renderCatalog(view, client) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const mode = h("select", {}, h("option", { value: "" }, "همهٔ شیوه‌ها"), options(CONTACT_MODES));
+  const topic = sponsored && h("select", {}, h("option", { value: "" }, "همهٔ موضوع‌ها"), options(SPONSOR_TOPICS));
   const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
     services ? item.provider_listing_revision && h("div", { class: "stack" }, saveService(item), providerReport(item))
       : client && addToCart(item.id), !services), services ? "خدمتی با این فیلترها پیدا نشد." : undefined);
@@ -33,10 +36,12 @@ async function renderCatalog(view, client) {
     const filters = { ...baseFilters };
     if (kind.value) filters.kind = kind.value;
     if (services && mode.value) filters.mode = mode.value;
+    if (topic && topic.value) filters.sponsor_topic = topic.value;
     busy(event.currentTarget, () => load(1, filters));
   }
   kind.addEventListener("change", filter);
   mode.addEventListener("change", filter);
+  if (topic) topic.addEventListener("change", filter);
   const title = services ? "خدمات حرفه‌ای و خانواده" : sponsored ? "محصولات تبلیغاتی" : "فروشگاه روان‌یار";
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
     services || sponsored
@@ -46,8 +51,8 @@ async function renderCatalog(view, client) {
     learningLink(false), !services && sellerLink(false),
     services && h("a", { class: "btn ghost small", href: "#marketplace/services/saved" }, "خدمات ذخیره‌شده"),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
-    h("div", { class: services ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
-      services && field("شیوهٔ دریافت خدمت", mode)), list);
+    h("div", { class: services || topic ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
+      services && field("شیوهٔ دریافت خدمت", mode), topic && field("موضوع محصول تبلیغاتی", topic)), list);
   await load(1, baseFilters);
 }
 
@@ -140,12 +145,15 @@ async function renderAdministration(view) {
     field("وب‌سایت عمومی ارائه‌دهنده", provider), field("شیوهٔ دریافت خدمت", mode),
     field("محدودهٔ ارائهٔ خدمت", area));
   const sponsor = h("input", { type: "checkbox" });
+  const sponsorTopic = h("select", {}, h("option", { value: "" }, "بدون موضوع"), options(SPONSOR_TOPICS));
+  const topicField = field("موضوع محصول تبلیغاتی", sponsorTopic);
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small" }, "محصول تازه");
   const caption = h("summary", {}, "محصول تازه");
   const form = h("form", { class: "stack" }, field("نام محصول", title), field("توضیح", description),
     field("نام عمومی فروشنده یا ارائه‌دهنده", seller), field("گروه فهرست", kind), serviceFields, field("قیمت (ریال)", price),
-    h("div", { class: "checks" }, h("label", {}, sponsor, "محصول تبلیغاتی")), h("div", { class: "row" }, save, reset));
+    h("div", { class: "checks" }, h("label", {}, sponsor, "محصول تبلیغاتی")), topicField,
+    h("div", { class: "row" }, save, reset));
   const editor = h("details", { class: "card" }, caption, form);
   const reportsOnly = h("input", { type: "checkbox" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true),
@@ -157,8 +165,10 @@ async function renderAdministration(view) {
     provider.required = Object.hasOwn(SERVICE_KINDS, kind.value);
     serviceFields.hidden = !provider.required;
     serviceFields.disabled = !provider.required;
+    sponsorTopic.disabled = topicField.hidden = provider.required || !sponsor.checked;
   }
   kind.addEventListener("change", syncProvider);
+  sponsor.addEventListener("change", syncProvider);
   syncProvider();
 
   function draft(item) {
@@ -170,9 +180,10 @@ async function renderAdministration(view) {
     provider.value = item?.provider_url ?? "";
     mode.value = item?.service_mode ?? "";
     area.value = item?.service_area ?? "";
-    syncProvider();
     price.value = item?.price_rial ?? "";
     sponsor.checked = Boolean(item?.sponsored);
+    sponsorTopic.value = item?.sponsor_topic ?? "";
+    syncProvider();
     caption.textContent = item ? "ویرایش محصول" : "محصول تازه";
     editor.open = true;
     title.focus();
@@ -221,6 +232,7 @@ async function renderAdministration(view) {
     const id = editing;
     const payload = { title: title.value.trim(), description: description.value.trim(), seller_name: seller.value.trim(),
       kind: kind.value, price_rial: price.value === "" ? null : Number(price.value), sponsored: sponsor.checked,
+      sponsor_topic: sponsorTopic.disabled ? "" : sponsorTopic.value,
       provider_url: provider.required ? provider.value.trim() : null,
       service_mode: provider.required ? mode.value : "", service_area: provider.required ? area.value.trim() : "" };
     busy(save, async () => {

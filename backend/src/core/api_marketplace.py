@@ -12,7 +12,7 @@ from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_valida
 from core import catalog_sellers, marketplace, marketplace_cart
 from core.auth import current
 from core.models import CatalogProduct, CatalogSeller, ProductKind, SellerKind
-from core.models.catalog_product import ServiceMode
+from core.models.catalog_product import ServiceMode, SponsorTopic
 
 router = Router()
 
@@ -72,10 +72,13 @@ class CatalogIn(ProductIn):
     provider_url: HttpUrl | None = None
     service_mode: ServiceMode = ServiceMode.UNSPECIFIED
     service_area: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    sponsor_topic: SponsorTopic | None = None
 
     @model_validator(mode="after")
     def service_has_link(self) -> "CatalogIn":
         link = self.provider_url
+        if self.sponsor_topic and (not self.sponsored or self.kind in marketplace.SERVICE_KINDS):
+            raise ValueError("Choose a topic for a sponsored product.")
         if self.kind in marketplace.SERVICE_KINDS:
             if link is None or link.scheme != "https" or link.username or link.password:
                 raise ValueError("Use a public HTTPS provider page without embedded credentials")
@@ -115,6 +118,7 @@ class AdminProduct(ServiceOut):
     quality_reviewed_at: datetime | None
     quality_review_revision: str | None
     seller_profile_id: UUID | None
+    sponsor_topic: SponsorTopic
 
     resolve_provider_review_revision = staticmethod(marketplace.review_revision)
     resolve_quality_review_revision = staticmethod(marketplace.quality_review_revision)
@@ -196,8 +200,10 @@ def browse(
     kind: ProductKind | None = None,
     seller: UUID | None = None,
     sponsored: bool | None = None,
+    sponsor_topic: SponsorTopic | None = None,
 ) -> QuerySet[CatalogProduct]:
-    rows = marketplace.browse(kind, sponsored=sponsored).select_related("seller_profile")
+    rows = marketplace.browse(kind, sponsored=sponsored, sponsor_topic=sponsor_topic)
+    rows = rows.select_related("seller_profile")
     if seller is not None:
         rows = rows.filter(seller_profile_id=seller, seller_profile__published_at__isnull=False)
     return rows
@@ -239,13 +245,16 @@ def catalog(
 
 def _details(payload: CatalogIn) -> marketplace.Details:
     return marketplace.Details(
-        **payload.model_dump(exclude={"provider_url"}), provider_url=str(payload.provider_url or "")
+        **payload.model_dump(exclude={"provider_url", "sponsor_topic"}),
+        provider_url=str(payload.provider_url or ""),
     )
 
 
 @router.post("/admin/marketplace", response={201: ProductId})
 def create(request: HttpRequest, payload: CatalogIn) -> Status[ProductId]:
-    identity = marketplace.save(current(request).account, _details(payload))
+    identity = marketplace.save(
+        current(request).account, _details(payload), sponsor_topic=payload.sponsor_topic
+    )
     return Status(201, ProductId(id=identity))
 
 
@@ -311,7 +320,9 @@ def withdraw_seller(request: HttpRequest, identity: UUID) -> Status[None]:
 
 @router.put("/admin/marketplace/{identity}", response={204: None})
 def edit(request: HttpRequest, identity: UUID, payload: CatalogIn) -> Status[None]:
-    marketplace.save(current(request).account, _details(payload), identity)
+    marketplace.save(
+        current(request).account, _details(payload), identity, sponsor_topic=payload.sponsor_topic
+    )
     return Status(204, None)
 
 

@@ -23,6 +23,14 @@ class ServiceMode(models.TextChoices):
     BOTH = "both"
 
 
+class SponsorTopic(models.TextChoices):
+    NONE = ""
+    PARENTING = "parenting"
+    COMMUNICATION = "communication"
+    EDUCATION = "education"
+    WORK = "work"
+
+
 class CatalogProduct(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     title = models.CharField(max_length=120)
@@ -31,6 +39,7 @@ class CatalogProduct(models.Model):
     kind = models.CharField(max_length=12, choices=ProductKind.choices)
     price_rial = models.PositiveBigIntegerField(null=True)
     sponsored = models.BooleanField(default=False)
+    sponsor_topic = models.CharField(max_length=16, choices=SponsorTopic, blank=True, default="")
     provider_url = models.URLField(max_length=2048, blank=True)
     service_mode = models.CharField(
         max_length=9, choices=ServiceMode.choices, blank=True, default=""
@@ -48,6 +57,18 @@ class CatalogProduct(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = (
+            models.CheckConstraint(
+                condition=models.Q(sponsor_topic="")
+                | models.Q(
+                    sponsored=True,
+                    kind__in=(ProductKind.BOOK, ProductKind.COURSE, ProductKind.TOOL),
+                ),
+                name="marketplace_topic_requires_sponsored_product",
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)

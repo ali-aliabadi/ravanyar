@@ -19,7 +19,7 @@ from core.models import (
     ProviderListingReport,
     Role,
 )
-from core.models.catalog_product import ServiceMode
+from core.models.catalog_product import ServiceMode, SponsorTopic
 from core.verification import require_role
 
 SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
@@ -41,7 +41,11 @@ class Details:
 
 
 def browse(
-    kind: ProductKind | None, *, services: bool = False, sponsored: bool | None = None
+    kind: ProductKind | None,
+    *,
+    services: bool = False,
+    sponsored: bool | None = None,
+    sponsor_topic: SponsorTopic | None = None,
 ) -> QuerySet[CatalogProduct]:
     rows = CatalogProduct.objects.filter(published_at__isnull=False)
     rows = rows.filter(kind__in=SERVICE_KINDS) if services else rows.exclude(kind__in=SERVICE_KINDS)
@@ -49,6 +53,8 @@ def browse(
         rows = rows.filter(kind=kind)
     if sponsored is not None:
         rows = rows.filter(sponsored=sponsored)
+    if sponsor_topic:
+        rows = rows.filter(sponsored=True, sponsor_topic=sponsor_topic)
     return rows.order_by("-published_at", "-id")
 
 
@@ -75,11 +81,19 @@ def _lock(identity: UUID) -> CatalogProduct:
 
 
 @transaction.atomic
-def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID:
+def save(
+    admin: Account,
+    details: Details,
+    identity: UUID | None = None,
+    *,
+    sponsor_topic: SponsorTopic | None = None,
+) -> UUID:
     require_role(admin, Role.ADMIN)
     fields = asdict(details)
+    if not details.sponsored or details.kind in SERVICE_KINDS:
+        sponsor_topic = SponsorTopic.NONE
     if identity is None:
-        return CatalogProduct.objects.create(**fields).pk
+        return CatalogProduct.objects.create(**fields, sponsor_topic=sponsor_topic or "").pk
     product = _lock(identity)
     if product.published_at is not None:
         raise WrongStateError
@@ -94,6 +108,8 @@ def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID
         product.provider_reports.all().delete()
     if details.kind in SERVICE_KINDS:
         fields["seller_profile_id"] = None
+    if sponsor_topic is not None:
+        fields["sponsor_topic"] = sponsor_topic
     CatalogProduct.objects.filter(pk=identity).update(**fields)
     return product.pk
 
