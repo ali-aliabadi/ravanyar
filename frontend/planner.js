@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, download, faDay, faTime, field, h, tehranDay } from "./lib.js";
+import { api, busy, chip, confirmAction, download, fa, faDay, faTime, field, h, tehranDay } from "./lib.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
 
@@ -9,6 +9,16 @@ const STUDY_TEMPLATES = {
   questions: { title: "آماده‌کردن پرسش‌ها برای جلسهٔ آموزشی", cadence: "once", count: "" },
   review: { title: "مرور یادداشت‌های مطالعه", cadence: "weekly", count: 4 },
 };
+
+function seriesProgress(seriesId) {
+  const output = h("span", { class: "muted", role: "status" });
+  const show = h("button", { class: "btn ghost small", type: "button" }, "پیشرفت برنامهٔ تکراری");
+  show.addEventListener("click", () => busy(show, async () => {
+    const { completed, total } = await api("GET", `/me/planner/series/${encodeURIComponent(seriesId)}/progress`);
+    if (output.isConnected) output.textContent = `${fa(completed)} از ${fa(total)} کار انجام شده`;
+  }));
+  return h("div", { class: "row" }, show, output);
+}
 
 function calendarReminder(path) {
   const at = h("input", { type: "time", required: true });
@@ -175,7 +185,7 @@ async function renderPlanner(view) {
     }
   }
 
-  function taskRow(item) {
+  function taskRow(item, showSeries) {
     const path = `${PATH}/${encodeURIComponent(item.id)}`;
     const status = h("button", { class: "btn ghost small", type: "button" },
       item.complete ? "بازگرداندن به انجام‌نشده" : "انجام شد");
@@ -215,6 +225,7 @@ async function renderPlanner(view) {
         item.complete && chip("انجام‌شده", "ok")),
       item.due_on && h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
       h("div", { class: "row" }, status, edit, remove, stop),
+      showSeries && seriesProgress(item.series_id),
       !item.complete && item.due_on && item.due_on >= tehranDay(Date.now()) && calendarReminder(path)));
   }
 
@@ -231,8 +242,14 @@ async function renderPlanner(view) {
     page = number;
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
+    const seenSeries = new Set();
+    const rows = items.map((item) => {
+      const firstOccurrence = item.series_id && !seenSeries.has(item.series_id);
+      if (firstOccurrence) seenSeries.add(item.series_id);
+      return taskRow(item, firstOccurrence);
+    });
     listing.replaceChildren(...(agenda ? [agendaList(agenda)] : []),
-      items.length ? h("ul", { class: "docs" }, items.map(taskRow))
+      rows.length ? h("ul", { class: "docs" }, rows)
       : h("p", { class: "muted" }, week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
     h("div", { class: "row" }, number > 1 && go(number - 1, "صفحهٔ قبل"),
       number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")));

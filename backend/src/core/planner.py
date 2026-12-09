@@ -265,6 +265,14 @@ def delete(owner: Account, task_id: UUID) -> None:
         raise NotFoundError
 
 
+def series_progress(owner: Account, series_id: UUID) -> tuple[int, int]:
+    rows = list(_owned(owner).filter(series_id=series_id).only("id", "payload_ct", "series_id"))
+    if not rows:
+        raise NotFoundError
+    grant = authorize(owner, owner, Purpose.PLANNER)
+    return sum(_unseal(grant, owner, row)["complete"] for row in rows), len(rows)
+
+
 @transaction.atomic
 def stop_series(owner: Account, series_id: UUID) -> None:
     rows = _owned(owner).filter(series_id=series_id)

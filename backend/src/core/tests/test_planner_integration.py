@@ -80,12 +80,21 @@ def test_weekly_occurrences_keep_individual_completion_and_stop_safely(
     assert len({row["series_id"] for row in occurrences}) == 1
     series = occurrences[0]["series_id"]
     completion = f"{PATH}/{occurrences[1]['id']}/completion"
-    assert app.put(completion, {"complete": True}, JSON, **owner).status_code == 204
     stop = f"/api/me/planner/series/{series}"
+    progress = f"{stop}/progress"
+    initial = app.get(progress, **owner)
+    assert initial.status_code == 200 and initial["Cache-Control"] == "no-store"
+    assert initial.json() == {"completed": 0, "total": 3}
+    assert app.get(progress, **other).status_code == 404
+    assert app.put(completion, {"complete": True}, JSON, **owner).status_code == 204
+    assert app.get(progress, **owner).json() == {"completed": 1, "total": 3}
     assert app.delete(stop, **other).status_code == 404
     assert app.delete(stop, **owner).status_code == 204
     remaining = app.get(PATH, **owner).json()["items"]
     assert [(row["id"], row["complete"]) for row in remaining] == [(occurrences[1]["id"], True)]
+    assert app.get(progress, **owner).json() == {"completed": 1, "total": 1}
+    assert app.delete(f"{PATH}/{occurrences[1]['id']}", **owner).status_code == 204
+    assert app.get(progress, **owner).status_code == 404
 
 
 def test_daily_occurrences_respect_the_window_and_keep_their_cadence(
