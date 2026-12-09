@@ -55,6 +55,16 @@ const WORKS = [
     source: "رایکس‌موزیوم", url: "https://www.rijksmuseum.nl/en/collection/object/Self-portrait--72f97ac66c33f86b161cd51d62f7d365",
   },
   {
+    title: "گفت‌وگو دربارهٔ خودنگارهٔ ون‌گوگ", creator: "رایکس‌موزیوم، هلندی، ۳۷ دقیقه", theme: "identity", format: "پادکست",
+    reading: "این گفت‌وگوی موزه به خودنگارهٔ پاریس و تجربه‌های ون‌گوگ با رنگ و شیوهٔ نقاشی می‌پردازد. می‌توانید هنگام شنیدن، تصویر خودنگاره را کنار توضیح‌های موزه ببینید.",
+    prompts: [
+      "پیش از شنیدن، یک جزئیات از تصویر را یادداشت کنید. در گفت‌وگو چه نکته‌ای دربارهٔ آن پیدا کردید؟",
+      "اگر می‌خواستید خودتان را در تصویری معرفی کنید، چه جزئیاتی را انتخاب می‌کردید؟",
+    ],
+    source: "رایکس‌موزیوم", sourceAction: "شنیدن در",
+    url: "https://www.rijksmuseum.nl/en/story/zelfportret-van-vincent-van-gogh",
+  },
+  {
     title: "یک هفته", creator: "باستر کیتون و ادی کلاین، ۱۹۲۰", theme: "setbacks", format: "فیلم کوتاه",
     reading: "یک زوج جوان می‌خواهند با قطعه‌های آماده خانه بسازند، اما نتیجه با نقشهٔ اولیه فرق دارد. فیلم از راه کمدی نشان می‌دهد هر تلاش چه فرصت تازه‌ای می‌سازد و چه زمانی تغییر نقشه به ادامهٔ کار کمک می‌کند.",
     prompts: [
@@ -98,7 +108,7 @@ export function renderArts(view, theme) {
       work.prompts && h("details", {}, h("summary", {}, "پرسش‌های گفت‌وگو"),
         h("ul", {}, work.prompts.map((prompt) => h("li", {}, prompt)))),
       h("div", {}, h("a", { class: "btn ghost small", href: work.url, target: "_blank",
-        rel: "noopener noreferrer" }, `دیدن اثر در ${work.source}`)))));
+        rel: "noopener noreferrer" }, `${work.sourceAction ?? "دیدن اثر در"} ${work.source}`)))));
   }
   choice.addEventListener("change", () => {
     history.replaceState(history.state, "", choice.value ? `${ARTS_HASH}/${choice.value}` : ARTS_HASH);
