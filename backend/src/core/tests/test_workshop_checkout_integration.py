@@ -5,6 +5,7 @@ import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
 
+from core import zarinpal
 from core.crypto import blind_index
 from core.models import Account, Role, WorkshopCheckout, WorkshopRegistration
 from core.tests.conftest import bearer, make_phone
@@ -20,6 +21,7 @@ PRICE = 120_000
 AUTHORITY = "S" + "r" * 35
 RETURN = "https://ravanyar.example/"
 REFERENCE = "871234"
+MERCHANT = "00000000-0000-0000-0000-000000000202"
 
 
 def listing(sign_in: Callable[..., str]) -> tuple[str, str, str, str, dict[str, object]]:
@@ -58,11 +60,13 @@ def test_workshop_checkout_holds_exact_offer_and_confirms_one_private_seat(
     organizer, buyer, other, _, quote = listing(sign_in)
     calls: list[tuple[int, str]] = []
 
-    def request(amount: int, callback: str) -> str:
+    def request(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         calls.append((amount, callback))
         return AUTHORITY
 
-    def verify(amount: int, authority: str) -> str:
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         assert (amount, authority) == (PRICE, AUTHORITY)
         return REFERENCE
 
@@ -111,10 +115,10 @@ def test_expired_or_withdrawn_checkout_can_never_overbook(
 ) -> None:
     organizer, buyer, other, publish, quote = listing(sign_in)
     authorities = iter((AUTHORITY, "S" + "z" * 35))
-    monkeypatch.setattr("core.zarinpal.request_payment", lambda *_args: next(authorities))
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_args, mode: next(authorities))
     monkeypatch.setattr(
         "core.zarinpal.verify_payment",
-        lambda _amount, authority: REFERENCE if authority == AUTHORITY else "871235",
+        lambda _amount, authority, *, mode: REFERENCE if authority == AUTHORITY else "871235",
     )
     first = post(PATH, buyer, quote).json()["id"]
     expiry = WorkshopCheckout.objects.get(pk=first).expires_at
@@ -136,8 +140,8 @@ def test_only_admins_acknowledge_unmatched_workshop_payments(
     admin_phone = make_phone(907)
     admin = sign_in(admin_phone)
     Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
-    monkeypatch.setattr("core.zarinpal.request_payment", lambda *_args: AUTHORITY)
-    monkeypatch.setattr("core.zarinpal.verify_payment", lambda *_args: REFERENCE)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_args, mode: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_args, mode: REFERENCE)
     identity = post(PATH, buyer, quote).json()["id"]
     path = f"{PATH}/{identity}"
     queue = "/api/admin/workshop-payment-reviews"
@@ -161,3 +165,67 @@ def test_only_admins_acknowledge_unmatched_workshop_payments(
         assert get(queue, admin).json()["items"] == []
         assert get(path, admin).status_code == 403
         assert not WorkshopRegistration.objects.exists()
+
+
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID=MERCHANT,
+    ZARINPAL_LIVE_RETURN_URL=f"{RETURN}api/payments/zarinpal/return",
+    ZARINPAL_LIVE_WORKSHOP_CHECKOUT=True,
+)
+def test_live_workshop_pins_the_quote_merchant_and_capacity(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, buyer, other, _, quote = listing(sign_in)
+    live_authority = "A" + "r" * 35
+    requested: list[str] = []
+    checked: list[str] = []
+
+    def request(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert (amount, mode) == (PRICE, zarinpal.Mode.LIVE)
+        requested.append(callback)
+        return live_authority
+
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str:
+        assert (amount, authority, mode) == (PRICE, live_authority, zarinpal.Mode.LIVE)
+        checked.append(authority)
+        return REFERENCE
+
+    monkeypatch.setattr(zarinpal, "request_payment", request)
+    monkeypatch.setattr(zarinpal, "verify_payment", verify)
+    with override_settings(PRELAUNCH=True):
+        assert post(PATH, buyer, quote).status_code == 409
+    assert post(PATH, buyer, quote | {"amount": PRICE + 1}).status_code == 409
+    assert post(PATH, buyer, quote | {"version": "stale"}).status_code == 422
+    assert requested == [] and not WorkshopCheckout.objects.exists()
+    started = post(PATH, buyer, quote)
+    assert started.status_code == 201
+    payment = started.json()
+    identity = payment["id"]
+    receipt = f"{PATH}/{identity}"
+    assert payment["payment_url"] == zarinpal.payment_url(live_authority, mode=zarinpal.Mode.LIVE)
+    assert requested == [f"{RETURN}api/payments/zarinpal/return?workshop_checkout={identity}"]
+    row = WorkshopCheckout.objects.get(pk=identity)
+    assert row.gateway_mode == "live" and row.gateway_account_index
+    assert MERCHANT not in row.gateway_account_index
+    assert post(PATH, buyer, quote).json() == payment
+    assert post(PATH, other, quote).status_code == 409
+    assert post(f"{receipt}/verify", other).status_code == 404
+    with override_settings(ZARINPAL_LIVE_MERCHANT_ID="another-merchant"):
+        assert post(PATH, buyer, quote).status_code == 409
+        assert post(f"{receipt}/verify", buyer).status_code == 503
+    assert checked == [] and len(requested) == 1
+    with override_settings(ZARINPAL_LIVE_WORKSHOP_CHECKOUT=False):
+        assert post(PATH, buyer, quote).status_code == 409
+        verified = post(f"{receipt}/verify", buyer).json()
+        assert (verified["status"], verified["gateway_mode"], verified["reference"]) == (
+            "booked",
+            "live",
+            REFERENCE,
+        )
+    assert get(PATH, buyer).json()["items"][0]["gateway_mode"] == "live"
+    (seat,) = WorkshopRegistration.objects.all()
+    assert seat.client_id == row.client_id and seat.participation_version == PARTICIPATION_VERSION
+    assert post(f"{receipt}/verify", buyer).json() == verified
+    assert checked == [live_authority]

@@ -1,11 +1,9 @@
-"""Seat holds and private receipts for pre-launch workshop checkout."""
+"""Seat holds and private receipts for workshop checkout."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
 from uuid import UUID
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
 from django.db.models.functions import Coalesce
@@ -43,6 +41,7 @@ class Receipt:
     reference: str | None
     expires_at: datetime
     reviewed_at: datetime | None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 def _active_buyer(identity: UUID) -> Account:
@@ -69,7 +68,7 @@ def _seal(row: WorkshopCheckout, field: str, value: str) -> bytes:
 
 
 @transaction.atomic
-def _hold(client: Account, quote: Quote) -> tuple[WorkshopCheckout, bool]:
+def _hold(client: Account, quote: Quote, mode: zarinpal.Mode) -> tuple[WorkshopCheckout, bool]:
     buyer = _active_buyer(client.pk)
     workshop = _published_workshop(quote.workshop_id)
     now = timezone.now()
@@ -87,10 +86,18 @@ def _hold(client: Account, quote: Quote) -> tuple[WorkshopCheckout, bool]:
         raise WrongStateError
     holds = workshops.checkout_holds(now).filter(workshop=workshop)
     hold = holds.filter(client=buyer).first()
+    gateway_account = zarinpal.account_fingerprint(mode)
     if hold is not None:
-        if hold.authority_ct is None:
+        if (
+            hold.authority_ct is None
+            or hold.gateway_mode != mode
+            or hold.gateway_account_index != gateway_account
+            or hold.participation_version != quote.version
+        ):
             raise WrongStateError
         hold.client = buyer
+        if _amount(hold) != quote.amount:
+            raise WrongStateError
         return hold, False
     if seats.count() + holds.count() >= workshop.capacity:
         raise WorkshopFullError
@@ -101,6 +108,8 @@ def _hold(client: Account, quote: Quote) -> tuple[WorkshopCheckout, bool]:
         participation_version=quote.version,
         participation_at=now,
         expires_at=min(now + HOLD, workshop.start_at),
+        gateway_mode=mode,
+        gateway_account_index=gateway_account,
     )
     row.amount_ct = _seal(row, "amount", str(quote.amount))
     row.save(force_insert=True)
@@ -119,22 +128,23 @@ def _store_authority(row: WorkshopCheckout, authority: str) -> None:
     row.save(update_fields=["authority_ct"])
 
 
-def start(client: Account, quote: Quote) -> tuple[UUID, int, str]:
+def start(client: Account, quote: Quote) -> tuple[WorkshopCheckout, str]:
     require_role(client, Role.CLIENT)
-    if not zarinpal.enabled():
+    mode = zarinpal.workshop_mode()
+    if mode is None:
         raise WrongStateError
-    row, created = _hold(client, quote)
+    row, created = _hold(client, quote, mode)
     if not created:
         assert row.authority_ct is not None
-        return row.pk, quote.amount, _read(row, "authority", bytes(row.authority_ct))
-    callback = f"{settings.ZARINPAL_RETURN_URL}?{urlencode({'workshop_checkout': row.pk})}"
+        return row, _read(row, "authority", bytes(row.authority_ct))
+    callback = zarinpal.return_url(mode, "workshop_checkout", row.pk)
     try:
-        authority = zarinpal.request_payment(quote.amount, callback)
+        authority = zarinpal.request_payment(quote.amount, callback, mode=mode)
     except PaymentUnavailableError:
         WorkshopCheckout.objects.filter(pk=row.pk).update(status=CheckoutStatus.FAILED)
         raise
     _store_authority(row, authority)
-    return row.pk, quote.amount, authority
+    return row, authority
 
 
 def history(client: Account) -> QuerySet[WorkshopCheckout]:
@@ -160,7 +170,7 @@ def _finalize(row: WorkshopCheckout, amount: int, reference: str) -> WorkshopChe
     if current.status != CheckoutStatus.PENDING:
         return current
     current.reference_ct = _seal(current, "reference", reference)
-    current.reference_index = blind_index(f"workshop-sandbox:reference:{reference}")
+    current.reference_index = blind_index(f"workshop-{current.gateway_mode}:reference:{reference}")
     current.verified_at = timezone.now()
     current.status = CheckoutStatus.REVIEW
     if (
@@ -168,6 +178,7 @@ def _finalize(row: WorkshopCheckout, amount: int, reference: str) -> WorkshopChe
         and workshop.published_at == current.publication
         and workshop.price_rial == amount
         and current.expires_at > current.verified_at
+        and workshop.registrations.filter(cancelled_at=None).count() < workshop.capacity
     ):
         seat = workshop.registrations.filter(client=owner).first()
         if seat is None or seat.cancelled_at is not None:
@@ -188,7 +199,13 @@ def _receipt(row: WorkshopCheckout, amount: int) -> Receipt:
         _read(row, "reference", bytes(row.reference_ct)) if row.reference_ct is not None else None
     )
     return Receipt(
-        row.pk, CheckoutStatus(row.status), amount, reference, row.expires_at, row.reviewed_at
+        row.pk,
+        CheckoutStatus(row.status),
+        amount,
+        reference,
+        row.expires_at,
+        row.reviewed_at,
+        zarinpal.Mode(row.gateway_mode),
     )
 
 
@@ -199,12 +216,15 @@ def receipt(client: Account, identity: UUID) -> Receipt:
 
 def verify(client: Account, identity: UUID) -> Receipt:
     row = _own(client, identity)
-    if not zarinpal.enabled():
+    if not (zarinpal.enabled() or zarinpal.live_enabled()):
         raise WrongStateError
     amount = _amount(row)
     if row.status == CheckoutStatus.PENDING and row.authority_ct is not None:
+        mode = zarinpal.Mode(row.gateway_mode)
+        if not zarinpal.can_verify(mode, row.gateway_account_index):
+            raise PaymentUnavailableError
         authority = _read(row, "authority", bytes(row.authority_ct))
-        reference = zarinpal.verify_payment(amount, authority)
+        reference = zarinpal.verify_payment(amount, authority, mode=mode)
         if reference is not None:
             row = _finalize(row, amount, reference)
     return _receipt(row, amount)

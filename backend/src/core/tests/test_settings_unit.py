@@ -141,12 +141,22 @@ LIVE_RETURN = "https://example.test/api/payments/zarinpal/return"
 LIVE_MERCHANT = "00000000-0000-4000-8000-000000000174"
 
 
-def test_live_zarinpal_opens_only_after_launch_configuration(prod_env: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "ZARINPAL_LIVE_BOOKING_CHECKOUT",
+        "ZARINPAL_LIVE_LEARNING_CHECKOUT",
+        "ZARINPAL_LIVE_WORKSHOP_CHECKOUT",
+    ],
+)
+def test_live_zarinpal_opens_only_after_launch_configuration(
+    prod_env: pytest.MonkeyPatch, flag: str
+) -> None:
     prod_env.setattr("config.settings.base.CONSENT_VERSIONS", FINAL)
     prod_env.setenv("ZARINPAL_LIVE_MERCHANT_ID", LIVE_MERCHANT)
     prod_env.setenv("ZARINPAL_LIVE_RETURN_URL", LIVE_RETURN)
-    prod_env.setenv("ZARINPAL_LIVE_BOOKING_CHECKOUT", "1")
-    assert load_prod().ZARINPAL_LIVE_BOOKING_CHECKOUT
+    prod_env.setenv(flag, "1")
+    assert getattr(load_prod(), flag) is True
     prod_env.setenv("RAVANYAR_PRELAUNCH", "1")
     with pytest.raises(ImproperlyConfigured, match="pre-launch"):
         load_prod()

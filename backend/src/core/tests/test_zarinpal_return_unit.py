@@ -26,6 +26,11 @@ def test_return_query_discards_untrusted_fields_and_ambiguity() -> None:
     )
     assert _checkout_return_query(f"checkout=&{learning}".encode()) == b""
     assert _checkout_return_query(f"{learning}&learning_checkout=".encode()) == b""
+    workshop = f"workshop_checkout={CHECKOUT}&Authority={FOREIGN}&Status=OK"
+    assert _checkout_return_query(workshop.encode()) == (
+        f"workshop_checkout={CHECKOUT}&status=OK".encode()
+    )
+    assert _checkout_return_query(f"{learning}&{workshop}".encode()) == b""
 
 
 @override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
@@ -80,13 +85,20 @@ def test_unconfirmed_callback_leads_to_cancelled_view() -> None:
 
 
 @override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")
-def test_learning_callback_has_its_own_return_and_cancellation() -> None:
+@pytest.mark.parametrize(
+    ("key", "route"),
+    [
+        ("learning_checkout", "marketplace/learning-packs/purchases"),
+        ("workshop_checkout", "workshops/payments"),
+    ],
+)
+def test_product_callback_has_its_own_return_and_cancellation(key: str, route: str) -> None:
     client = Client()
-    payload = {"learning_checkout": str(CHECKOUT)}
+    payload = {key: str(CHECKOUT)}
     for status, step in (("OK", "return"), ("NOK", "cancelled")):
         response = client.get(LIVE_RETURN_PATH, payload | {"status": status})
         assert response.status_code == 303
-        assert response["Location"] == f"/#marketplace/learning-packs/purchases/{CHECKOUT}/{step}"
+        assert response["Location"] == f"/#{route}/{CHECKOUT}/{step}"
         assert response["Referrer-Policy"] == "no-referrer"
     assert client.get(LIVE_RETURN_PATH, payload | {"checkout": str(CHECKOUT)})["Location"] == (
         "/#bookings"

@@ -93,14 +93,19 @@ def live_return(
     checkout: UUID | None = None,
     status: str | None = None,
     learning_checkout: UUID | None = None,
+    workshop_checkout: UUID | None = None,
 ) -> HttpResponse:
     destination = "/#bookings"
-    if zarinpal.live_enabled():
+    routes = (
+        (checkout, "/#bookings/checkout"),
+        (learning_checkout, "/#marketplace/learning-packs/purchases"),
+        (workshop_checkout, "/#workshops/payments"),
+    )
+    links = [(identity, path) for identity, path in routes if identity is not None]
+    if len(links) == 1 and zarinpal.live_enabled():
+        identity, path = links[0]
         step = "return" if status == "OK" else "cancelled"
-        if checkout is not None and learning_checkout is None:
-            destination += f"/checkout/{checkout}/{step}"
-        elif learning_checkout is not None and checkout is None:
-            destination = f"/#marketplace/learning-packs/purchases/{learning_checkout}/{step}"
+        destination = f"{path}/{identity}/{step}"
     response = HttpResponseRedirect(destination, status=303)
     response["Cache-Control"] = "no-store"
     response["Referrer-Policy"] = "no-referrer"

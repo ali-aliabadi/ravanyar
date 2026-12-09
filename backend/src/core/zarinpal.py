@@ -4,6 +4,8 @@ import json
 import re
 from enum import StrEnum
 from http.client import HTTPException, HTTPSConnection
+from urllib.parse import urlencode
+from uuid import UUID
 
 from django.conf import settings
 
@@ -49,6 +51,10 @@ def learning_pack_mode() -> Mode | None:
     return _checkout_mode(settings.ZARINPAL_LIVE_LEARNING_CHECKOUT)
 
 
+def workshop_mode() -> Mode | None:
+    return _checkout_mode(settings.ZARINPAL_LIVE_WORKSHOP_CHECKOUT)
+
+
 def _checkout_mode(allow_live: bool) -> Mode | None:
     if live_enabled() and allow_live and settings.ZARINPAL_LIVE_RETURN_URL:
         return Mode.LIVE
@@ -59,6 +65,17 @@ def account_fingerprint(mode: Mode) -> str:
     if mode == Mode.LIVE:
         return blind_index(f"zarinpal-live:merchant:{settings.ZARINPAL_LIVE_MERCHANT_ID}")
     return ""
+
+
+def can_verify(mode: Mode, account_index: str) -> bool:
+    if mode == Mode.SANDBOX:
+        return enabled()
+    return live_enabled() and account_index == account_fingerprint(mode)
+
+
+def return_url(mode: Mode, checkout_key: str, identity: UUID) -> str:
+    base = settings.ZARINPAL_LIVE_RETURN_URL if mode == Mode.LIVE else settings.ZARINPAL_RETURN_URL
+    return f"{base}?{urlencode({checkout_key: identity})}"
 
 
 def _request(operation: str, payload: dict[str, int | str], *, mode: Mode) -> dict[str, object]:
