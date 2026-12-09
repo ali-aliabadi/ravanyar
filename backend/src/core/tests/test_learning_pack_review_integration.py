@@ -215,6 +215,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         "rights_basis": "original",
         "audio_id": "listening-cues-v1",
         "video_id": "visual-cues-v1",
+        "arts_topic": "emotion",
         "free_access": not paid,
     }
     if paid:
@@ -225,6 +226,9 @@ def test_reviewed_pack_media_follows_access_and_edition(
     reviewer_draft = f"{INBOX}/{identity}"
     publish = f"{pack}/publish"
     access = f"/api/learning-packs/{identity}/access"
+    related = "/api/learning-packs?arts_topic=emotion"
+    assert not http.get(related, **learner).json()["items"]
+    assert http.get("/api/learning-packs?arts_topic=unlisted", **learner).status_code == 422
 
     def approve(*, downloads: bool) -> None:
         revision = http.get(review, **admin).json()["revision"]
@@ -248,6 +252,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert http.get(f"{reviewer_draft}/audio", **reviewer).status_code == 404
     assert "audio_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
     assert "video_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
+    assert [item["id"] for item in http.get(related, **learner).json()["items"]] == [identity]
     if paid:
         purchases = "/api/me/learning-pack-purchases"
         offer = {"pack_id": identity, "edition": 1, "expected_amount": 250000}
@@ -267,6 +272,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         worksheet_url = f"{access}/worksheet?edition=1"
         assert "audio_id" not in http.get(lesson, **learner).json()
         assert "video_id" not in http.get(lesson, **learner).json()
+        assert "arts_topic" not in http.get(lesson, **learner).json()
         assert http.get(url, **learner).status_code == 404
         assert http.get(video_url, **learner).status_code == 404
         assert http.get(worksheet_url, **learner).status_code == 404
@@ -280,6 +286,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert "no-store" in played["Cache-Control"]
     assert http.get(video_url).status_code == 401
     assert http.get(lesson, **learner).json()["video_id"] == "visual-cues-v1"
+    assert http.get(lesson, **learner).json()["arts_topic"] == "emotion"
     played_video = http.get(video_url, **learner)
     assert played_video.status_code == 200 and played_video.content[4:8] == b"ftyp"
     assert played_video["Content-Type"] == "video/mp4"
@@ -308,16 +315,20 @@ def test_reviewed_pack_media_follows_access_and_edition(
         "audio_id": "listening-pauses-v1",
         "video_id": "",
         "worksheet_download_allowed": False,
+        "arts_topic": "grief",
     }
     assert http.put(pack, update, JSON, **admin).status_code == 204
     assert http.post(publish, **admin).status_code == 409
     approve(downloads=False)
     assert http.post(publish, **admin).status_code == 204
+    assert not http.get(related, **learner).json()["items"]
     if paid:
+        assert http.get(lesson, **learner).json()["arts_topic"] == "emotion"
         assert http.get(url, **learner).content == played.content
         assert http.get(video_url, **learner).content == played_video.content
         assert http.get(worksheet_url, **learner).content == worksheet.content
     else:
+        assert http.get(lesson, **learner).json()["arts_topic"] == "grief"
         assert http.get(url, **learner).status_code == 404
         assert http.get(video_url, **learner).status_code == 404
         assert http.get(f"{access}/video?edition=2", **learner).status_code == 404

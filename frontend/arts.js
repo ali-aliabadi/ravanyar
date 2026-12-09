@@ -1,7 +1,15 @@
 import { chip, field, h } from "./lib.js";
 
 export const ARTS_HASH = "#explore/arts";
-const THEMES = { relationships: "روابط", grief: "سوگ", emotion: "هیجان", setbacks: "رویارویی با ناکامی" };
+export const ARTS_TOPICS = Object.freeze({
+  relationships: "روابط", grief: "سوگ", emotion: "هیجان", setbacks: "رویارویی با ناکامی",
+});
+
+export function artsTopicLink(topic) {
+  return Object.hasOwn(ARTS_TOPICS, topic) && h("a", {
+    class: "btn ghost small", href: `${ARTS_HASH}/${topic}`,
+  }, `هنر و روان‌شناسی · ${ARTS_TOPICS[topic]}`);
+}
 const WORKS = [
   {
     title: "هدیهٔ مغان", creator: "او. هنری", theme: "relationships", format: "داستان کوتاه",
@@ -39,13 +47,17 @@ const WORKS = [
 
 export function renderArts(view, theme) {
   const choice = h("select", {}, h("option", { value: "" }, "همهٔ موضوع‌ها"),
-    Object.entries(THEMES).map(([value, label]) => h("option", { value }, label)));
-  if (Object.hasOwn(THEMES, theme)) choice.value = theme;
+    Object.entries(ARTS_TOPICS).map(([value, label]) => h("option", { value }, label)));
+  if (Object.hasOwn(ARTS_TOPICS, theme)) choice.value = theme;
   const formats = [...new Set(WORKS.map((work) => work.format))];
   const format = h("select", {}, h("option", { value: "" }, "همهٔ نوع‌ها"),
     formats.map((value) => h("option", { value }, value)));
   const collection = h("section", { class: "directory-grid", "aria-live": "polite" });
+  const related = h("a", { class: "btn ghost small" });
   function filter() {
+    related.hidden = !choice.value;
+    related.href = `#marketplace/learning-packs/topics/${choice.value}`;
+    related.textContent = choice.value ? `بسته‌های آموزشی · ${ARTS_TOPICS[choice.value]}` : "";
     const selected = WORKS.filter((work) => (!choice.value || work.theme === choice.value)
       && (!format.value || work.format === format.value));
     if (!selected.length) {
@@ -54,7 +66,7 @@ export function renderArts(view, theme) {
     }
     collection.replaceChildren(...selected.map((work) => h("article", { class: "card stack" },
       h("div", {}, h("h2", {}, work.title), h("small", { class: "muted" }, `${work.creator}، ${work.format}`)),
-      h("div", {}, chip(THEMES[work.theme])), h("p", {}, work.reading),
+      h("div", {}, chip(ARTS_TOPICS[work.theme])), h("p", {}, work.reading),
       work.prompts && h("details", {}, h("summary", {}, "پرسش‌های گفت‌وگو"),
         h("ul", {}, work.prompts.map((prompt) => h("li", {}, prompt)))),
       h("div", {}, h("a", { class: "btn ghost small", href: work.url, target: "_blank",
@@ -67,6 +79,6 @@ export function renderArts(view, theme) {
   format.addEventListener("change", filter);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "هنر و روان‌شناسی"),
     h("a", { href: "#explore", class: "btn ghost small" }, "بازگشت به اکسپلور")),
-    h("div", { class: "card row" }, field("موضوع", choice), field("نوع اثر", format)), collection);
+    h("div", { class: "card row" }, field("موضوع", choice), field("نوع اثر", format), related), collection);
   filter();
 }

@@ -1,6 +1,7 @@
 import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination, toast } from "./lib.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
 import { packAudio, packVideo } from "./learning-pack-media.js";
+import { artsTopicLink } from "./arts.js";
 
 const PATH = "/me/learning-pack-purchases";
 export const PACK_PURCHASES = "#marketplace/learning-packs/purchases";
@@ -111,6 +112,7 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
         lesson.worksheet_download_allowed && `${path}/lesson/worksheet`),
       packAudio(lesson.audio_id, `${path}/lesson/audio`),
       packVideo(lesson.video_id, `${path}/lesson/video`),
+      artsTopicLink(lesson.arts_topic),
       completionControl(path, lesson.completed_at, true));
     return;
   }

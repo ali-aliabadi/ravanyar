@@ -1,6 +1,7 @@
 import { api, busy, chip, confirmAction, field, h } from "./lib.js";
 import { listingPanel } from "./catalog-listing.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
+import { artsTopicLink } from "./arts.js";
 import { leaveLearningPackMedia, packAudio, packVideo } from "./learning-pack-media.js";
 
 export const REVIEW_HASH = "#marketplace/learning-packs/reviews";
@@ -94,6 +95,7 @@ export async function renderPackReviews(view, identity) {
       h("p", { class: "learning-text", dir: "auto" }, draft.lesson_text),
       worksheetPanel(draft.worksheet_text), packAudio(draft.audio_id, `${path}/audio`),
       packVideo(draft.video_id, `${path}/video`),
+      artsTopicLink(draft.arts_topic),
       draft.worksheet_download_allowed && h("small", {}, "این نسخه اجازهٔ دانلود کاربرگ را می‌دهد."),
       chip(LABELS[draft.review_status]),
       h("div", { class: "row" }, action(true, "تأیید محتوا"), action(false, "درخواست اصلاح"))));

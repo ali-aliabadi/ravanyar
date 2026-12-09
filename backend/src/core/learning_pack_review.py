@@ -53,6 +53,8 @@ def _revision(pack: LearningPack) -> str:
         values.append({"audio_id": pack.audio_id})
     if pack.video_id:
         values.append({"video_id": pack.video_id})
+    if pack.arts_topic:
+        values.append({"arts_topic": pack.arts_topic})
     return blind_index(f"learning-pack-review:{pack.pk}:{json.dumps(values)}")
 
 
@@ -138,7 +140,7 @@ def decide(reviewer: Account, identity: UUID, revision: str, *, approved: bool) 
 
 def require_for_publication(pack: LearningPack) -> None:
     if not pack.review_revision and not (
-        pack.audio_id or pack.video_id or pack.worksheet_download_allowed
+        pack.audio_id or pack.video_id or pack.worksheet_download_allowed or pack.arts_topic
     ):
         return
     if (

@@ -41,6 +41,7 @@ class ReviewableDraft(DraftRow):
     worksheet_download_allowed: bool = False
     audio_id: str = ""
     video_id: str = ""
+    arts_topic: str = ""
     review_revision: str
 
 

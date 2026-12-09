@@ -24,6 +24,14 @@ class PackVideo(models.TextChoices):
     VISUAL_CUES = "visual-cues-v1"
 
 
+class PackArtsTopic(models.TextChoices):
+    NONE = ""
+    RELATIONSHIPS = "relationships"
+    GRIEF = "grief"
+    EMOTION = "emotion"
+    SETBACKS = "setbacks"
+
+
 class LearningPack(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     title = models.CharField(max_length=120)
@@ -36,6 +44,7 @@ class LearningPack(models.Model):
     worksheet_download_allowed = models.BooleanField(default=False)
     audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
+    arts_topic = models.CharField(max_length=16, choices=PackArtsTopic, blank=True, default="")
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
     free_access_days = models.PositiveSmallIntegerField(null=True)
@@ -108,6 +117,7 @@ class LearningPackEdition(models.Model):
     worksheet_download_allowed = models.BooleanField(default=False)
     audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
+    arts_topic = models.CharField(max_length=16, choices=PackArtsTopic, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
