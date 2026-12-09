@@ -47,6 +47,8 @@ def _revision(pack: LearningPack) -> str:
     ]
     if pack.worksheet_text:
         values.append(pack.worksheet_text)
+    if pack.worksheet_download_allowed:
+        values.append({"worksheet_download_allowed": True})
     if pack.audio_id:
         values.append({"audio_id": pack.audio_id})
     if pack.video_id:
@@ -135,7 +137,9 @@ def decide(reviewer: Account, identity: UUID, revision: str, *, approved: bool) 
 
 
 def require_for_publication(pack: LearningPack) -> None:
-    if not pack.review_revision and not (pack.audio_id or pack.video_id):
+    if not pack.review_revision and not (
+        pack.audio_id or pack.video_id or pack.worksheet_download_allowed
+    ):
         return
     if (
         pack.review_status != PackReviewStatus.APPROVED

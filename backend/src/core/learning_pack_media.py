@@ -73,3 +73,11 @@ def video_response(identity: str | None) -> HttpResponse:
     if identity != PackVideo.VISUAL_CUES:
         raise NotFoundError
     return _private_response(_visual_cues(), "video/mp4")
+
+
+def worksheet_response(text: str | None, allowed: bool) -> HttpResponse:
+    if not allowed or not text:
+        raise NotFoundError
+    response = _private_response(text.encode(), "text/plain; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="worksheet.txt"'
+    return response

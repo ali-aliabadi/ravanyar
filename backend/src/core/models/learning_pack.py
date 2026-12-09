@@ -33,6 +33,7 @@ class LearningPack(models.Model):
     objectives = models.JSONField(default=list, blank=True)
     lesson_text = models.TextField(max_length=12000)
     worksheet_text = models.TextField(max_length=6000, blank=True, default="")
+    worksheet_download_allowed = models.BooleanField(default=False)
     audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
     rights_basis = models.CharField(max_length=10, blank=True, default="")
@@ -104,6 +105,7 @@ class LearningPackEdition(models.Model):
     lesson_title = models.CharField(max_length=120, blank=True, default="")
     lesson_snapshot = models.TextField(max_length=12000, blank=True, default="")
     worksheet_snapshot = models.TextField(max_length=6000, blank=True, default="")
+    worksheet_download_allowed = models.BooleanField(default=False)
     audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
 

@@ -94,6 +94,7 @@ export async function renderPackReviews(view, identity) {
       h("p", { class: "learning-text", dir: "auto" }, draft.lesson_text),
       worksheetPanel(draft.worksheet_text), packAudio(draft.audio_id, `${path}/audio`),
       packVideo(draft.video_id, `${path}/video`),
+      draft.worksheet_download_allowed && h("small", {}, "این نسخه اجازهٔ دانلود کاربرگ را می‌دهد."),
       chip(LABELS[draft.review_status]),
       h("div", { class: "row" }, action(true, "تأیید محتوا"), action(false, "درخواست اصلاح"))));
   }

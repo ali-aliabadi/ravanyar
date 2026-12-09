@@ -43,6 +43,7 @@ class DraftIn(PackOverview):
     rights_basis: learning_packs.RightsBasis | None = None
     audio_id: PackAudio | None = None
     video_id: PackVideo | None = None
+    worksheet_download_allowed: StrictBool | None = None
     worksheet_text: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None
     ) = None
@@ -118,6 +119,7 @@ class LessonOut(Schema):
     worksheet_text: str | None = None
     audio_id: str | None = None
     video_id: str | None = None
+    worksheet_download_allowed: bool = False
 
 
 class LessonCompletion(Schema):
@@ -153,6 +155,16 @@ def lesson_video(request: HttpRequest, identity: UUID, edition: int) -> HttpResp
     if lesson.edition != edition:
         raise NotFoundError
     return learning_pack_media.video_response(lesson.video_id)
+
+
+@router.get("/learning-packs/{identity}/access/worksheet")
+def lesson_worksheet(request: HttpRequest, identity: UUID, edition: int) -> HttpResponse:
+    lesson = learning_packs.read_lesson(current(request).account, identity)
+    if lesson.edition != edition:
+        raise NotFoundError
+    return learning_pack_media.worksheet_response(
+        lesson.worksheet_text, lesson.worksheet_download_allowed
+    )
 
 
 @router.post("/learning-packs/{identity}/access", response={204: None})
