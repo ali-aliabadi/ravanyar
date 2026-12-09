@@ -38,7 +38,7 @@ class DraftSnapshot(TypedDict):
     subtotal_rial: int
 
 
-def _location(draft: CatalogOrderDraft) -> bytes:
+def snapshot_location(draft: CatalogOrderDraft) -> bytes:
     return aad("core_catalogorderdraft", "snapshot", draft.pk)
 
 
@@ -73,7 +73,7 @@ def create(client: Account, revision: str) -> UUID:
         "items": [asdict(line) | {"id": str(line.id)} for line in quote.items],
         "subtotal_rial": quote.subtotal_rial,
     }
-    draft.snapshot_ct = seal(owner, _location(draft), json.dumps(snapshot).encode())
+    draft.snapshot_ct = seal(owner, snapshot_location(draft), json.dumps(snapshot).encode())
     draft.save(force_insert=True)
     return draft.pk
 
@@ -91,7 +91,7 @@ def owned_draft(client: Account, identity: UUID) -> CatalogOrderDraft:
 
 def snapshot(client: Account, draft: CatalogOrderDraft) -> DraftSnapshot:
     grant = authorize(client, draft.client, Purpose.MARKETPLACE_ORDER, resource=draft.pk)
-    raw = unseal(grant, draft.client, _location(draft), bytes(draft.snapshot_ct))
+    raw = unseal(grant, draft.client, snapshot_location(draft), bytes(draft.snapshot_ct))
     contents: DraftSnapshot = json.loads(raw)
     return contents
 

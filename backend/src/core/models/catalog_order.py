@@ -40,6 +40,7 @@ class CatalogOrderSandboxPayment(models.Model):
     expires_at = models.DateTimeField()
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(Account, null=True, on_delete=models.SET_NULL)
     dispatched_at = models.DateTimeField(null=True)
     delivered_at = models.DateTimeField(null=True)
     gateway_mode = models.CharField(max_length=8, default="sandbox")

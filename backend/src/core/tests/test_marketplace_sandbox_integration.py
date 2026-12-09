@@ -215,6 +215,7 @@ def test_marketplace_payment_review_is_metadata_only_and_retriable(
     assert response["Cache-Control"] == "no-store"
     (review,) = response.json()["items"]
     assert set(review) == {"id", "verified_at"} and review["id"] == identity
+    assert get(f"{queue}/{identity}/reference", admin).status_code == 404
     assert post(f"{queue}/{identity}", buyer).status_code == 403
     assert post(f"{queue}/{identity}", admin).status_code == 204
     after = get(path, buyer).json()
