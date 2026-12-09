@@ -77,7 +77,7 @@ export async function renderLearningPacks(view, { admin, client, therapist, sand
 }
 
 function learnerLink(pack, client) {
-  if (client && (pack.live_checkout_available || pack.sandbox_checkout_available)) {
+  if (client && (pack.live_checkout_available || pack.sandbox_checkout_available || pack.demo_checkout_available)) {
     return packCheckout(pack, offerTerms(pack));
   }
   if (client && pack.price_rial) return h("p", { class: "muted" }, "خرید آنلاین هنوز فعال نیست.");

@@ -52,6 +52,7 @@ class Receipt:
     can_resume: bool = False
     completed_at: datetime | None = None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    demo: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,9 +105,17 @@ def _active_owner(identity: UUID) -> Account:
 
 @transaction.atomic
 def _reserve(
-    client: Account, pack_id: UUID, number: int, mode: zarinpal.Mode, expected_amount: int | None
+    client: Account,
+    pack_id: UUID,
+    number: int,
+    mode: zarinpal.Mode,
+    expected_amount: int | None,
+    *,
+    demo: bool = False,
 ) -> tuple[LearningPackPurchase, Offer, bool]:
     owner = _active_owner(client.pk)
+    if demo and not learning_pack_gateway.demo_available(owner):
+        raise WrongStateError
     offer = _current_offer(pack_id, number)
     if offer is None:
         raise WrongStateError
@@ -115,9 +124,12 @@ def _reserve(
     ) and offer.amount != expected_amount:
         raise PaymentAmountChangedError
     index = blind_index(f"learning-pack-purchase:{owner.pk}:{pack_id}:{number}")
-    attempts = LearningPackPurchase.objects.filter(client=owner, offer_index=index)
+    attempts = LearningPackPurchase.objects.filter(client=owner, offer_index=index, demo=demo)
     now = timezone.now()
-    if attempts.filter(status=PackPurchaseStatus.GRANTED, access_until__gt=now).exists():
+    granted = attempts.filter(status=PackPurchaseStatus.GRANTED, access_until__gt=now).first()
+    if granted is not None:
+        if demo:
+            return granted, _offer(granted), False
         raise WrongStateError
     existing = attempts.filter(status=PackPurchaseStatus.PENDING, expires_at__gt=now).first()
     gateway_account = zarinpal.account_fingerprint(mode)
@@ -138,6 +150,11 @@ def _reserve(
         gateway_mode=mode,
         gateway_account_index=gateway_account,
     )
+    if demo:
+        row.demo = True
+        row.status = PackPurchaseStatus.GRANTED
+        row.verified_at = now
+        row.access_until = now + timedelta(days=offer.days)
     quote = {"pack": str(pack_id), "edition": number, "amount": offer.amount, "days": offer.days}
     row.offer_ct = seal(owner, _location(row, "offer"), json.dumps(quote).encode())
     row.save(force_insert=True)
@@ -237,23 +254,35 @@ def _receipt(row: LearningPackPurchase, offer: Offer) -> Receipt:
     reference = (
         _read(row, "reference", bytes(row.reference_ct)) if row.reference_ct is not None else None
     )
+    access_until = row.access_until
+    if row.demo and not learning_pack_gateway.demo_account(row.client):
+        access_until = None
     return Receipt(
         row.pk,
         PackPurchaseStatus(row.status),
         offer.amount,
         offer.edition,
         reference,
-        row.access_until,
+        access_until,
         row.reviewed_at,
         _resumable(row) and _current_offer(offer.pack_id, offer.edition, lock=False) == offer,
         row.completed_at,
         zarinpal.Mode(row.gateway_mode),
+        row.demo,
     )
 
 
 def receipt(client: Account, identity: UUID) -> Receipt:
     row = owned_purchase(client, identity)
     return _receipt(row, _offer(row))
+
+
+def demonstrate(client: Account, pack_id: UUID, number: int, expected_amount: int) -> Receipt:
+    require_role(client, Role.CLIENT)
+    row, offer, _ = _reserve(
+        client, pack_id, number, zarinpal.Mode.SANDBOX, expected_amount, demo=True
+    )
+    return _receipt(row, offer)
 
 
 def verify(client: Account, identity: UUID) -> Receipt:
@@ -274,8 +303,11 @@ def verify(client: Account, identity: UUID) -> Receipt:
 
 
 def can_access_lesson(row: LearningPackPurchase) -> bool:
-    return row.status == PackPurchaseStatus.GRANTED and bool(
-        row.access_until and row.access_until > timezone.now()
+    return (
+        row.status == PackPurchaseStatus.GRANTED
+        and row.access_until is not None
+        and row.access_until > timezone.now()
+        and (not row.demo or learning_pack_gateway.demo_account(row.client))
     )
 
 

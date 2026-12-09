@@ -366,3 +366,51 @@ def test_review_discloses_only_an_open_live_payment_to_staff(
     buyer_receipt = get(f"{PURCHASES}/{identity}", buyer).json()
     assert buyer_receipt["reference"] == REFERENCE and buyer_receipt["reviewed_at"]
     assert buyer_receipt["status"] == "review" and buyer_receipt["access_until"] is None
+
+
+@override_settings(PRELAUNCH=True)
+def test_test_purchase_grants_only_its_own_pinned_lesson(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, client, other, pack, _ = offer(sign_in)
+    browse = "/api/learning-packs"
+    path = f"{PURCHASES}/test-order"
+    quote = {"pack_id": pack, "edition": 1, "expected_amount": PRICE}
+
+    def network_unexpected(*args: object, **kwargs: object) -> str:
+        pytest.fail("Test purchases do not use the gateway")
+
+    monkeypatch.setattr(zarinpal, "request_payment", network_unexpected)
+    monkeypatch.setattr(zarinpal, "verify_payment", network_unexpected)
+    with override_settings(TEST_PHONES=frozenset({make_phone(866)})):
+        assert get(browse, client).json()["items"][0]["demo_checkout_available"] is True
+        assert get(browse, other).json()["items"][0]["demo_checkout_available"] is False
+        assert post(path, client, {"pack_id": pack, "edition": 1}).status_code == 422
+        assert post(path, client, quote | {"expected_amount": PRICE + 1}).status_code == 409
+        assert post(path, client, quote | {"edition": 2}).status_code == 409
+        assert post(path, other, quote).status_code == 409
+        assert post(path, admin, quote).status_code == 403
+        with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN):
+            assert post(path, client, quote).status_code == 409
+        created = post(path, client, quote)
+        assert created.status_code == 201 and created["Cache-Control"] == "no-store"
+        receipt = created.json()
+        assert receipt["demo"] is True and receipt["status"] == "granted"
+        assert receipt["reference"] is None and receipt["access_until"]
+        assert post(path, client, quote).json() == receipt
+        identity = receipt["id"]
+        order = f"{PURCHASES}/{identity}"
+        assert get(order, other).status_code == 404
+        assert get(f"{order}/lesson", other).status_code == 404
+        contents = get(f"{order}/lesson", client).json()
+        assert contents["text"] == LESSON and contents["worksheet_text"] == WORKSHEET
+        stored = LearningPackPurchase.objects.get(pk=identity)
+        assert stored.authority_ct is None and stored.authority_index is None
+        assert stored.reference_ct is None and stored.reference_index is None
+        with override_settings(PRELAUNCH=False):
+            assert post(path, client, quote).status_code == 409
+            assert get(f"{order}/lesson", client).status_code == 404
+        with override_settings(TEST_PHONES=frozenset()):
+            assert get(f"{order}/lesson", client).status_code == 404
+        LearningPackPurchase.objects.filter(pk=identity).update(access_until=timezone.now())
+        assert get(f"{order}/lesson", client).status_code == 404
