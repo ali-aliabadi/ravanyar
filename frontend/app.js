@@ -337,7 +337,8 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", () => {
     const hash = location.hash;
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
-        || hash === "#record/assessments" || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
+        || /^#record\/assessments(?:\/|$)/.test(hash)
+        || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
         || hash === "#guide/workplace" || hash === "#workplace"
         || privatePaymentScreen(hash)
         || hash === "#workshops/registrations" || hash.startsWith("#workshops/live/")

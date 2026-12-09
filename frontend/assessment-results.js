@@ -1,6 +1,7 @@
 import { api, busy, confirmAction, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
 import { instrumentPicker } from "./assessment-instruments.js";
 import { resourceLink } from "./explore.js";
+import { CAREER_INTERESTS_HASH, renderCareerInterests } from "./assessment-career-interests.js";
 
 const CLIENT = "/me/record/assessments";
 const CLINICIAN = "/therapist/assessments";
@@ -17,9 +18,11 @@ function resultCard(item, action) {
 }
 
 export async function renderClientAssessments(view) {
+  if (location.hash === CAREER_INTERESTS_HASH) return renderCareerInterests(view);
   const panel = h("div", { class: "stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجه‌های ارزیابی"),
-    h("a", { class: "btn ghost small", href: "#record" }, "بازگشت به پرونده")), panel);
+    h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#record" }, "بازگشت به پرونده"),
+      h("a", { class: "btn ghost small", href: CAREER_INTERESTS_HASH }, "شناخت علاقه‌های شغلی"))), panel);
   let latest = 0;
   let page = 1;
   let count = 0;
