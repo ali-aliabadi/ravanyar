@@ -4,6 +4,7 @@ import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack
 import { worksheetPanel } from "./learning-pack-worksheet.js";
 import { leaveLearningPackMedia, PACK_AUDIO, PACK_VIDEO, packAudio, packVideo } from "./learning-pack-media.js";
 import { ARTS_TOPICS, artsTopicLink } from "./arts.js";
+import { sourceCitation } from "./explore.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -81,7 +82,7 @@ export async function renderLearningPacks(view, { admin, client, therapist, sand
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
 
-  await load();
+  await Promise.all([load(), editor && editor.loadSources()]);
 }
 
 function learnerLink(pack, client) {
@@ -133,7 +134,8 @@ async function renderLesson(view, identity) {
         worksheetPanel(lesson.worksheet_text,
           lesson.worksheet_download_allowed && `${path}/worksheet?edition=${lesson.edition}`),
         packAudio(lesson.audio_id, `${path}/audio?edition=${lesson.edition}`),
-        packVideo(lesson.video_id, `${path}/video?edition=${lesson.edition}`), artsTopicLink(lesson.arts_topic))
+        packVideo(lesson.video_id, `${path}/video?edition=${lesson.edition}`), artsTopicLink(lesson.arts_topic),
+        sourceCitation(lesson.source_resource))
         : h("p", {}, accessTerm(lesson.free_access_days)),
       lesson.expires_at && h("small", { class: "muted" },
         `${expired ? "پایان دسترسی در" : "دسترسی تا"} ${faDateTime(lesson.expires_at)}`),
@@ -161,6 +163,7 @@ function editorialForm(load) {
     Object.entries(PACK_VIDEO).map(([value, label]) => h("option", { value }, label)));
   const artsTopic = h("select", {}, h("option", { value: "" }, "بدون موضوع هنری"),
     Object.entries(ARTS_TOPICS).map(([value, label]) => h("option", { value }, label)));
+  const source = h("select", { disabled: true }, h("option", { value: "" }, "بدون منبع"));
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
   const duration = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
@@ -194,6 +197,7 @@ function editorialForm(load) {
     field("تمرین صوتی", audio),
     field("تمرین ویدئویی", video),
     field("موضوع مرتبط در هنر و روان‌شناسی", artsTopic),
+    field("منبع از اکسپلور", source),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
     field("مدت دسترسی رایگان به روز", duration, "برای دسترسی بدون محدودیت، این فیلد را خالی بگذارید."),
@@ -202,6 +206,22 @@ function editorialForm(load) {
     h("div", { class: "row" }, save, reset));
   const section = h("details", { class: "card" }, caption, form);
   let identity = "";
+  let sources = null;
+
+  function setSource(value) {
+    const options = (sources ?? []).map((item) => h("option", { value: item.id }, item.title));
+    if (value && !sources?.some((item) => item.id === value)) {
+      options.push(h("option", { value }, sources ? "منبع فعلی از فهرست برداشته شده" : "منبع فعلی"));
+    }
+    source.replaceChildren(h("option", { value: "" }, "بدون منبع"), ...options);
+    source.value = value;
+    source.disabled = sources === null;
+  }
+
+  async function loadSources() {
+    sources = await api("GET", "/resources").catch(() => null);
+    if (section.isConnected) setSource(source.value);
+  }
 
   function edit(id, pack) {
     identity = id;
@@ -209,6 +229,7 @@ function editorialForm(load) {
     objectives.value = (pack.objectives ?? []).join("\n");
     free.checked = Boolean(pack.free_access);
     worksheetDownload.checked = Boolean(pack.worksheet_download_allowed);
+    setSource(pack.source_id ?? "");
     duration.value = pack.free_access_days ?? "";
     price.value = pack.price_rial ?? "";
     paidDays.value = pack.paid_access_days ?? "";
@@ -225,6 +246,7 @@ function editorialForm(load) {
     const data = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]));
     data.objectives = objectives.value.split("\n").map((line) => line.trim()).filter(Boolean);
     data.worksheet_download_allowed = worksheetDownload.checked;
+    if (!source.disabled) data.source_id = source.value;
     data.free_access = free.checked;
     data.free_access_days = free.checked && duration.value ? Number(duration.value) : null;
     data.price_rial = !price.disabled && price.value ? Number(price.value) : null;
@@ -235,6 +257,7 @@ function editorialForm(load) {
       section.open = false;
       identity = "";
       form.reset();
+      setSource("");
       syncTerms();
       syncDownload();
       caption.textContent = "بستهٔ تازه";
@@ -242,7 +265,7 @@ function editorialForm(load) {
       await load();
     });
   });
-  return { section, edit };
+  return { section, edit, loadSources };
 }
 
 function packControls(pack, page, editor, load) {

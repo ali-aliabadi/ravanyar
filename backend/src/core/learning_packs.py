@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from core import learning_pack_review
 from core.crypto import blind_index
+from core.editorial_resources import published_resource
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
 from core.models import (
     Account,
@@ -21,6 +22,7 @@ from core.models import (
     Role,
 )
 from core.models.learning_pack import PackArtsTopic, PackAudio, PackReviewStatus, PackVideo
+from core.resources import ResourceId
 from core.verification import require_role
 
 type RightsBasis = Literal["", "original", "permission"]
@@ -44,6 +46,7 @@ class Content:
     video_id: PackVideo | None = None
     worksheet_download_allowed: bool | None = None
     arts_topic: PackArtsTopic | None = None
+    source_id: ResourceId | Literal[""] | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,7 @@ class Lesson:
     video_id: str | None = None
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
+    source_id: str | None = None
 
 
 def catalog(arts_topic: PackArtsTopic | None = None) -> QuerySet[LearningPack]:
@@ -120,6 +124,8 @@ def save(
         del fields["worksheet_download_allowed"]
     if content.arts_topic is None:
         del fields["arts_topic"]
+    if content.source_id is None:
+        del fields["source_id"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -148,6 +154,8 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
     if pack.published_at is not None:
         if not pack.rights_basis or (pack.worksheet_download_allowed and not pack.worksheet_text):
             raise WrongStateError
+        if pack.source_id and published_resource(pack.source_id) is None:
+            raise WrongStateError
         learning_pack_review.require_for_publication(pack)
         pack.edition += 1
         LearningPackEdition.objects.create(
@@ -166,6 +174,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             audio_id=pack.audio_id if pack.price_rial is not None else "",
             video_id=pack.video_id if pack.price_rial is not None else "",
             arts_topic=pack.arts_topic,
+            source_id=pack.source_id,
         )
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
@@ -214,6 +223,9 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
     arts = Case(
         When(~Q(arts_topic="") & Exists(active), then="arts_topic"), output_field=TextField()
     )
+    source = Case(
+        When(~Q(source_id="") & Exists(active), then="source_id"), output_field=TextField()
+    )
     completed = Exists(active.filter(completed_edition=OuterRef("edition")))
     expires_at = Subquery(grants.values("expires_at")[:1])
     row = (
@@ -231,6 +243,7 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
             video,
             Q(worksheet_download_allowed=True) & ~Q(worksheet_text="") & Exists(active),
             arts,
+            source,
         )
         .first()
     )

@@ -51,6 +51,13 @@ export function authorCredit(resource) {
     : name);
 }
 
+export function sourceCitation(resource) {
+  return resource && h("div", { class: "stack" },
+    h("div", { class: "row" }, h("strong", {}, "منبع آموزشی"),
+      h("small", {}, resource.publisher), resourceLink(resource, resource.title)),
+    authorCredit(resource));
+}
+
 function learningQuestions(catalog) {
   const entries = QUESTIONS.flatMap(({ source, question, answer }) => {
     const resource = catalog.find((item) => item.id === source);

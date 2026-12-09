@@ -2,6 +2,7 @@ import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sa
 import { worksheetPanel } from "./learning-pack-worksheet.js";
 import { packAudio, packVideo } from "./learning-pack-media.js";
 import { artsTopicLink } from "./arts.js";
+import { sourceCitation } from "./explore.js";
 
 const PATH = "/me/learning-pack-purchases";
 export const PACK_PURCHASES = "#marketplace/learning-packs/purchases";
@@ -113,6 +114,7 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
       packAudio(lesson.audio_id, `${path}/lesson/audio`),
       packVideo(lesson.video_id, `${path}/lesson/video`),
       artsTopicLink(lesson.arts_topic),
+      sourceCitation(lesson.source_resource),
       completionControl(path, lesson.completed_at, true));
     return;
   }

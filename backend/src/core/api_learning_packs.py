@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from django.db.models import QuerySet, Value
@@ -10,9 +10,11 @@ from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import learning_pack_gateway, learning_pack_media, learning_packs, zarinpal
 from core.auth import current
+from core.editorial_resources import published_resource
 from core.errors import NotFoundError
 from core.models import LearningPack, LearningPackEdition
 from core.models.learning_pack import PackArtsTopic, PackAudio, PackVideo
+from core.resources import Resource, ResourceId
 
 router = Router()
 type Objective = Annotated[
@@ -45,6 +47,7 @@ class DraftIn(PackOverview):
     video_id: PackVideo | None = None
     worksheet_download_allowed: StrictBool | None = None
     arts_topic: PackArtsTopic | None = None
+    source_id: ResourceId | Literal[""] | None = None
     worksheet_text: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None
     ) = None
@@ -123,6 +126,11 @@ class LessonOut(Schema):
     video_id: str | None = None
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
+    source_resource: Resource | None = None
+
+    @staticmethod
+    def resolve_source_resource(lesson: learning_packs.Lesson) -> Resource | None:
+        return published_resource(lesson.source_id)
 
 
 class LessonCompletion(Schema):

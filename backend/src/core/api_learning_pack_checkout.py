@@ -16,7 +16,9 @@ from core import (
     zarinpal,
 )
 from core.auth import current
+from core.editorial_resources import published_resource
 from core.models import LearningPackPurchase, PackPurchaseStatus
+from core.resources import Resource
 
 router = Router()
 
@@ -72,6 +74,11 @@ class Lesson(Schema):
     video_id: str | None = None
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
+    source_resource: Resource | None = None
+
+    @staticmethod
+    def resolve_source_resource(lesson: learning_pack_checkout.Lesson) -> Resource | None:
+        return published_resource(lesson.source_id)
 
 
 class CompletionIn(Schema):
