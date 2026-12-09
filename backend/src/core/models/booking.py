@@ -130,6 +130,7 @@ class SessionNote(models.Model):
     transcript_ct = ArrayField(models.BinaryField(), default=list)
     summary_ct = models.BinaryField(null=True)
     follow_up_ct = models.BinaryField(null=True)
+    themes_ct = models.BinaryField(null=True)
     status = models.CharField(
         max_length=16, choices=NoteStatus.choices, default=NoteStatus.LISTENING
     )
