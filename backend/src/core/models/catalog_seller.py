@@ -17,6 +17,8 @@ class CatalogSeller(models.Model):
     kind = models.CharField(max_length=12, choices=SellerKind.choices)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
+    demo_order_count = models.PositiveBigIntegerField(default=0)
+    demo_order_total_rial = models.PositiveBigIntegerField(default=0)
 
     def __str__(self) -> str:
         return str(self.pk)
