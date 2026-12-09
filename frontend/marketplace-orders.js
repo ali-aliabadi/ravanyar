@@ -1,4 +1,4 @@
-import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination } from "./lib.js";
+import { ApiError, api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination } from "./lib.js";
 import { deliveryStatus } from "./marketplace-delivery.js";
 import { listingPanel } from "./catalog-listing.js";
 import { priceLabel } from "./marketplace-cart.js";
@@ -44,6 +44,22 @@ async function openDraft(view, identity, sandbox) {
       location.assign(destination(intent.payment_url));
     });
   } }, live ? "پرداخت سفارش" : "پرداخت آزمایشی");
+  const repeatStatus = h("div", { class: "row", role: "status" });
+  const repeat = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+    if (!await confirmAction("خرید دوباره",
+      "از همین اقلام یک پیش‌نویس جداگانه می‌سازید. مبلغ را پیش از پرداخت دوباره بررسی می‌کنید.",
+      "ساخت پیش‌نویس") || !repeat.isConnected) return;
+    await busy(repeat, async () => {
+      repeatStatus.replaceChildren();
+      try {
+        const next = await api("POST", `${path}/repeat`);
+        if (panel.isConnected) location.hash = `${BASE}/${encodeURIComponent(next.id)}`;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 409) throw error;
+        repeatStatus.append("قیمت و وضعیت عرضه را در سبد خرید بررسی کنید.", link("#marketplace/cart", "رفتن به سبد خرید"));
+      }
+    });
+  } }, "خرید دوباره");
   const remove = h("button", { class: "btn danger small", type: "button", onclick: async () => {
     if (!await confirmAction("حذف پیش‌نویس", "این پیش‌نویس از حساب شما حذف می‌شود.", "حذف")
         || !remove.isConnected) return;
@@ -64,7 +80,7 @@ async function openDraft(view, identity, sandbox) {
         "وضعیت پرداخت"),
       draft.sandbox_payment_id && link(`${BASE}/payment/${encodeURIComponent(draft.sandbox_payment_id)}`,
         "وضعیت پرداخت آزمایشی"),
-      draft.can_delete && remove));
+      draft.can_repeat && repeat, draft.can_delete && remove), draft.can_repeat && repeatStatus);
 }
 
 export async function renderOrderDrafts(view, identity, sandbox) {

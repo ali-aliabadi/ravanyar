@@ -2,6 +2,7 @@
 
 import hmac
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import TypedDict
 from uuid import UUID
@@ -10,9 +11,9 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import marketplace_cart, zarinpal
+from core import marketplace, marketplace_cart, zarinpal
 from core.access import authorize, seal, unseal
-from core.crypto import aad
+from core.crypto import aad, blind_index
 from core.errors import NotFoundError, WrongStateError
 from core.models import (
     Account,
@@ -59,6 +60,13 @@ def lock_owner(client: Account) -> Account:
     return owner
 
 
+def _save_draft(owner: Account, quote_index: str, contents: Mapping[str, object]) -> UUID:
+    draft = CatalogOrderDraft(client=owner, quote_index=quote_index)
+    draft.snapshot_ct = seal(owner, snapshot_location(draft), json.dumps(contents).encode())
+    draft.save(force_insert=True)
+    return draft.pk
+
+
 @transaction.atomic
 def create(client: Account, revision: str) -> UUID:
     owner = lock_owner(client)
@@ -68,14 +76,11 @@ def create(client: Account, revision: str) -> UUID:
     quote = marketplace_cart.quote(owner)
     if quote.revision is None or not hmac.compare_digest(quote.revision, revision):
         raise WrongStateError
-    draft = CatalogOrderDraft(client=owner, quote_index=quote.revision)
-    snapshot = {
+    contents = {
         "items": [asdict(line) | {"id": str(line.id)} for line in quote.items],
         "subtotal_rial": quote.subtotal_rial,
     }
-    draft.snapshot_ct = seal(owner, snapshot_location(draft), json.dumps(snapshot).encode())
-    draft.save(force_insert=True)
-    return draft.pk
+    return _save_draft(owner, quote.revision, contents)
 
 
 def list_dates(client: Account) -> QuerySet[CatalogOrderDraft]:
@@ -94,6 +99,36 @@ def snapshot(client: Account, draft: CatalogOrderDraft) -> DraftSnapshot:
     raw = unseal(grant, draft.client, snapshot_location(draft), bytes(draft.snapshot_ct))
     contents: DraftSnapshot = json.loads(raw)
     return contents
+
+
+def offer_current(contents: DraftSnapshot) -> bool:
+    quoted = {row["id"]: (row["title"], row["price_rial"]) for row in contents["items"]}
+    product_rows = (
+        marketplace.browse(None)
+        .filter(pk__in=quoted)
+        .order_by("pk")
+        .select_for_update(no_key=True)
+        .only("id", "title", "price_rial")
+    )
+    return {str(row.pk): (row.title, row.price_rial) for row in product_rows} == quoted
+
+
+@transaction.atomic
+def repeat(client: Account, identity: UUID) -> UUID:
+    owner = lock_owner(client)
+    source = owned_draft(owner, identity)
+    if not CatalogOrderSandboxPayment.objects.filter(
+        draft=source, status=OrderPaymentStatus.VERIFIED
+    ).exists():
+        raise WrongStateError
+    revision = blind_index(f"marketplace-repeat-order:{owner.pk}:{source.pk}")
+    existing = _owned(owner).filter(quote_index=revision).values_list("pk", flat=True).first()
+    if existing is not None:
+        return existing
+    contents = snapshot(owner, source)
+    if not offer_current(contents):
+        raise WrongStateError
+    return _save_draft(owner, revision, contents)
 
 
 def open_draft(client: Account, identity: UUID) -> dict[str, object]:
@@ -131,6 +166,7 @@ def open_draft(client: Account, identity: UUID) -> dict[str, object]:
         if payment is not None and payment_mode == zarinpal.Mode.LIVE
         else None,
         "live_can_start": can_start_live,
+        "can_repeat": payment is not None and payment.status == OrderPaymentStatus.VERIFIED,
         "can_delete": payment is None or payment.status == OrderPaymentStatus.FAILED,
     }
 
