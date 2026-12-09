@@ -480,3 +480,57 @@ def test_academic_progress_is_learner_only_and_binds_to_current_feedback(
         == 204
     )
     assert get(path, learner).json()["progress"] is None
+
+
+def test_mentoring_material_changes_reset_progress_without_sharing_it(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mentor = therapist(sign_in, 1803)
+    learner = sign_in(make_phone(1804))
+    outsider = sign_in(make_phone(1805))
+    app = Client()
+    assert (
+        app.put(
+            "/api/therapist/mentoring",
+            {"topics": ["case_study"]},
+            "application/json",
+            **bearer(mentor),
+        ).status_code
+        == 204
+    )
+    listed = get("/api/academic-mentors", learner).json()["items"][0]["id"]
+    identity = post(LEARNER, learner, {"mentor_id": listed, "topic": "case_study"}).json()["id"]
+    assert post(f"{MENTOR}/{identity}/reply", mentor, {"accepted": True}).status_code == 204
+    start = timezone.now().replace(microsecond=0)
+    MentorRequest.objects.filter(pk=identity).update(proposed_start=start, confirmed_at=start)
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=30))
+    path = f"/api/mentoring-requests/{identity}/feedback"
+    payload: dict[str, str | None] = {"next_step": "review_material", "material": "preregistration"}
+
+    def publish(data: dict[str, str | None]) -> int:
+        return app.put(path, data, "application/json", **bearer(mentor)).status_code
+
+    assert publish(payload | {"material": "https://example.test"}) == 422
+    assert publish(payload | {"material": "preregistration"}) == 204
+    state = get(path, learner).json()
+    assert state["material"] == "preregistration"
+    assert get(path, outsider).status_code == 404
+    assert (
+        app.put(
+            f"{path}/progress",
+            {"revision": state["revision"], "progress": "started"},
+            "application/json",
+            **bearer(learner),
+        ).status_code
+        == 204
+    )
+    assert publish({"next_step": "review_material"}) == 204
+    previous = get(path, learner).json()
+    assert previous["material"] == "preregistration" and previous["progress"] == "started"
+    assert publish(payload | {"material": "student-group"}) == 204
+    updated = get(path, learner).json()
+    assert updated["material"] == "student-group" and updated["progress"] is None
+    assert updated["revision"] != previous["revision"]
+    assert get(path, mentor).json()["progress"] is None
+    assert publish(payload | {"material": None}) == 204
+    assert "material" not in get(path, learner).json()

@@ -12,6 +12,7 @@ from core import mentoring_feedback, mentoring_requests
 from core.api_calls import CallOut
 from core.auth import current
 from core.models import MentoringTopic, MentorRequest, MentorRequestStatus, Review, TherapistProfile
+from core.models.workshop import StudyCase, WorkshopReading
 
 router = Router()
 
@@ -35,6 +36,7 @@ class ConfirmedTimeIn(Schema):
 
 class FeedbackIn(Schema):
     next_step: mentoring_feedback.NextStep
+    material: StudyCase | WorkshopReading | None = None
 
 
 class FeedbackOut(Schema):
@@ -42,6 +44,7 @@ class FeedbackOut(Schema):
     published_at: datetime | None
     revision: str | None
     progress: mentoring_feedback.Progress | None
+    material: str | None = None
 
 
 class ProgressIn(Schema):
@@ -96,7 +99,7 @@ def join_call(request: HttpRequest, response: HttpResponse, identity: UUID) -> C
     return CallOut(token=call.token, role=call.role, closes_at=call.closes_at, assistant=False)
 
 
-@router.get("/mentoring-requests/{identity}/feedback", response=FeedbackOut)
+@router.get("/mentoring-requests/{identity}/feedback", response=FeedbackOut, exclude_defaults=True)
 def feedback(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> mentoring_feedback.Feedback:
@@ -106,7 +109,13 @@ def feedback(
 
 @router.put("/mentoring-requests/{identity}/feedback", response={204: None})
 def publish_feedback(request: HttpRequest, identity: UUID, payload: FeedbackIn) -> Status[None]:
-    mentoring_feedback.write(current(request).account, identity, payload.next_step)
+    mentoring_feedback.write(
+        current(request).account,
+        identity,
+        payload.next_step,
+        material=payload.material,
+        update_material="material" in payload.model_fields_set,
+    )
     return Status(204, None)
 
 

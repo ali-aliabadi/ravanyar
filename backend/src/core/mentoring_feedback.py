@@ -1,6 +1,7 @@
 """A structured educational follow-up given by the mentor to their learner."""
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
@@ -30,11 +31,18 @@ class Progress(StrEnum):
 
 
 @dataclass(frozen=True)
+class Recommendation:
+    next_step: NextStep
+    material: str | None = None
+
+
+@dataclass(frozen=True)
 class Feedback:
     next_step: NextStep | None = None
     published_at: datetime | None = None
     revision: str | None = None
     progress: Progress | None = None
+    material: str | None = None
 
 
 def _scoped(actor: Account) -> QuerySet[MentorRequest]:
@@ -68,11 +76,13 @@ def _progress_location(row: MentorRequest, revision: str) -> bytes:
     return aad("core_mentorrequest", f"learner_progress:{revision}", row.pk)
 
 
-def _next_step(row: MentorRequest, grant: Grant) -> NextStep | None:
-    if row.feedback_ct is None:
-        return None
+def _recommendation(row: MentorRequest, grant: Grant) -> Recommendation:
+    assert row.feedback_ct is not None
     plain = unseal(grant, row.learner, _location(row), bytes(row.feedback_ct)).decode()
-    return NextStep(plain)
+    if not plain.startswith("{"):
+        return Recommendation(NextStep(plain))
+    payload = json.loads(plain)
+    return Recommendation(NextStep(payload["next_step"]), payload.get("material"))
 
 
 def read(actor: Account, identity: UUID) -> Feedback:
@@ -91,11 +101,25 @@ def read(actor: Account, identity: UUID) -> Feedback:
                 bytes(row.learner_progress_ct),
             ).decode()
         )
-    return Feedback(_next_step(row, grant), row.feedback_published_at, revision, progress)
+    recommendation = _recommendation(row, grant)
+    return Feedback(
+        recommendation.next_step,
+        row.feedback_published_at,
+        revision,
+        progress,
+        recommendation.material,
+    )
 
 
 @transaction.atomic
-def write(actor: Account, identity: UUID, next_step: NextStep | None) -> None:
+def write(
+    actor: Account,
+    identity: UUID,
+    next_step: NextStep | None,
+    *,
+    material: str | None = None,
+    update_material: bool = False,
+) -> None:
     require_role(actor, Role.THERAPIST)
     scoped = _scoped(actor).filter(pk=identity)
     row = _session(scoped.first())
@@ -110,10 +134,17 @@ def write(actor: Account, identity: UUID, next_step: NextStep | None) -> None:
     row = _session(scoped.select_for_update(of=("self",)).first())
     if row.feedback_ct is not None and next_step is not None:
         grant = authorize(actor, row.learner, Purpose.MENTOR_FEEDBACK, resource=row.pk)
-        if _next_step(row, grant) == next_step:
+        previous = _recommendation(row, grant)
+        if not update_material:
+            material = previous.material
+        if previous == Recommendation(next_step, material):
             return
     row.feedback_ct = (
-        seal(active[row.learner_id], _location(row), next_step.value.encode())
+        seal(
+            active[row.learner_id],
+            _location(row),
+            json.dumps(asdict(Recommendation(next_step, material))).encode(),
+        )
         if next_step
         else None
     )
