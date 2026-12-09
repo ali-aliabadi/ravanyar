@@ -9,7 +9,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_validator
 
-from core import catalog_sellers, marketplace, marketplace_cart
+from core import catalog_sellers, marketplace, marketplace_cart, marketplace_preferences
 from core.auth import current
 from core.models import CatalogProduct, CatalogSeller, ProductKind, SellerKind
 from core.models.catalog_product import ServiceMode, SponsorTopic
@@ -148,6 +148,10 @@ class CartQuantity(Schema):
     quantity: Annotated[int, Field(strict=True, ge=1, le=9)] | None = None
 
 
+class SponsoredPreference(Schema):
+    sponsor_topic: SponsorTopic
+
+
 class CartItem(Schema):
     id: UUID
     quantity: int
@@ -190,6 +194,23 @@ def set_cart_item(
 def remove_cart_item(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
     response["Cache-Control"] = "no-store"
     marketplace_cart.remove_item(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.get("/me/marketplace-sponsored-topic", response=SponsoredPreference)
+def sponsored_preference(request: HttpRequest, response: HttpResponse) -> SponsoredPreference:
+    response["Cache-Control"] = "no-store"
+    return SponsoredPreference(
+        sponsor_topic=marketplace_preferences.read_topic(current(request).account)
+    )
+
+
+@router.put("/me/marketplace-sponsored-topic", response={204: None})
+def save_sponsored_preference(
+    request: HttpRequest, response: HttpResponse, payload: SponsoredPreference
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_preferences.save_topic(current(request).account, payload.sponsor_topic)
     return Status(204, None)
 
 

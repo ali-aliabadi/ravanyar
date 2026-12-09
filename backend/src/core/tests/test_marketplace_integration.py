@@ -4,7 +4,7 @@ import pytest
 from django.test import Client
 
 from core.crypto import blind_index
-from core.models import Account, CatalogProduct
+from core.models import AccessLog, Account, CatalogProduct, Purpose
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -12,6 +12,41 @@ pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 JSON = "application/json"
 ADMIN = "/api/admin/marketplace"
 PUBLIC = "/api/marketplace"
+
+
+def test_shopper_controls_private_sponsored_topic(sign_in: Callable[..., str]) -> None:
+    phone = make_phone(1860)
+    buyer = sign_in(phone)
+    other = sign_in(make_phone(1861))
+    therapist = sign_in(make_phone(1862), role="therapist")
+    app = Client()
+    path = "/api/me/marketplace-sponsored-topic"
+
+    def set_topic(actor: str, value: str) -> int:
+        return app.put(path, {"sponsor_topic": value}, JSON, **bearer(actor)).status_code
+
+    assert get(path, buyer).json() == {"sponsor_topic": ""}
+    assert get(path, therapist).status_code == 403
+    assert set_topic(therapist, "parenting") == 403
+    assert set_topic(buyer, "invalid") == 422
+    assert set_topic(buyer, "parenting") == 204
+    saved = get(path, buyer)
+    assert saved["Cache-Control"] == "no-store"
+    assert saved.json() == {"sponsor_topic": "parenting"}
+    assert get(path, other).json() == {"sponsor_topic": ""}
+    account = Account.objects.get(phone_index=blind_index(phone))
+    assert account.marketplace_sponsor_topic_ct is not None
+    assert b"parenting" not in account.marketplace_sponsor_topic_ct
+    assert AccessLog.objects.filter(
+        actor=account, subject=account, purpose=Purpose.MARKETPLACE_PREFERENCES
+    ).exists()
+    assert set_topic(buyer, "") == 204
+    account.refresh_from_db()
+    assert account.marketplace_sponsor_topic_ct is None
+    assert set_topic(buyer, "education") == 204
+    assert app.delete("/api/me", **bearer(buyer)).status_code == 204
+    account.refresh_from_db()
+    assert account.marketplace_sponsor_topic_ct is None and account.wrapped_key is None
 
 
 def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
