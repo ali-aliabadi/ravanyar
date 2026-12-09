@@ -135,6 +135,21 @@ def test_quality_review_is_independent_of_sponsorship_and_bound_to_details(
 
     (draft,) = get(ADMIN, admin).json()["items"]
     revision = draft["quality_review_revision"]
+    permit = f"{item}/sale-permission"
+    evidence = {
+        "revision": revision,
+        "basis": "publisher_terms",
+        "source": "https://example.test/terms",
+    }
+    assert app.put(permit, evidence, JSON, **bearer(client)).status_code == 403
+    insecure = evidence | {"source": "http://example.test/terms"}
+    assert app.put(permit, insecure, JSON, **bearer(admin)).status_code == 422
+    assert app.put(permit, evidence, JSON, **bearer(admin)).status_code == 204
+    (with_permission,) = get(ADMIN, admin).json()["items"]
+    assert with_permission["sale_permission_reviewed_at"]
+    assert with_permission["sale_permission_basis"] == evidence["basis"]
+    assert with_permission["sale_permission_source"] == evidence["source"]
+    assert with_permission["quality_reviewed_at"] is None
     assert mark(client, revision, True) == 403
     assert mark(admin, revision, True) == 204
     assert get(PUBLIC, client).json()["count"] == 0
@@ -142,6 +157,7 @@ def test_quality_review_is_independent_of_sponsorship_and_bound_to_details(
     (public,) = get(PUBLIC, client).json()["items"]
     assert public["quality_reviewed_at"] and public["sponsored"] is True
     assert "quality_review_revision" not in public
+    assert "sale_permission_source" not in public
     assert mark(admin, revision, True) == 204
     assert get(PUBLIC, client).json()["items"][0] == public
 
@@ -152,6 +168,8 @@ def test_quality_review_is_independent_of_sponsorship_and_bound_to_details(
     assert app.put(item, fields | {"price_rial": 20000}, JSON, **bearer(admin)).status_code == 204
     (edited,) = get(ADMIN, admin).json()["items"]
     assert edited["quality_reviewed_at"] is None
+    assert edited["sale_permission_reviewed_at"] is None
+    assert app.put(permit, evidence, JSON, **bearer(admin)).status_code == 409
     assert mark(admin, revision, True) == 409
     new_revision = edited["quality_review_revision"]
     assert mark(admin, new_revision, True) == 204

@@ -12,7 +12,7 @@ from pydantic import Field, HttpUrl, StrictBool, StringConstraints, model_valida
 from core import catalog_sellers, marketplace, marketplace_cart, marketplace_preferences
 from core.auth import current
 from core.models import CatalogProduct, CatalogSeller, ProductKind, SellerKind
-from core.models.catalog_product import ServiceMode, SponsorTopic
+from core.models.catalog_product import SalePermissionBasis, ServiceMode, SponsorTopic
 
 router = Router()
 
@@ -119,6 +119,9 @@ class AdminProduct(ServiceOut):
     quality_review_revision: str | None
     seller_profile_id: UUID | None
     sponsor_topic: SponsorTopic
+    sale_permission_reviewed_at: datetime | None
+    sale_permission_basis: str
+    sale_permission_source: str
 
     resolve_provider_review_revision = staticmethod(marketplace.review_revision)
     resolve_quality_review_revision = staticmethod(marketplace.quality_review_revision)
@@ -138,6 +141,24 @@ class ProviderCredentialCheckIn(ListingRevision):
 
 class QualityReviewIn(ListingRevision):
     reviewed: StrictBool
+
+
+class SalePermissionIn(ListingRevision):
+    basis: SalePermissionBasis | None
+    source: HttpUrl | None = None
+
+    @model_validator(mode="after")
+    def validate_source(self) -> "SalePermissionIn":
+        if (self.basis is None) != (self.source is None):
+            raise ValueError("Provide both a sale permission basis and a public source.")
+        if self.source and (
+            self.source.scheme != "https"
+            or self.source.username
+            or self.source.password
+            or len(str(self.source)) > 2048
+        ):
+            raise ValueError("Use a public HTTPS source without embedded credentials.")
+        return self
 
 
 class ReportState(ListingRevision):
@@ -371,6 +392,20 @@ def review_provider(
 def review_quality(request: HttpRequest, identity: UUID, payload: QualityReviewIn) -> Status[None]:
     marketplace.review_quality(
         current(request).account, identity, payload.revision, payload.reviewed
+    )
+    return Status(204, None)
+
+
+@router.put("/admin/marketplace/{identity}/sale-permission", response={204: None})
+def review_sale_permission(
+    request: HttpRequest, identity: UUID, payload: SalePermissionIn
+) -> Status[None]:
+    marketplace.review_sale_permission(
+        current(request).account,
+        identity,
+        payload.revision,
+        payload.basis,
+        str(payload.source or ""),
     )
     return Status(204, None)
 

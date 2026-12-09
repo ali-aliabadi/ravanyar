@@ -31,6 +31,11 @@ class SponsorTopic(models.TextChoices):
     WORK = "work"
 
 
+class SalePermissionBasis(models.TextChoices):
+    PUBLISHER_TERMS = "publisher_terms"
+    DISTRIBUTOR_TERMS = "distributor_terms"
+
+
 class CatalogProduct(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     title = models.CharField(max_length=120)
@@ -52,6 +57,11 @@ class CatalogProduct(models.Model):
         Account, on_delete=models.SET_NULL, related_name="+", null=True
     )
     quality_reviewed_at = models.DateTimeField(null=True)
+    sale_permission_reviewed_at = models.DateTimeField(null=True)
+    sale_permission_basis = models.CharField(
+        max_length=20, choices=SalePermissionBasis, blank=True, default=""
+    )
+    sale_permission_source = models.URLField(max_length=2048, blank=True, default="")
     seller_profile = models.ForeignKey(
         CatalogSeller, on_delete=models.SET_NULL, null=True, blank=True
     )
