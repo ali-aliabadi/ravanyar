@@ -45,6 +45,49 @@ def offer(sign_in: Callable[..., str]) -> tuple[str, str, str, str, dict[str, ob
 @override_settings(
     PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
 )
+def test_pending_pack_resume_preserves_the_accepted_quote_and_authority(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, client, other, pack, _ = offer(sign_in)
+    requests: list[tuple[int, str]] = []
+
+    def request(amount: int, callback: str) -> str:
+        requests.append((amount, callback))
+        return AUTHORITY
+
+    monkeypatch.setattr("core.zarinpal.request_payment", request)
+    base = {"pack_id": pack, "edition": 1}
+    stale = post(PURCHASES, client, base | {"expected_amount": PRICE + 1000})
+    assert stale.status_code == 409 and stale.json()["detail"] == "payment_amount_changed"
+    assert requests == [] and not LearningPackPurchase.objects.exists()
+    result = post(PURCHASES, client, base | {"expected_amount": PRICE})
+    assert result.status_code == 201
+    payment = result.json()
+    path = f"{PURCHASES}/{payment['id']}"
+    receipt = get(path, client)
+    assert receipt.json()["can_resume"] is True
+    assert "payment_url" not in receipt.json() and AUTHORITY not in receipt.content.decode()
+    assert post(f"{path}/resume", other).status_code == 404
+    reopened = post(f"{path}/resume", client)
+    assert reopened.status_code == 200 and reopened["Cache-Control"] == "no-store"
+    assert reopened.json() == payment and len(requests) == 1
+    with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
+        assert post(f"{path}/resume", client).status_code == 409
+        assert "can_resume" not in get(path, client).json()
+    order = LearningPackPurchase.objects.filter(pk=payment["id"])
+    order.update(expires_at=timezone.now() - timedelta(seconds=1))
+    assert post(f"{path}/resume", client).status_code == 409
+    assert "can_resume" not in get(path, client).json()
+    order.update(expires_at=timezone.now() + timedelta(minutes=1))
+    assert Client().delete(f"{ADMIN}/{pack}/publish", **bearer(admin)).status_code == 204
+    assert post(f"{path}/resume", client).status_code == 409
+    assert "can_resume" not in get(path, client).json()
+    assert len(requests) == 1
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
 def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -15,7 +15,12 @@ from django.utils import timezone
 from core import zarinpal
 from core.access import authorize, seal, unseal
 from core.crypto import aad, blind_index
-from core.errors import NotFoundError, PaymentUnavailableError, WrongStateError
+from core.errors import (
+    NotFoundError,
+    PaymentAmountChangedError,
+    PaymentUnavailableError,
+    WrongStateError,
+)
 from core.models import (
     Account,
     LearningPack,
@@ -47,6 +52,7 @@ class Receipt:
     reference: str | None
     access_until: datetime | None
     reviewed_at: datetime | None
+    can_resume: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,10 +77,10 @@ def _offer(row: LearningPackPurchase) -> Offer:
     return Offer(UUID(data["pack"]), data["edition"], data["amount"], data["days"])
 
 
-def _current_offer(pack_id: UUID, number: int) -> Offer | None:
-    current = LearningPack.objects.select_for_update().filter(
-        pk=pack_id, published_at__isnull=False, edition=number
-    )
+def _current_offer(pack_id: UUID, number: int, *, lock: bool = True) -> Offer | None:
+    current = LearningPack.objects.filter(pk=pack_id, published_at__isnull=False, edition=number)
+    if lock:
+        current = current.select_for_update()
     if not current.exists():
         return None
     edition = (
@@ -97,12 +103,14 @@ def _active_owner(identity: UUID) -> Account:
 
 @transaction.atomic
 def _reserve(
-    client: Account, pack_id: UUID, number: int
+    client: Account, pack_id: UUID, number: int, expected_amount: int | None
 ) -> tuple[LearningPackPurchase, Offer, bool]:
     owner = _active_owner(client.pk)
     offer = _current_offer(pack_id, number)
     if offer is None:
         raise WrongStateError
+    if expected_amount is not None and offer.amount != expected_amount:
+        raise PaymentAmountChangedError
     index = blind_index(f"learning-pack-purchase:{owner.pk}:{pack_id}:{number}")
     attempts = LearningPackPurchase.objects.filter(client=owner, offer_index=index)
     now = timezone.now()
@@ -110,9 +118,9 @@ def _reserve(
         raise WrongStateError
     existing = attempts.filter(status=PackPurchaseStatus.PENDING, expires_at__gt=now).first()
     if existing is not None:
-        if existing.authority_ct is None:
-            raise WrongStateError
         existing.client = owner
+        if existing.authority_ct is None or _offer(existing) != offer:
+            raise WrongStateError
         return existing, offer, False
     row = LearningPackPurchase(client=owner, offer_index=index, expires_at=now + HOLD)
     quote = {"pack": str(pack_id), "edition": number, "amount": offer.amount, "days": offer.days}
@@ -129,11 +137,13 @@ def _save_authority(row: LearningPackPurchase, authority: str) -> None:
     row.save(update_fields=["authority_ct", "authority_index"])
 
 
-def start(client: Account, pack_id: UUID, number: int) -> tuple[UUID, int, str]:
+def start(
+    client: Account, pack_id: UUID, number: int, expected_amount: int | None = None
+) -> tuple[UUID, int, str]:
     require_role(client, Role.CLIENT)
     if not zarinpal.enabled():
         raise WrongStateError
-    row, offer, created = _reserve(client, pack_id, number)
+    row, offer, created = _reserve(client, pack_id, number, expected_amount)
     if not created:
         assert row.authority_ct is not None
         authority = _read(row, "authority", bytes(row.authority_ct))
@@ -155,11 +165,34 @@ def history(client: Account) -> QuerySet[LearningPackPurchase]:
     )
 
 
-def _own(client: Account, identity: UUID) -> LearningPackPurchase:
-    row = history(client).select_related("client").filter(pk=identity).first()
+def _own(client: Account, identity: UUID, *, lock: bool = False) -> LearningPackPurchase:
+    matching = history(client).select_related("client").filter(pk=identity)
+    row = (matching.select_for_update(of=("self",)) if lock else matching).first()
     if row is None:
         raise NotFoundError
     return row
+
+
+def _resumable(row: LearningPackPurchase) -> bool:
+    return (
+        zarinpal.enabled()
+        and row.status == PackPurchaseStatus.PENDING
+        and row.authority_ct is not None
+        and row.expires_at > timezone.now()
+    )
+
+
+@transaction.atomic
+def resume(client: Account, identity: UUID) -> tuple[UUID, int, str]:
+    require_role(client, Role.CLIENT)
+    _active_owner(client.pk)
+    row = _own(client, identity, lock=True)
+    if not _resumable(row) or row.authority_ct is None:
+        raise WrongStateError
+    offer = _offer(row)
+    if _current_offer(offer.pack_id, offer.edition) != offer:
+        raise WrongStateError
+    return row.pk, offer.amount, _read(row, "authority", bytes(row.authority_ct))
 
 
 @transaction.atomic
@@ -195,6 +228,7 @@ def _receipt(row: LearningPackPurchase, offer: Offer) -> Receipt:
         reference,
         row.access_until,
         row.reviewed_at,
+        _resumable(row) and _current_offer(offer.pack_id, offer.edition, lock=False) == offer,
     )
 
 

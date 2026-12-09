@@ -17,7 +17,7 @@ export function packCheckout(pack, terms) {
     const confirmed = await confirmAction("پرداخت آزمایشی بسته", terms, "رفتن به درگاه آزمایشی");
     if (!confirmed || !button.isConnected) return;
     await busy(button, async () => {
-      const intent = await api("POST", PATH, { pack_id: pack.id, edition: pack.edition });
+      const intent = await api("POST", PATH, { pack_id: pack.id, edition: pack.edition, expected_amount: pack.price_rial });
       if (!button.isConnected) return;
       if (intent.amount !== pack.price_rial) throw new Error("The quoted price changed");
       location.assign(sandboxPaymentDestination(intent.payment_url));
@@ -75,6 +75,16 @@ export async function renderPackPurchase(view, identity, { sandbox, fromGateway,
       result.status === "review" && h("p", {}, "شناسهٔ خرید ", h("code", { dir: "ltr" }, result.id)),
       result.access_until && h("p", {}, `مهلت دسترسی ${faDateTime(result.access_until)}`),
       available(result) && h("a", { class: "btn primary small", href: `${receipt}/lesson` }, "باز کردن درس"),
+      result.can_resume && sandbox && h("button", { class: "btn primary small", type: "button",
+        onclick: (event) => {
+          const button = event.currentTarget;
+          return busy(button, async () => {
+            const intent = await api("POST", `${path}/resume`);
+            if (!button.isConnected) return;
+            if (intent.amount !== result.amount) throw new Error("The quoted price changed");
+            location.assign(sandboxPaymentDestination(intent.payment_url));
+          });
+        } }, "ادامهٔ پرداخت آزمایشی"),
       result.status === "pending" && sandbox && h("button", { class: "btn ghost small", type: "button",
         onclick: (event) => busy(event.currentTarget, () => load(true)) }, "بررسی دوبارهٔ پرداخت"));
   }
