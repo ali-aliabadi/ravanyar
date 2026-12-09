@@ -58,16 +58,42 @@ export function sourceCitation(resource) {
     authorCredit(resource));
 }
 
-function learningQuestions(catalog) {
-  const entries = QUESTIONS.flatMap(({ source, question, answer }) => {
+function questionEntries(catalog, topic = "") {
+  return QUESTIONS.flatMap(({ source, question, answer }) => {
     const resource = catalog.find((item) => item.id === source);
-    if (!resource) return [];
+    if (!resource || (topic && resource.topic !== topic)) return [];
     return [h("details", {}, h("summary", {}, question), h("div", { class: "stack" },
       h("p", {}, answer), h("div", {}, resourceLink(resource, resource.publisher))))];
   });
+}
+
+function learningQuestions(catalog) {
+  const entries = questionEntries(catalog);
   return entries.length && h("details", { class: "card" }, h("summary", {}, "پرسش‌های آموزشی"),
     h("div", { class: "stack" }, entries,
       h("div", {}, h("a", { class: "link", href: "#find" }, "یافتن درمانگر"))));
+}
+
+async function renderEducationalQuestions(view) {
+  const questions = h("div", { class: "stack", "aria-live": "polite" });
+  const panel = h("section", { class: "card stack" }, h("p", { role: "status" }, "در حال بارگذاری…"));
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پرسش‌های آموزشی"),
+    h("p", {}, "پرسش‌های رایج را همراه با منبعشان بخوانید."),
+    h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#explore" }, "منابع آموزشی"),
+      h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))), panel);
+  const catalog = await api("GET", "/resources");
+  if (!panel.isConnected) return;
+  const available = new Set(catalog.filter((resource) => QUESTIONS.some(({ source }) => source === resource.id))
+    .map((resource) => resource.topic));
+  const topic = h("select", {}, h("option", { value: "" }, "همهٔ موضوع‌ها"),
+    Object.entries(TOPICS).filter(([id]) => available.has(id)).map(([value, label]) => h("option", { value }, label)));
+  const showQuestions = () => {
+    const entries = questionEntries(catalog, topic.value);
+    questions.replaceChildren(...(entries.length ? entries : [h("p", { class: "muted" }, "فعلاً پرسش دارای منبع در دسترس نیست.")]));
+  };
+  topic.addEventListener("change", showQuestions);
+  panel.replaceChildren(available.size > 1 && field("موضوع", topic), questions);
+  showQuestions();
 }
 
 async function renderAssignedResources(view) {
@@ -93,6 +119,7 @@ async function renderExplore(view) {
     return renderArts(view, location.hash.slice(ARTS_HASH.length + 1));
   }
   if (location.hash === "#explore/assigned") return renderAssignedResources(view);
+  if (location.hash === "#explore/questions") return renderEducationalQuestions(view);
   const topic = h("select", {}, h("option", { value: "all" }, "همهٔ موضوع‌ها"),
     Object.entries(TOPICS).map(([value, label]) => h("option", { value }, label)));
   const format = h("select", {}, h("option", { value: "all" }, "همهٔ قالب‌ها"),
