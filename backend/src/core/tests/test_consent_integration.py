@@ -12,7 +12,7 @@ JSON = "application/json"
 
 def test_list_consents(sign_in: Callable[..., str]) -> None:
     response = Client().get("/api/me/consents", **bearer(sign_in(make_phone(30))))
-    assert response.status_code == 200
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
     rows = response.json()
     assert {(r["document"], r["version"]) for r in rows} == {
         ("terms", CURRENT["terms_version"]),
@@ -45,6 +45,12 @@ def test_regrant_adds_row(sign_in: Callable[..., str]) -> None:
     old, new = Consent.objects.filter(document="terms").order_by("given_at", "id")
     assert old.withdrawn_at is not None
     assert new.withdrawn_at is None
+    history = client.get("/api/me/consents", **auth).json()
+    terms = [row for row in history if row["document"] == "terms"]
+    assert len(terms) == 2
+    assert terms[0]["withdrawn_at"] and terms[1]["withdrawn_at"] is None
+    other = bearer(sign_in(make_phone(34)))
+    assert len(client.get("/api/me/consents", **other).json()) == 2
 
 
 def test_grant_of_unknown_version_rejected(sign_in: Callable[..., str]) -> None:

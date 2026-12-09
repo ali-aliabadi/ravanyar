@@ -1,7 +1,7 @@
 // Sign-in, consents, the account screen and the role-based tabs. Each role's screens live in
 // their own module. Never log anything here: phone numbers and tokens are personal data.
 import {
-  $, api, busy, confirmAction, fa, field, h, message, setSignedOutHandler, store, toast,
+  $, api, busy, confirmAction, fa, faDateTime, field, h, message, setSignedOutHandler, store, toast,
 } from "./lib.js";
 import { tabs as adminTabs } from "./admin.js";
 import { watchAppointmentReminder } from "./appointment-reminder.js";
@@ -117,9 +117,10 @@ async function route() {
   const tab = renderTabs();
   const view = $("screen-view");
   if (tab === ACCOUNT) {
+    const hash = location.hash;
     view.replaceChildren();
-    await renderConsents();
-    return show("account");
+    if (await renderConsents() && location.hash === hash) show("account");
+    return;
   }
   view.replaceChildren(h("p", { class: "view-state", role: "status" }, "در حال بارگذاری…"));
   show("view");
@@ -140,6 +141,7 @@ function signedOut() {
   leaveJournal();
   leaveRecordProfile();
   $("screen-view").replaceChildren();
+  $("consents").replaceChildren();
   store.del("token");
   me = null;
   show("phone");
@@ -227,17 +229,30 @@ function appointmentTiming() {
   return panel;
 }
 
+function consentHistory(consents) {
+  const time = (stamp) => h("time", { datetime: stamp }, faDateTime(stamp));
+  const entries = [...consents].reverse().map((consent) => h("li", {},
+    h("div", { class: "meta" }, h("strong", {}, DOCS[consent.document]?.title ?? consent.document),
+      h("small", {}, "نسخهٔ پذیرفته‌شده ", h("code", { dir: "ltr" }, consent.version)),
+      h("small", {}, "زمان پذیرش ", time(consent.given_at)),
+      consent.withdrawn_at && h("small", {}, "پایان اعتبار ", time(consent.withdrawn_at)))));
+  return h("li", {}, h("details", {}, h("summary", {}, "سوابق رضایت‌ها"),
+    h("ul", { class: "docs" }, entries)));
+}
+
 async function renderConsents() {
+  const actor = me;
   const all = await api("GET", "/me/consents");
+  if (!actor || actor !== me) return false;
   const list = $("consents");
   list.replaceChildren();
   for (const doc of Object.keys(VERSIONS)) {
-    const active = all.find((c) => c.document === doc && !c.withdrawn_at);
+    const active = all.find((c) => c.document === doc && c.version === VERSIONS[doc] && !c.withdrawn_at);
     list.append(docItem(doc, (meta) => {
       const when = document.createElement("small");
       when.textContent = active
         ? `پذیرفته‌شده در ${new Date(active.given_at).toLocaleDateString("fa-IR")}`
-        : "پس گرفته شده";
+        : "پذیرش نسخهٔ فعلی لازم است";
       meta.append(when);
       const chip = document.createElement("span");
       chip.className = active ? "chip ok" : "chip off";
@@ -250,9 +265,9 @@ async function renderConsents() {
       return [chip, btn];
     }));
   }
-  if (me.role === "admin") return;
-  for (const [doc, version] of Object.entries(OPTIONAL)) {
-    if (doc === "appointment_sms" && me.role !== "client") continue;
+  const optional = actor.role === "admin" ? [] : Object.entries(OPTIONAL);
+  for (const [doc, version] of optional) {
+    if (doc === "appointment_sms" && actor.role !== "client") continue;
     const active = all.find((c) => c.document === doc && c.version === version && !c.withdrawn_at);
     list.append(docItem(doc, (meta) => {
       const chip = h("span", { class: active ? "chip ok" : "chip off" }, active ? "روشن" : "خاموش");
@@ -268,6 +283,8 @@ async function renderConsents() {
       return [chip, btn];
     }));
   }
+  if (all.length) list.append(consentHistory(all));
+  return true;
 }
 
 async function renderMissing() {

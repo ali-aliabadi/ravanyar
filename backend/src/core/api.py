@@ -208,7 +208,8 @@ def delete_me(request: HttpRequest) -> Status[None]:
 
 
 @router.get("/me/consents", response=list[ConsentOut], auth=bearer)
-def list_consents(request: HttpRequest) -> list[ConsentOut]:
+def list_consents(request: HttpRequest, response: HttpResponse) -> list[ConsentOut]:
+    response["Cache-Control"] = "no-store"
     consents = services.list_consents(current(request).account)
     return [ConsentOut.model_validate(c, from_attributes=True) for c in consents]
 
