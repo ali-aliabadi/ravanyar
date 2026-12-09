@@ -7,7 +7,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core.access import JOURNAL_SHARE_VERSION
-from core.models import AccessLog, JournalShare, Purpose, Review, TherapistProfile
+from core.models import AccessLog, JournalEntry, JournalShare, Purpose, Review, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 from core.tests.test_journal_audio_integration import OGG
@@ -16,6 +16,36 @@ pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 JOURNAL = "/api/me/journal"
 RECEIVED = "/api/therapist/journal-shares"
 TEXT = "متن ساختگی برای آزمون اشتراک دفترچه"
+
+
+def test_edits_require_private_current_text_and_fresh_sharing(sign_in: Callable[..., str]) -> None:
+    therapist, owner, booking = session(sign_in, 1795, timedelta(hours=-2))
+    other = sign_in(make_phone(1797))
+    entry = post(JOURNAL, owner, {"body": TEXT, "category": "work"}).json()
+    path = f"{JOURNAL}/{entry['id']}"
+    sharing = f"{path}/share"
+    request = {"booking_id": booking, "version": JOURNAL_SHARE_VERSION}
+    first_share = post(sharing, owner, request).json()["id"]
+    correction = "نسخهٔ اصلاح‌شده و ساختگی برای آزمون"
+    changes = {"body": correction, "revision": None}
+    app = Client()
+    assert app.put(f"{path}/text", changes, "application/json", **bearer(other)).status_code == 404
+    assert app.put(f"{path}/text", changes, "application/json", **bearer(owner)).status_code == 409
+    assert get(f"{RECEIVED}/{first_share}", therapist).json()["body"] == TEXT
+    assert app.delete(f"{sharing}/{first_share}", **bearer(owner)).status_code == 204
+    saved = app.put(f"{path}/text", changes, "application/json", **bearer(owner))
+    assert saved.status_code == 204 and saved["Cache-Control"] == "no-store"
+    revised = get(path, owner).json()
+    assert revised["body"] == correction and revised["revision"]
+    assert revised["created_at"] == entry["created_at"] and revised["category"] == "work"
+    assert correction.encode() not in bytes(JournalEntry.objects.get(pk=entry["id"]).body_ct)
+    assert app.put(f"{path}/text", changes, "application/json", **bearer(owner)).status_code == 409
+    assert post(sharing, owner, request).status_code == 409
+    assert get(RECEIVED, therapist).json()["count"] == 0
+    next_share = post(sharing, owner, request | {"revision": revised["revision"]}).json()["id"]
+    assert next_share != first_share
+    assert get(f"{RECEIVED}/{next_share}", therapist).json()["body"] == correction
+    assert get(f"{RECEIVED}/{first_share}", therapist).status_code == 404
 
 
 def test_share_one_text_entry_then_withdraw(sign_in: Callable[..., str]) -> None:
@@ -71,6 +101,17 @@ def test_audio_and_unapproved_therapists_cannot_use_shares(sign_in: Callable[...
     request = {"booking_id": booking, "version": JOURNAL_SHARE_VERSION}
     assert get(voice_path, owner).status_code == 404
     assert post(voice_path, owner, request).status_code == 404
+    assert (
+        Client()
+        .put(
+            f"{JOURNAL}/{audio.json()['id']}/text",
+            {"body": TEXT, "revision": None},
+            "application/json",
+            **bearer(owner),
+        )
+        .status_code
+        == 404
+    )
     entry = post(JOURNAL, owner, {"body": TEXT}).json()["id"]
     path = f"{JOURNAL}/{entry}/share"
     share_id = post(path, owner, request).json()["id"]
@@ -112,9 +153,22 @@ def test_time_limited_grant_expires_without_removing_journal_entry(
     assert get(RECEIVED, therapist).json()["items"] == []
     assert get(path, owner).json()["active"] is None
     assert get(record, owner).json()["items"] == []
-    assert get(f"{JOURNAL}/{entry}", owner).json()["body"] == TEXT
-    renewed = post(path, owner, request).json()["id"]
+    entry_path = f"{JOURNAL}/{entry}"
+    assert get(entry_path, owner).json()["body"] == TEXT
+    assert (
+        Client()
+        .put(
+            f"{entry_path}/text",
+            {"body": f"{TEXT}!", "revision": None},
+            "application/json",
+            **bearer(owner),
+        )
+        .status_code
+        == 204
+    )
+    revision = get(entry_path, owner).json()["revision"]
+    renewed = post(path, owner, request | {"revision": revision}).json()["id"]
     assert renewed != share_id
-    assert get(f"{RECEIVED}/{renewed}", therapist).status_code == 200
+    assert get(f"{RECEIVED}/{renewed}", therapist).json()["body"] == f"{TEXT}!"
     saved.refresh_from_db()
     assert saved.withdrawn_at == expires_at

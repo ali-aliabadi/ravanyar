@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
-from core.access import Grant, authorize, seal, unseal
+from core.access import Grant, authorize, seal, unexpired_journal_grants, unseal
 from core.calendar_files import Frequency, private_event
 from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadAudioError, NotFoundError, WrongStateError
@@ -221,6 +221,27 @@ def set_category(owner: Account, entry_id: UUID, category: Category | None) -> N
     )
     if not updated:
         raise NotFoundError
+
+
+@transaction.atomic
+def set_text(owner: Account, entry_id: UUID, body: str, revision: UUID | None) -> None:
+    require_role(owner, Role.CLIENT)
+    current = Account.objects.select_for_update().filter(pk=owner.pk, is_active=True).first()
+    if current is None:
+        raise NotFoundError
+    entry = (
+        JournalEntry.objects.select_for_update()
+        .filter(pk=entry_id, owner=current, audio_format=None)
+        .only("text_revision")
+        .first()
+    )
+    if entry is None:
+        raise NotFoundError
+    if entry.text_revision != revision or unexpired_journal_grants().filter(entry=entry).exists():
+        raise WrongStateError
+    entry.body_ct = seal(current, _location(entry.pk, "body"), body.encode())
+    entry.text_revision = uuid4()
+    entry.save(update_fields=["body_ct", "text_revision"])
 
 
 def set_audio_text(owner: Account, entry_id: UUID, body: str) -> None:

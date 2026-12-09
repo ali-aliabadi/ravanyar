@@ -15,10 +15,11 @@ from core.auth import current
 from core.models import JournalAudioFormat, JournalEntry, JournalShare
 
 router = Router()
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
 class EntryIn(Schema):
-    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    body: Text
     category: journal.Category | None = None
 
 
@@ -31,6 +32,12 @@ class EntryDate(Schema):
 class EntryOut(EntryDate):
     body: str
     category: journal.Category | None
+    revision: UUID | None
+
+
+class TextEdit(Schema):
+    body: Text
+    revision: UUID | None
 
 
 class CategoryChoice(Schema):
@@ -78,6 +85,7 @@ class ShareIn(Schema):
     booking_id: UUID
     version: Annotated[str, StringConstraints(max_length=32)]
     duration_days: Annotated[int, Field(strict=True, ge=1, le=30)] | None = None
+    revision: UUID | None = None
 
 
 class ShareId(Schema):
@@ -195,6 +203,7 @@ def detail(request: HttpRequest, response: HttpResponse, entry_id: UUID) -> Entr
         body=body,
         audio_format=metadata.audio_format,
         category=category,
+        revision=entry.text_revision,
     )
 
 
@@ -204,6 +213,15 @@ def change_category(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     journal.set_category(current(request).account, entry_id, payload.category)
+    return Status(204, None)
+
+
+@router.put("/me/journal/{entry_id}/text", response={204: None})
+def edit_text(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, payload: TextEdit
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    journal.set_text(current(request).account, entry_id, payload.body, payload.revision)
     return Status(204, None)
 
 
@@ -252,6 +270,7 @@ def share(
         payload.booking_id,
         payload.version,
         duration_days=payload.duration_days,
+        revision=payload.revision,
     )
     return Status(201, ShareId(id=receipt))
 
