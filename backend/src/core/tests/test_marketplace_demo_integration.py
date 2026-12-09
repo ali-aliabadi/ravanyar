@@ -89,31 +89,46 @@ def test_only_the_buyer_can_cancel_an_undispatched_test_order(
     replacement = CatalogSeller.objects.create(
         name="Second publisher", kind="publisher", description="Synthetic replacement profile"
     )
+    unit_price = PRICE + 25
     product = CatalogProduct.objects.create(
         title="Synthetic book",
         kind="book",
-        price_rial=PRICE,
+        price_rial=unit_price,
         published_at=timezone.now(),
         seller_profile=seller,
     )
     draft = draft_for(owner, product)
     create = f"{DRAFTS}/{draft}/test-order"
-    amount = {"expected_amount": 2 * PRICE}
+    total = 2 * unit_price
+    amount = {"expected_amount": total}
     queue = "/api/admin/marketplace-delivery"
     with override_settings(TEST_PHONES=frozenset({owner_phone, other_phone})):
         identity = post(create, owner, amount).json()["id"]
         seller.refresh_from_db()
-        assert (seller.demo_order_count, seller.demo_order_total_rial) == (1, 2 * PRICE)
+        assert (seller.demo_order_count, seller.demo_order_total_rial) == (1, total)
         assert post(create, owner, amount).json()["id"] == identity
         sales = {
             item["id"]: item["demo_activity"]
             for item in get("/api/admin/marketplace/sellers", admin).json()["items"]
         }
-        assert sales[str(seller.pk)] == {"order_count": 1, "subtotal_rial": 2 * PRICE}
+        assert sales[str(seller.pk)] == {"order_count": 1, "subtotal_rial": total}
+        commission = f"/api/admin/marketplace/sellers/{seller.pk}/demo-commission"
+        preview = f"{commission}?basis_points=100"
+        expected_cut = (total + 50) // 100
+        assert get(preview, admin).json() == {
+            "subtotal_rial": str(total),
+            "platform_rial": str(expected_cut),
+            "seller_rial": str(total - expected_cut),
+        }
+        assert get(f"{commission}?basis_points=0", admin).json()["platform_rial"] == "0"
+        assert get(f"{commission}?basis_points=10000", admin).json()["seller_rial"] == "0"
+        assert get(f"{commission}?basis_points=10001", admin).status_code == 422
+        assert get(preview, owner).status_code == 403
         assert get("/api/admin/marketplace/sellers", other).status_code == 403
         with override_settings(PRELAUNCH=False):
             outside_staging = get("/api/admin/marketplace/sellers", admin).json()["items"]
             assert all("demo_activity" not in item for item in outside_staging)
+            assert get(preview, admin).status_code == 404
         order = CatalogOrderSandboxPayment.objects.get(pk=identity)
         assert order.demo_seller_totals_ct is not None
         assert str(seller.pk).encode() not in order.demo_seller_totals_ct

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
@@ -17,6 +18,28 @@ class Details:
     name: str
     description: str
     kind: SellerKind
+
+
+@dataclass(frozen=True)
+class CommissionPreview:
+    subtotal_rial: str
+    platform_rial: str
+    seller_rial: str
+
+
+def demo_commission(admin: Account, identity: UUID, basis_points: int) -> CommissionPreview:
+    require_role(admin, Role.ADMIN)
+    if not settings.PRELAUNCH:
+        raise NotFoundError
+    subtotal = (
+        CatalogSeller.objects.filter(pk=identity)
+        .values_list("demo_order_total_rial", flat=True)
+        .first()
+    )
+    if subtotal is None:
+        raise NotFoundError
+    platform = (subtotal * basis_points + 5000) // 10000
+    return CommissionPreview(str(subtotal), str(platform), str(subtotal - platform))
 
 
 def published(kind: SellerKind | None = None) -> QuerySet[CatalogSeller]:
