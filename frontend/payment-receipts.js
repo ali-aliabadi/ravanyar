@@ -14,6 +14,11 @@ const outcome = (receipt) => receipt.refund_review
   : receipt.reviewed_at ? chip("بررسی شد، نوبتی ثبت نشده است", "off")
     : chip("پرداخت تأیید شد؛ نوبت نیاز به بررسی دارد", "warn");
 
+export function refundReceiptLink(id) {
+  return id && h("a", { class: "btn ghost small", href: `#bookings/receipts/${encodeURIComponent(id)}` },
+    "رسید و بررسی بازپرداخت");
+}
+
 export async function renderPaymentReceipts(view, id) {
   const body = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رسیدهای پرداخت")), body);

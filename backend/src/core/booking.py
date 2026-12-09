@@ -21,7 +21,7 @@ from django.db.models import (
 from django.utils import timezone
 
 from core import rooms, zarinpal
-from core.access import read_name
+from core.access import cancelled_paid_appointments, read_name
 from core.errors import BadTimeError, NotFoundError, PaymentRequiredError, WrongStateError
 from core.mentoring_schedule import overlapping
 from core.models import (
@@ -250,10 +250,13 @@ def cancel_as_therapist(therapist: Account, slot_id: UUID) -> Slot:
 def my_bookings(client: Account) -> QuerySet[Booking]:
     require_role(client, Role.CLIENT)
     confirmed = SessionNote.objects.filter(booking=OuterRef("pk"), status=NoteStatus.CONFIRMED)
+    refundable = cancelled_paid_appointments().filter(booking_id=OuterRef("pk"), client=client)
     return (
         Booking.objects.filter(client=client)
         .select_related("slot__therapist__therapist_profile")
-        .annotate(summary=Exists(confirmed))
+        .annotate(
+            summary=Exists(confirmed), refund_receipt_id=Subquery(refundable.values("pk")[:1])
+        )
         .order_by("-slot__start_at")
     )
 

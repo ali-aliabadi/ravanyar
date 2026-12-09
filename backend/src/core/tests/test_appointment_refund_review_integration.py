@@ -23,6 +23,7 @@ from core.tests.test_checkout_integration import PRICE, accounts
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 QUEUE = "/api/admin/payment-reviews"
+HISTORY = "/api/me/bookings"
 
 
 def paid_row(owner: Account, slot: UUID, mode: zarinpal.Mode) -> Checkout:
@@ -64,6 +65,7 @@ def test_cancelled_live_receipt_allows_consented_refund_review(
     version = {"version": Checkout.REFUND_REVIEW_VERSION}
     app = Client()
     assert "refund_review" not in get(receipt, client).json()
+    assert get(HISTORY, client).json()[0]["refund_receipt_id"] is None
     assert post(request, client, version).status_code == 404
     if cancelled_by == "client":
         assert post(f"/api/bookings/{payment.booking_id}/cancel", client).status_code == 200
@@ -72,6 +74,12 @@ def test_cancelled_live_receipt_allows_consented_refund_review(
     assert get(QUEUE, admin).json()["count"] == 0
     assert get(reference, admin).status_code == 404
     available = get(receipt, client).json()
+    history = get(HISTORY, client)
+    assert history["Cache-Control"] == "no-store"
+    assert history.json()[0]["refund_receipt_id"] == str(payment.pk)
+    assert "reference" not in history.json()[0]
+    assert get(HISTORY, outsider).json() == []
+    assert get(HISTORY, therapist).status_code == 403
     assert available["refund_review"]["version"] == Checkout.REFUND_REVIEW_VERSION
     assert available["refund_review"]["requested_at"] is None
     assert post(request, outsider, version).status_code == 404
@@ -117,6 +125,8 @@ def test_refund_review_excludes_sandbox_and_erases_pending_requests(
     sandbox = paid_row(owner, UUID(later), zarinpal.Mode.SANDBOX)
     for row in (live, sandbox):
         assert post(f"/api/bookings/{row.booking_id}/cancel", client).status_code == 200
+    linked = {row["id"]: row["refund_receipt_id"] for row in get(HISTORY, client).json()}
+    assert linked == {str(live.booking_id): str(live.pk), str(sandbox.booking_id): None}
     path = "/api/me/payment-receipts"
     version = {"version": Checkout.REFUND_REVIEW_VERSION}
     assert post(f"{path}/{sandbox.pk}/refund-review", client, version).status_code == 404

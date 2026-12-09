@@ -7,7 +7,8 @@ export async function startAppointmentCheckout(button, profile, slot, live) {
   if (!profile.fee_rial) return toast("هزینهٔ این نوبت برای پرداخت در دسترس نیست.");
   const caption = `هزینهٔ نوبت ${amount(profile.fee_rial)} است.`;
   const confirm = await confirmAction(title, live
-    ? `${caption} اگر نوبت ثبت نشود، پشتیبانی می‌تواند پرداخت تأییدشده را با شمارهٔ پیگیری بررسی کند.`
+    ? `${caption} پس از لغو نوبتی با پرداخت تأییدشده، بررسی بازپرداخت را از رسید همان نوبت درخواست کنید. ` +
+      "اگر نوبت ثبت نشود، پشتیبانی می‌تواند پرداخت تأییدشده را با شمارهٔ پیگیری بررسی کند."
     : `${caption} هیچ پولی جابه‌جا نمی‌شود.`, next);
   if (!confirm || !button.isConnected) return;
   return busy(button, async () => {
