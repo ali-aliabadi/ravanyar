@@ -32,6 +32,7 @@ from core import (
     session_feedback,
     sms,
     verification,
+    workshop_usefulness,
     workshops,
 )
 from core.access import authorize, name_location, read_name, read_phone, seal
@@ -242,6 +243,7 @@ def delete_account(account: Account) -> None:
         assessments.forget(account)
         planner.forget(account)
         referrals.forget(account)
+        workshop_usefulness.forget(account)
         workshops.forget(account)
         learning_packs.forget(account)
         marketplace.forget(account)

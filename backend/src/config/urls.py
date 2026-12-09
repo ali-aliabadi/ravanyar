@@ -31,6 +31,7 @@ from core.api_workshop_breakouts import router as workshop_breakouts_router
 from core.api_workshop_broadcast import router as workshop_broadcast_router
 from core.api_workshop_checkout import router as workshop_checkout_router
 from core.api_workshop_discussion import router as workshop_discussion_router
+from core.api_workshop_usefulness import router as workshop_usefulness_router
 from core.api_workshops import router as workshop_router
 from core.auth import consented
 from core.errors import ServiceError
@@ -58,6 +59,7 @@ api.add_router("", workshop_breakouts_router)
 api.add_router("", workshop_broadcast_router)
 api.add_router("", workshop_checkout_router)
 api.add_router("", workshop_discussion_router)
+api.add_router("", workshop_usefulness_router)
 api.add_router("", marketplace_router)
 api.add_router("", service_shortlist_router)
 api.add_router("", marketplace_orders_router)

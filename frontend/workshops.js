@@ -11,6 +11,7 @@ import { workshopAgenda } from "./workshop-agenda.js";
 import { workshopDiscussion } from "./workshop-discussion.js";
 import { hasAcademicTurns, workshopTurns } from "./workshop-turn-queue.js";
 import { renderWorkshopBroadcast, workshopBroadcastLink } from "./workshop-broadcast.js";
+import { workshopUsefulness, workshopUsefulnessReport } from "./workshop-usefulness.js";
 import { STUDY_CASE_TITLES, studyCaseLink } from "./study-cases.js";
 import { READING_TITLES, researchReadingLink } from "./research-readings.js";
 
@@ -60,11 +61,17 @@ async function renderWorkshops(view, ctx) {
     sandbox: ctx.paymentSandbox, liveVerification: ctx.paymentLiveVerification, source,
   });
   if (!own && sub === "certificate" && identity) return workshopCertificate(view, identity);
-  if (!own && sub === "feedback" && identity) return privateRating(view, {
-    path: `${PUBLIC}/${encodeURIComponent(identity)}/feedback`,
-    title: "ارزیابی کارگاه", backHref: "#workshops/registrations", backText: "بازگشت به رزروهای کارگاه",
-    question: "تجربهٔ شما از کارگاه", removeText: "امتیاز این کارگاه حذف می‌شود.",
-  });
+  if (!own && sub === "feedback" && identity) {
+    await privateRating(view, {
+      path: `${PUBLIC}/${encodeURIComponent(identity)}/feedback`,
+      title: "ارزیابی کارگاه", backHref: "#workshops/registrations", backText: "بازگشت به رزروهای کارگاه",
+      question: "تجربهٔ شما از کارگاه", removeText: "امتیاز این کارگاه حذف می‌شود.",
+    });
+    if (location.hash === `#workshops/feedback/${identity}` && view.querySelector("form")) {
+      view.append(workshopUsefulness(identity));
+    }
+    return;
+  }
   if (!own && location.hash === "#workshops/registrations") return renderWorkshopRegistrations(view);
   const study = !own && sub === "study-cases";
   const research = !own && sub === "research";
@@ -207,6 +214,8 @@ async function renderWorkshops(view, ctx) {
       own && approved && workshopHandout(`${OWN}/${encodeURIComponent(item.id)}/handout`, true),
       own && approved && item.published_at && Date.parse(item.end_at) <= Date.now()
         && (item.study_case || item.research_reading) && workshopRecap(`${OWN}/${encodeURIComponent(item.id)}/discussion-recap`, true),
+      own && approved && item.published_at && Date.parse(item.end_at) <= Date.now()
+        && workshopUsefulnessReport(item.id),
       own && approved && item.group_size && Date.parse(item.end_at) > Date.now()
         && workshopBreakoutExercise(`${OWN}/${encodeURIComponent(item.id)}/breakout-exercise`, true),
       own && approved && item.group_size && item.published_at && workshopRunning(item)

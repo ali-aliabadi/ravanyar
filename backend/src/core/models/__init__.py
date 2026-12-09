@@ -72,6 +72,7 @@ from core.models.workshop import (
     WorkshopCheckout,
     WorkshopReading,
     WorkshopRegistration,
+    WorkshopUsefulnessReceipt,
 )
 
 __all__ = [
@@ -145,4 +146,5 @@ __all__ = [
     "WorkshopCheckout",
     "WorkshopReading",
     "WorkshopRegistration",
+    "WorkshopUsefulnessReceipt",
 ]

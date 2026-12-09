@@ -26,6 +26,7 @@ from core.models import (
     WorkshopAudience,
     WorkshopCheckout,
     WorkshopRegistration,
+    WorkshopUsefulnessReceipt,
 )
 from core.models.workshop import DISCUSSION_CLEARED, WorkshopTurn
 from core.planner_dates import tehran_date
@@ -116,7 +117,13 @@ def public_rows(
             - Coalesce(Subquery(held_count), 0),
         )
         .select_related("organizer__therapist_profile")
-        .defer("instructions_ct", "handout_ct", "breakout_ct", "discussion_recap_ct")
+        .defer(
+            "instructions_ct",
+            "handout_ct",
+            "breakout_ct",
+            "discussion_recap_ct",
+            "usefulness_tally_ct",
+        )
         .order_by("start_at", "id")
     )
 
@@ -129,7 +136,13 @@ def _mine(owner: Account) -> QuerySet[Workshop]:
 def owner_rows(owner: Account) -> QuerySet[Workshop]:
     return (
         _mine(owner)
-        .defer("instructions_ct", "handout_ct", "breakout_ct", "discussion_recap_ct")
+        .defer(
+            "instructions_ct",
+            "handout_ct",
+            "breakout_ct",
+            "discussion_recap_ct",
+            "usefulness_tally_ct",
+        )
         .order_by("-start_at", "-id")
     )
 
@@ -228,9 +241,16 @@ def withdraw(owner: Account, identity: UUID) -> None:
         workshop.published_at = None
         workshop.breakout_round_ends_at = None
         workshop.discussion_recap_ct = None
+        workshop.usefulness_tally_ct = None
         workshop.save(
-            update_fields=["published_at", "breakout_round_ends_at", "discussion_recap_ct"]
+            update_fields=[
+                "published_at",
+                "breakout_round_ends_at",
+                "discussion_recap_ct",
+                "usefulness_tally_ct",
+            ]
         )
+        WorkshopUsefulnessReceipt.objects.filter(workshop=workshop).delete()
         workshop.registrations.update(
             roster_name_ct=None, roster_version="", roster_shared_at=None, **DISCUSSION_CLEARED
         )
@@ -433,6 +453,7 @@ def write_recap(owner: Account, identity: UUID, text: str) -> None:
 def forget(owner: Account) -> None:
     workshop_broadcast.forget(owner)
     WorkshopCheckout.objects.filter(client=owner).delete()
+    WorkshopUsefulnessReceipt.objects.filter(workshop__organizer=owner).delete()
     WorkshopTurn.objects.filter(registration__workshop__organizer=owner).delete()
     WorkshopRegistration.objects.filter(workshop__organizer=owner).update(
         roster_name_ct=None, roster_version="", roster_shared_at=None, **DISCUSSION_CLEARED
@@ -445,6 +466,7 @@ def forget(owner: Account) -> None:
         instructions_ct=None,
         handout_ct=None,
         handout_due_on=None,
+        usefulness_tally_ct=None,
         discussion_recap_ct=None,
         breakout_ct=None,
         breakout_round_ends_at=None,

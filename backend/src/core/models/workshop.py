@@ -63,6 +63,7 @@ class Workshop(models.Model):
     instructions_ct = models.BinaryField(null=True)
     handout_ct = models.BinaryField(null=True)
     handout_due_on = models.DateField(null=True)
+    usefulness_tally_ct = models.BinaryField(null=True)
     discussion_recap_ct = models.BinaryField(null=True)
     breakout_ct = models.BinaryField(null=True)
     breakout_round_ends_at = models.DateTimeField(null=True)
@@ -125,6 +126,15 @@ class WorkshopRegistration(models.Model):
                 fields=["workshop", "client"], name="one_workshop_seat_per_client"
             ),
         )
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class WorkshopUsefulnessReceipt(models.Model):
+    workshop = models.ForeignKey(Workshop, on_delete=models.CASCADE)
+    receipt_index = models.CharField(max_length=64, unique=True)
+    version = models.CharField(max_length=32)
 
     def __str__(self) -> str:
         return str(self.pk)
