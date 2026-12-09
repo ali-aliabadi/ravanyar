@@ -5,6 +5,7 @@ import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
 
+from core import zarinpal
 from core.crypto import blind_index
 from core.models import Account, LearningPackPurchase, Role
 from core.tests.conftest import bearer, make_phone
@@ -51,7 +52,8 @@ def test_pending_pack_resume_preserves_the_accepted_quote_and_authority(
     admin, client, other, pack, _ = offer(sign_in)
     requests: list[tuple[int, str]] = []
 
-    def request(amount: int, callback: str) -> str:
+    def request(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         requests.append((amount, callback))
         return AUTHORITY
 
@@ -92,8 +94,8 @@ def test_completion_tracks_only_the_buyers_purchased_lesson(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, client, other, pack, _ = offer(sign_in)
-    monkeypatch.setattr("core.zarinpal.request_payment", lambda amount, callback: AUTHORITY)
-    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: REFERENCE)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda amount, callback, *, mode: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda amount, authority, *, mode: REFERENCE)
     identity = post(PURCHASES, client, {"pack_id": pack, "edition": 1}).json()["id"]
     path = f"{PURCHASES}/{identity}"
     action = f"{path}/completion"
@@ -131,11 +133,13 @@ def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     requests: list[tuple[int, str]] = []
     checks: list[tuple[int, str]] = []
 
-    def request(amount: int, callback: str) -> str:
+    def request(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         requests.append((amount, callback))
         return AUTHORITY
 
-    def verify(amount: int, authority: str) -> str | None:
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str | None:
+        assert mode == zarinpal.Mode.SANDBOX
         checks.append((amount, authority))
         return REFERENCE if len(checks) > 1 else None
 
@@ -209,8 +213,8 @@ def test_checkout_keeps_the_reference_when_the_published_offer_is_withdrawn(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     admin, client, _, pack, _ = offer(sign_in)
-    monkeypatch.setattr("core.zarinpal.request_payment", lambda amount, callback: AUTHORITY)
-    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: REFERENCE)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda amount, callback, *, mode: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda amount, authority, *, mode: REFERENCE)
     identity = post(PURCHASES, client, {"pack_id": pack, "edition": 1}).json()["id"]
     assert Client().delete(f"{ADMIN}/{pack}/publish", **bearer(admin)).status_code == 204
     path = f"{PURCHASES}/{identity}"
@@ -236,3 +240,68 @@ def test_checkout_keeps_the_reference_when_the_published_offer_is_withdrawn(
         assert receipt["reviewed_at"] == acknowledged
         assert receipt["status"] == "review" and receipt["access_until"] is None
         assert get(f"{path}/lesson", client).status_code == 404
+
+
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID=MERCHANT,
+    ZARINPAL_LIVE_RETURN_URL=f"{RETURN}api/payments/zarinpal/return",
+    ZARINPAL_LIVE_LEARNING_CHECKOUT=True,
+)
+def test_live_pack_pins_merchant_and_accepted_price(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, other, pack, _ = offer(sign_in)
+    requests: list[str] = []
+    checks: list[str] = []
+    live_authority = "A" + "r" * 35
+
+    def request(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert amount == PRICE and mode == zarinpal.Mode.LIVE
+        requests.append(callback)
+        return live_authority
+
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str:
+        assert amount == PRICE and mode == zarinpal.Mode.LIVE
+        checks.append(authority)
+        return REFERENCE
+
+    monkeypatch.setattr(zarinpal, "request_payment", request)
+    monkeypatch.setattr(zarinpal, "verify_payment", verify)
+    offer_data = {"pack_id": pack, "edition": 1}
+    accepted = offer_data | {"expected_amount": PRICE}
+    for payload in (offer_data, offer_data | {"expected_amount": PRICE + 1000}):
+        response = post(PURCHASES, client, payload)
+        assert response.status_code == 409 and response.json()["detail"] == "payment_amount_changed"
+    with override_settings(PRELAUNCH=True):
+        assert post(PURCHASES, client, accepted).status_code == 409
+    assert requests == [] and not LearningPackPurchase.objects.exists()
+    response = post(PURCHASES, client, accepted)
+    assert response.status_code == 201
+    payment = response.json()
+    identity = payment["id"]
+    path = f"{PURCHASES}/{identity}"
+    assert payment["payment_url"] == zarinpal.payment_url(live_authority, mode=zarinpal.Mode.LIVE)
+    assert requests == [f"{RETURN}api/payments/zarinpal/return?learning_checkout={identity}"]
+    assert post(f"{path}/resume", client).json() == payment
+    assert post(f"{path}/verify", other).status_code == 404
+    row = LearningPackPurchase.objects.get(pk=identity)
+    assert row.gateway_mode == "live"
+    assert row.gateway_account_index and MERCHANT not in row.gateway_account_index
+    with override_settings(ZARINPAL_LIVE_MERCHANT_ID="00000000-0000-0000-0000-000000000999"):
+        assert post(PURCHASES, client, accepted).status_code == 409
+        assert post(f"{path}/resume", client).status_code == 409
+        assert post(f"{path}/verify", client).status_code == 503
+    assert checks == [] and len(requests) == 1
+    with override_settings(ZARINPAL_LIVE_LEARNING_CHECKOUT=False):
+        assert post(PURCHASES, client, accepted).status_code == 409
+        assert post(f"{path}/resume", client).status_code == 409
+        result = post(f"{path}/verify", client).json()
+        assert (result["status"], result["gateway_mode"], result["reference"]) == (
+            "granted",
+            "live",
+            REFERENCE,
+        )
+    assert checks == [live_authority]
+    assert get(PURCHASES, client).json()["items"][0]["gateway_mode"] == "live"

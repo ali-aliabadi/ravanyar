@@ -89,12 +89,18 @@ class LivePaymentReconciliation(Schema):
 
 @router.get(zarinpal.LIVE_RETURN_PATH.removeprefix("/api"), auth=None)
 def live_return(
-    request: HttpRequest, checkout: UUID | None = None, status: str | None = None
+    request: HttpRequest,
+    checkout: UUID | None = None,
+    status: str | None = None,
+    learning_checkout: UUID | None = None,
 ) -> HttpResponse:
     destination = "/#bookings"
-    if checkout is not None and zarinpal.live_enabled():
+    if zarinpal.live_enabled():
         step = "return" if status == "OK" else "cancelled"
-        destination += f"/checkout/{checkout}/{step}"
+        if checkout is not None and learning_checkout is None:
+            destination += f"/checkout/{checkout}/{step}"
+        elif learning_checkout is not None and checkout is None:
+            destination = f"/#marketplace/learning-packs/purchases/{learning_checkout}/{step}"
     response = HttpResponseRedirect(destination, status=303)
     response["Cache-Control"] = "no-store"
     response["Referrer-Policy"] = "no-referrer"

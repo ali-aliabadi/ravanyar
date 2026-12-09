@@ -5,6 +5,7 @@ from datetime import date, time, timedelta
 
 from django.db.models import Count, Q
 
+from core import zarinpal
 from core.appointment_metrics import MIN_CLIENTS
 from core.models import Account, LearningPackPurchase, PackPurchaseStatus, Role
 from core.planner_dates import at_tehran_time
@@ -26,6 +27,7 @@ def for_month(admin: Account, first_day: date, last_day: date) -> Report:
     completed = Q(completed_at__lt=end)
     counts = LearningPackPurchase.objects.filter(
         client__is_active=True,
+        gateway_mode=zarinpal.Mode.SANDBOX,
         created_at__gte=start,
         created_at__lt=end,
     ).aggregate(

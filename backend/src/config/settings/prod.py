@@ -34,6 +34,7 @@ ZARINPAL_RETURN_URL = env("ZARINPAL_RETURN_URL", "")
 ZARINPAL_LIVE_MERCHANT_ID = env("ZARINPAL_LIVE_MERCHANT_ID", "")
 ZARINPAL_LIVE_RETURN_URL = env("ZARINPAL_LIVE_RETURN_URL", "")
 ZARINPAL_LIVE_BOOKING_CHECKOUT = env("ZARINPAL_LIVE_BOOKING_CHECKOUT", "0") == "1"
+ZARINPAL_LIVE_LEARNING_CHECKOUT = env("ZARINPAL_LIVE_LEARNING_CHECKOUT", "0") == "1"
 VOICE_JOURNAL_UPLOADS = env("RAVANYAR_VOICE_JOURNAL_UPLOADS", "") == "1"
 if ZARINPAL_SANDBOX_MERCHANT_ID:
     if not PRELAUNCH or MOCK_STAGING:
@@ -55,7 +56,8 @@ if ZARINPAL_SANDBOX_MERCHANT_ID:
     ):
         raise ImproperlyConfigured("ZarinPal return URL must be the HTTPS site root")
 
-if ZARINPAL_LIVE_MERCHANT_ID or ZARINPAL_LIVE_BOOKING_CHECKOUT:
+live_checkout = ZARINPAL_LIVE_BOOKING_CHECKOUT or ZARINPAL_LIVE_LEARNING_CHECKOUT
+if ZARINPAL_LIVE_MERCHANT_ID or live_checkout:
     if PRELAUNCH or MOCK_STAGING:
         raise ImproperlyConfigured("Live ZarinPal is unavailable on pre-launch deployments")
     try:
@@ -64,7 +66,7 @@ if ZARINPAL_LIVE_MERCHANT_ID or ZARINPAL_LIVE_BOOKING_CHECKOUT:
         raise ImproperlyConfigured("Invalid ZarinPal live merchant ID") from exc
     if not valid_merchant:
         raise ImproperlyConfigured("Invalid ZarinPal live merchant ID")
-    if ZARINPAL_LIVE_BOOKING_CHECKOUT or ZARINPAL_LIVE_RETURN_URL:
+    if live_checkout or ZARINPAL_LIVE_RETURN_URL:
         try:
             live_callback = urlsplit(ZARINPAL_LIVE_RETURN_URL)
             valid_callback = (

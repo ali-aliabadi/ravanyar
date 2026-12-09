@@ -60,7 +60,7 @@ def _reserve(
             existing.client_id != owner.pk
             or existing.authority_ct is None
             or existing.gateway_mode != mode
-            or existing.gateway_account_index != _gateway_account(mode)
+            or existing.gateway_account_index != zarinpal.account_fingerprint(mode)
         ):
             raise WrongStateError
         _check_price(mode, expected_amount, existing.amount)
@@ -78,19 +78,13 @@ def _reserve(
         amount=amount,
         expires_at=timezone.now() + HOLD,
         gateway_mode=mode,
-        gateway_account_index=_gateway_account(mode),
+        gateway_account_index=zarinpal.account_fingerprint(mode),
     ), True
 
 
 def _check_price(mode: zarinpal.Mode, expected_amount: int | None, amount: int) -> None:
     if mode == zarinpal.Mode.LIVE and expected_amount != amount:
         raise PaymentAmountChangedError
-
-
-def _gateway_account(mode: zarinpal.Mode) -> str:
-    if mode == zarinpal.Mode.LIVE:
-        return blind_index(f"zarinpal-live:merchant:{settings.ZARINPAL_LIVE_MERCHANT_ID}")
-    return ""
 
 
 @transaction.atomic
@@ -177,8 +171,9 @@ def verify(client: Account, checkout_id: UUID) -> tuple[Checkout, str | None]:
     if pending.status == CheckoutStatus.PENDING and pending.authority_ct is not None:
         mode = zarinpal.Mode(pending.gateway_mode)
         if mode == zarinpal.Mode.LIVE:
-            if not zarinpal.live_enabled() or pending.gateway_account_index != _gateway_account(
-                mode
+            if (
+                not zarinpal.live_enabled()
+                or pending.gateway_account_index != zarinpal.account_fingerprint(mode)
             ):
                 raise PaymentUnavailableError
         elif not zarinpal.enabled():
