@@ -10,27 +10,34 @@ const STATUS = {
   review: "پرداخت تأیید شد و رزرو نیاز به بررسی دارد",
 };
 const isLive = (receipt) => receipt.gateway_mode === "live";
+const statusText = (receipt) => receipt.demo ? "صندلی آزمایشی رزرو شد" : STATUS[receipt.status];
 
 export function workshopCheckoutButton(item) {
   const live = item.live_checkout_available;
-  const label = live ? "پرداخت" : "پرداخت آزمایشی";
+  const demo = item.demo_checkout_available;
+  const label = demo ? "رزرو آزمایشی" : live ? "پرداخت" : "پرداخت آزمایشی";
   return h("button", { class: "btn ghost small", type: "button", onclick: (event) => {
     const button = event.currentTarget;
     return busy(button, async () => {
       const { version, text } = await api("GET", "/workshops/participation-rules");
       if (!button.isConnected) return;
-      const terms = `${item.title} · ${item.price_rial.toLocaleString("fa-IR")} ریال. صندلی حداکثر ۱۰ دقیقه نگه داشته می‌شود.\n\n${text}`;
+      const notice = demo ? "هزینه‌ای دریافت نمی‌شود." : "صندلی حداکثر ۱۰ دقیقه نگه داشته می‌شود.";
+      const terms = `${item.title} · ${item.price_rial.toLocaleString("fa-IR")} ریال. ${notice}\n\n${text}`;
       const confirmed = await confirmAction(`قواعد کارگاه و ${label}`, terms,
-        live ? "پذیرش و رفتن به درگاه پرداخت" : "پذیرش و رفتن به درگاه آزمایشی");
+        demo ? "پذیرش و رزرو آزمایشی" : live ? "پذیرش و رفتن به درگاه پرداخت" : "پذیرش و رفتن به درگاه آزمایشی");
       if (!confirmed || !button.isConnected) return;
-      const intent = await api("POST", PATH, {
+      const intent = await api("POST", demo ? `${PATH}/test-order` : PATH, {
         workshop_id: item.id, publication: item.published_at, amount: item.price_rial, version,
       });
       if (!button.isConnected) return;
       if (intent.amount !== item.price_rial) throw new Error("The quoted price changed");
+      if (demo) {
+        location.hash = `${WORKSHOP_CHECKOUTS}/${encodeURIComponent(intent.id)}`;
+        return;
+      }
       location.assign(live ? livePaymentDestination(intent.payment_url) : sandboxPaymentDestination(intent.payment_url));
     });
-  } }, item.checkout_on_hold ? `ادامهٔ ${label}` : `ثبت‌نام با ${label}`);
+  } }, demo ? label : item.checkout_on_hold ? `ادامهٔ ${label}` : `ثبت‌نام با ${label}`);
 }
 
 export async function renderWorkshopCheckouts(view, identity, { sandbox, liveVerification, source }) {
@@ -52,11 +59,12 @@ export async function renderWorkshopCheckouts(view, identity, { sandbox, liveVer
     function show(receipt, cancelled = false) {
       if (!panel.isConnected) return;
       panel.replaceChildren(
-        !isLive(receipt) && h("small", { class: "muted" }, "پرداخت آزمایشی"),
+        !isLive(receipt) && h("small", { class: "muted" },
+          receipt.demo ? "رزرو آزمایشی · هزینه‌ای دریافت نشد" : "پرداخت آزمایشی"),
         cancelled && receipt.status === "pending" && h("p", {}, "پرداخت در درگاه کامل نشد. اگر پرداخت کرده‌اید، وضعیت را بررسی کنید."),
         h("p", { role: "status" }, receipt.status === "review" && receipt.reviewed_at
-          ? "بررسی پرداخت ثبت شد" : STATUS[receipt.status]),
-        h("p", {}, `${fa(receipt.amount)} ریال`),
+          ? "بررسی پرداخت ثبت شد" : statusText(receipt)),
+        h("p", {}, `${receipt.demo ? "مبلغ نمایشی: " : ""}${fa(receipt.amount)} ریال`),
         receipt.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
         receipt.seat_cancelled_at && h("p", {}, `رزرو صندلی در ${faDateTime(receipt.seat_cancelled_at)} لغو شد.`),
         receipt.refund_review && refundReview(path, receipt.refund_review, reload),
@@ -79,8 +87,8 @@ export async function renderWorkshopCheckouts(view, identity, { sandbox, liveVer
     const { items, count } = await api("GET", `${PATH}?page=${page}`);
     if (!panel.isConnected || request !== latest) return;
     const rows = items.map((item) => h("li", {},
-      h("div", { class: "meta" }, h("strong", {}, STATUS[item.status]),
-        !isLive(item) && h("small", {}, "پرداخت آزمایشی"),
+      h("div", { class: "meta" }, h("strong", {}, statusText(item)),
+        !isLive(item) && !item.demo && h("small", {}, "پرداخت آزمایشی"),
         h("time", { datetime: item.created_at }, faDateTime(item.created_at))),
       h("a", { class: "btn ghost small", href: `${WORKSHOP_CHECKOUTS}/${encodeURIComponent(item.id)}` }, "دیدن رسید")));
     const go = (page, label) => h("button", { class: "btn ghost small", type: "button",

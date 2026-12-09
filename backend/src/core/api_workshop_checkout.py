@@ -35,6 +35,7 @@ class Summary(Schema):
     created_at: datetime
     expires_at: datetime
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    demo: bool = False
 
 
 class WorkshopPaymentReceipt(Schema):
@@ -47,6 +48,7 @@ class WorkshopPaymentReceipt(Schema):
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
     seat_cancelled_at: datetime | None = None
     refund_review: RefundReview | None = None
+    demo: bool = False
 
 
 class WorkshopPaymentReview(Schema):
@@ -82,12 +84,27 @@ def start(request: HttpRequest, response: HttpResponse, payload: QuoteIn) -> Sta
     )
 
 
+@router.post(
+    "/me/workshop-checkouts/test-order",
+    response={201: WorkshopPaymentReceipt},
+    exclude_defaults=True,
+)
+def demonstrate(
+    request: HttpRequest, response: HttpResponse, payload: QuoteIn
+) -> Status[WorkshopPaymentReceipt]:
+    response["Cache-Control"] = "no-store"
+    receipt = workshop_checkout.demonstrate(
+        current(request).account, workshop_checkout.Quote(**payload.model_dump())
+    )
+    return Status(201, WorkshopPaymentReceipt.model_validate(receipt))
+
+
 @router.get("/me/workshop-checkouts", response=list[Summary], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def history(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkshopCheckout]:
     response["Cache-Control"] = "no-store"
     return workshop_checkout.history(current(request).account).only(
-        "id", "status", "created_at", "expires_at", "gateway_mode"
+        "id", "status", "created_at", "expires_at", "gateway_mode", "demo"
     )
 
 

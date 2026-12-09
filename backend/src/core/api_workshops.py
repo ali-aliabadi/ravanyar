@@ -86,6 +86,7 @@ class WorkshopOut(WorkshopListing):
     published_at: str
     checkout_on_hold: bool
     live_checkout_available: bool = False
+    demo_checkout_available: bool = False
 
     @staticmethod
     def resolve_live_checkout_available(row: Workshop) -> bool:

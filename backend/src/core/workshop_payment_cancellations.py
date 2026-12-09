@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 
 from core import zarinpal
 from core.models import CheckoutStatus, Workshop, WorkshopCheckout
@@ -18,11 +18,10 @@ def record_locked(workshop: Workshop, now: datetime, client: UUID | None = None)
     )
     payments = WorkshopCheckout.objects.filter(
         Exists(active_seats),
+        Q(demo=True) | Q(gateway_mode=zarinpal.Mode.LIVE, reference_ct__isnull=False),
         workshop=workshop,
-        gateway_mode=zarinpal.Mode.LIVE,
         status=CheckoutStatus.BOOKED,
         verified_at__isnull=False,
-        reference_ct__isnull=False,
         seat_cancelled_at__isnull=True,
     )
     if client is not None:

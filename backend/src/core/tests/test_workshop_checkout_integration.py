@@ -390,3 +390,55 @@ def test_voluntary_workshop_refund_review_scopes_staff_access(
     assert reviewed["refund_review"]["reviewed_at"] and reviewed["status"] == "booked"
     assert reviewed["reference"] == REFERENCE and reviewed["seat_cancelled_at"]
     assert WorkshopRegistration.objects.get().cancelled_at is not None
+
+
+@override_settings(PRELAUNCH=True)
+def test_synthetic_workshop_checkout_reserves_and_cancels_without_payment(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, buyer, other, _, quote = listing(sign_in)
+    app = Client()
+    demo = f"{PATH}/test-order"
+
+    def gateway_unexpected(*args: object, **kwargs: object) -> str:
+        pytest.fail("Synthetic confirmations must stay local")
+
+    monkeypatch.setattr(zarinpal, "request_payment", gateway_unexpected)
+    monkeypatch.setattr(zarinpal, "verify_payment", gateway_unexpected)
+    with override_settings(TEST_PHONES=frozenset({make_phone(905)})):
+        assert get(BROWSE, buyer).json()["items"][0]["demo_checkout_available"] is True
+        assert get(BROWSE, other).json()["items"][0]["demo_checkout_available"] is False
+        with override_settings(PRELAUNCH=False):
+            assert post(demo, buyer, quote).status_code == 409
+        with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=RETURN):
+            assert post(demo, buyer, quote).status_code == 409
+
+        assert post(demo, organizer, quote).status_code == 403
+        assert post(demo, other, quote).status_code == 409
+        assert post(demo, buyer, quote | {"amount": PRICE + 1}).status_code == 409
+        assert post(demo, buyer, quote | {"version": "old"}).status_code == 422
+        assert post(demo, buyer, quote | {"publication": "2000-01-01T00:00:00Z"}).status_code == 409
+        created = post(demo, buyer, quote)
+        assert created.status_code == 201 and created["Cache-Control"] == "no-store"
+        receipt = created.json()
+        identity = receipt["id"]
+        assert receipt["demo"] is True and receipt["status"] == "booked"
+        assert receipt["reference"] is None and "refund_review" not in receipt
+        assert post(demo, buyer, quote).json() == receipt
+        assert get(f"{PATH}/{identity}", other).status_code == 404
+
+        with override_settings(TEST_PHONES=frozenset({make_phone(906)})):
+            assert post(demo, other, quote).status_code == 409
+        stored = WorkshopCheckout.objects.get(pk=identity)
+        assert stored.authority_ct is None and stored.reference_ct is None
+        assert stored.reference_index is None and stored.gateway_account_index == ""
+        assert WorkshopRegistration.objects.filter(cancelled_at=None).count() == 1
+
+        booking = f"{BROWSE}/{quote['workshop_id']}/registration"
+        assert app.delete(booking, **bearer(buyer)).status_code == 204
+        cancelled = get(f"{PATH}/{identity}", buyer).json()
+        assert cancelled["demo"] is True and cancelled["seat_cancelled_at"]
+        refund = post(f"{PATH}/{identity}/refund-review", buyer, {"version": "old"})
+        assert refund.status_code == 404
+        assert get(BROWSE, buyer).json()["items"][0]["seats_remaining"] == 1
+        assert post(demo, buyer, quote).json()["id"] != identity
