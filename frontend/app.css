@@ -393,6 +393,9 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
 .explore-topics { margin-block-start: 1rem; border: 0; padding: 0; }
 .explore-topics legend { margin-block-end: 0.5rem; }
 .planner-form { margin-block-start: 1rem; }
+.mood-counts { width: 100%; border-collapse: collapse; }
+.mood-counts :is(caption, th, td) { padding: 0.45rem; text-align: start; }
+.mood-counts :is(th, td) { border-block-end: 1px solid var(--border); }
 
 /* SPEC-0005: the call screen, and session summaries */
 .stage { position: relative; }
