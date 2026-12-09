@@ -6,6 +6,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core.models import Account, AuthSession, Consent, SignInCode
+from core.services import token_hash
 from core.tests.conftest import CURRENT, bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -138,8 +139,20 @@ def test_logout_others_preserves_the_requesting_session_and_other_accounts(
     current = sign_in(phone)
     SignInCode.objects.all().delete()
     other_session = sign_in(phone)
+    SignInCode.objects.all().delete()
+    expired = sign_in(phone)
+    AuthSession.objects.filter(token_hash=token_hash(expired)).update(expires_at=timezone.now())
     stranger = sign_in(make_phone(1778))
     endpoint = "/api/auth/logout-others"
+    listing = "/api/me/sessions"
+    assert app.get(listing).status_code == 401
+    response = app.get(listing, **bearer(current))
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert [row["is_current"] for row in response.json()["items"]] == [True, False]
+    assert all(
+        set(row) == {"created_at", "expires_at", "is_current"} for row in response.json()["items"]
+    )
+    assert app.get(listing, **bearer(stranger)).json()["count"] == 1
     assert app.get("/api/me", **bearer(other_session)).status_code == 200
     assert app.post(endpoint).status_code == 401
     assert app.post(endpoint, **bearer(current)).status_code == 204
@@ -147,6 +160,7 @@ def test_logout_others_preserves_the_requesting_session_and_other_accounts(
     assert app.post(endpoint, **bearer(other_session)).status_code == 401
     assert app.post(endpoint, **bearer(current)).status_code == 204
     assert app.get("/api/me", **bearer(current)).status_code == 200
+    assert app.get(listing, **bearer(current)).json()["count"] == 1
     assert app.get("/api/me", **bearer(stranger)).status_code == 200
 
 

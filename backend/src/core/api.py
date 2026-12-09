@@ -11,15 +11,17 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import connection
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
+from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, field_validator
 
 from core import checkout, reminders, services, session_feedback, zarinpal
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
 from core.errors import AccessDeniedError
-from core.models import Document, Role
+from core.models import AuthSession, Document, Role
 
 router = Router()
 
@@ -62,6 +64,12 @@ class VerifyIn(PhoneIn):
 
 class TokenOut(Schema):
     token: str
+
+
+class AccountSessionOut(Schema):
+    created_at: datetime
+    expires_at: datetime
+    is_current: bool
 
 
 class MeOut(Schema):
@@ -183,6 +191,13 @@ def me(request: HttpRequest, response: HttpResponse) -> MeOut:
         demo_appointment_checkout=checkout.demo_available(account),
         demo_feedback_summary=session_feedback.demo_summary_available(account),
     )
+
+
+@router.get("/me/sessions", response=list[AccountSessionOut])
+@paginate(PageNumberPagination, page_size=20)
+def active_sessions(request: HttpRequest, response: HttpResponse) -> QuerySet[AuthSession]:
+    response["Cache-Control"] = "no-store"
+    return services.active_sessions(current(request))
 
 
 @router.put("/me/name", response={204: None})
