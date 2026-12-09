@@ -1,17 +1,19 @@
 from datetime import datetime
+from typing import Self
 from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StrictBool
+from pydantic import StrictBool, model_validator
 
 from core import learning_pack_media, learning_pack_review
 from core.api_marketplace import ListingRevision
 from core.auth import current
 from core.editorial_resources import published_resource
 from core.models import LearningPack
+from core.models.learning_pack import PackReviewIssue
 from core.resources import Resource
 
 router = Router()
@@ -25,6 +27,7 @@ class AssignmentOut(ListingRevision):
     reviewer_id: UUID | None
     status: str
     reviewed_at: datetime | None
+    review_issue: str
 
 
 class DraftRow(Schema):
@@ -46,6 +49,7 @@ class ReviewableDraft(DraftRow):
     arts_topic: str = ""
     source_resource: Resource | None = None
     review_revision: str
+    review_issue: str
 
     @staticmethod
     def resolve_source_resource(pack: LearningPack) -> Resource | None:
@@ -54,6 +58,13 @@ class ReviewableDraft(DraftRow):
 
 class Verdict(ListingRevision):
     approved: StrictBool
+    issue: PackReviewIssue | None = None
+
+    @model_validator(mode="after")
+    def issue_is_for_changes(self) -> Self:
+        if self.approved and self.issue is not None:
+            raise ValueError("An approval cannot request a correction")
+        return self
 
 
 @router.get("/admin/learning-packs/{identity}/review", response=AssignmentOut)
@@ -106,6 +117,10 @@ def decide(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     learning_pack_review.decide(
-        current(request).account, identity, payload.revision, approved=payload.approved
+        current(request).account,
+        identity,
+        payload.revision,
+        approved=payload.approved,
+        issue=payload.issue,
     )
     return Status(204, None)

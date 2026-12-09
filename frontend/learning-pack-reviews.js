@@ -11,6 +11,10 @@ const LABELS = {
   "": "بدون درخواست بازبینی", pending: "در انتظار بازبین", approved: "بازبینی تأیید شد",
   changes: "در انتظار اصلاح", stale: "نیازمند بازبینی دوباره",
 };
+const ISSUES = {
+  sources: "منابع و ارجاع‌ها", objectives: "هدف‌های یادگیری",
+  wording: "زبان و بیان مطالب", rights: "حقوق و مجوز استفاده",
+};
 
 export function assignmentPanel(path, reload) {
   const summary = h("summary", {}, "بازبینی محتوا");
@@ -56,7 +60,9 @@ export function assignmentPanel(path, reload) {
             : result.count > result.items.length ? "برای محدود کردن نتایج، نام دقیق‌تری وارد کنید." : "";
         });
       } }, field("نام عمومی بازبین تأییدشده", names), find, status);
-      body.append(h("p", {}, LABELS[state.status]), form, field("بازبین پیش‌نویس", reviewer), save);
+      body.append(h("p", {}, LABELS[state.status]),
+        state.review_issue ? h("p", {}, "بخش پیشنهادی برای اصلاح — ", ISSUES[state.review_issue]) : "",
+        form, field("بازبین پیش‌نویس", reviewer), save);
     });
   });
   return panel;
@@ -80,12 +86,16 @@ export async function renderPackReviews(view, identity) {
     const draft = await api("GET", path);
     if (!section.isConnected) return;
     leaveLearningPackMedia();
+    const issue = h("select", {}, h("option", { value: "" }, "بدون تعیین بخش"),
+      Object.entries(ISSUES).map(([value, label]) => h("option", { value }, label)));
+    issue.value = draft.review_issue;
     const action = (approved, label) => h("button", { type: "button", class: "btn ghost small", onclick: async (event) => {
       const button = event.currentTarget;
+      const selected = approved ? null : issue.value || null;
       if (!await confirmAction(label, approved ? "تأیید شما امکان انتشار همین نسخه را فراهم می‌کند."
         : "انتشار پیش‌نویس تا انجام اصلاح و بازبینی دوباره متوقف می‌شود.", label) || !button.isConnected) return;
       await busy(button, async () => {
-        await api("PUT", path, { revision: draft.review_revision, approved });
+        await api("PUT", path, { revision: draft.review_revision, approved, issue: selected });
         if (button.isConnected) await load();
       });
     } }, label);
@@ -100,6 +110,7 @@ export async function renderPackReviews(view, identity) {
       sourceCitation(draft.source_resource),
       draft.worksheet_download_allowed && h("small", {}, "این نسخه اجازهٔ دانلود کاربرگ را می‌دهد."),
       chip(LABELS[draft.review_status]),
+      field("بخش پیشنهادی برای اصلاح (اختیاری)", issue),
       h("div", { class: "row" }, action(true, "تأیید محتوا"), action(false, "درخواست اصلاح"))));
   }
   await load();

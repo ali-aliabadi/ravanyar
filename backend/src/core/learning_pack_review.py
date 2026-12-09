@@ -12,7 +12,7 @@ from django.utils import timezone
 from core.crypto import blind_index
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
 from core.models import Account, LearningPack, Review, Role
-from core.models.learning_pack import PackReviewStatus
+from core.models.learning_pack import PackReviewIssue, PackReviewStatus
 from core.verification import require_role
 
 
@@ -22,6 +22,7 @@ class Assignment:
     reviewer_id: UUID | None
     status: str
     reviewed_at: datetime | None
+    review_issue: str
 
 
 def _eligible() -> QuerySet[Account]:
@@ -71,7 +72,9 @@ def _draft(identity: UUID, *, lock: bool = False) -> LearningPack:
 def assignment(admin: Account, identity: UUID) -> Assignment:
     require_role(admin, Role.ADMIN)
     pack = _draft(identity)
-    return Assignment(_revision(pack), pack.reviewer_id, pack.review_status, pack.reviewed_at)
+    return Assignment(
+        _revision(pack), pack.reviewer_id, pack.review_status, pack.reviewed_at, pack.review_issue
+    )
 
 
 @transaction.atomic
@@ -100,7 +103,16 @@ def assign(admin: Account, identity: UUID, revision: str, reviewer_id: UUID | No
         pack.review_revision = revision
         pack.review_status = PackReviewStatus.PENDING
     pack.reviewed_at = None
-    pack.save(update_fields=["reviewer", "review_revision", "review_status", "reviewed_at"])
+    pack.review_issue = ""
+    pack.save(
+        update_fields=[
+            "reviewer",
+            "review_revision",
+            "review_status",
+            "reviewed_at",
+            "review_issue",
+        ]
+    )
 
 
 def inbox(reviewer: Account) -> QuerySet[LearningPack]:
@@ -131,13 +143,21 @@ def read(reviewer: Account, identity: UUID, *, lock: bool = False) -> LearningPa
 
 
 @transaction.atomic
-def decide(reviewer: Account, identity: UUID, revision: str, *, approved: bool) -> None:
+def decide(
+    reviewer: Account,
+    identity: UUID,
+    revision: str,
+    *,
+    approved: bool,
+    issue: PackReviewIssue | None = None,
+) -> None:
     pack = read(reviewer, identity, lock=True)
     if revision != pack.review_revision:
         raise WrongStateError
     pack.review_status = PackReviewStatus.APPROVED if approved else PackReviewStatus.CHANGES
     pack.reviewed_at = (pack.reviewed_at or timezone.now()) if approved else None
-    pack.save(update_fields=["review_status", "reviewed_at"])
+    pack.review_issue = "" if approved else issue or ""
+    pack.save(update_fields=["review_status", "reviewed_at", "review_issue"])
 
 
 def require_for_publication(pack: LearningPack) -> None:
