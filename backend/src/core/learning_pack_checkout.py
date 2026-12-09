@@ -53,6 +53,7 @@ class Receipt:
     access_until: datetime | None
     reviewed_at: datetime | None
     can_resume: bool = False
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class Lesson:
     title: str
     text: str
     edition: int
+    completed_at: datetime | None = None
 
 
 def _location(row: LearningPackPurchase, field: str) -> bytes:
@@ -165,7 +167,7 @@ def history(client: Account) -> QuerySet[LearningPackPurchase]:
     )
 
 
-def _own(client: Account, identity: UUID, *, lock: bool = False) -> LearningPackPurchase:
+def owned_purchase(client: Account, identity: UUID, *, lock: bool = False) -> LearningPackPurchase:
     matching = history(client).select_related("client").filter(pk=identity)
     row = (matching.select_for_update(of=("self",)) if lock else matching).first()
     if row is None:
@@ -186,7 +188,7 @@ def _resumable(row: LearningPackPurchase) -> bool:
 def resume(client: Account, identity: UUID) -> tuple[UUID, int, str]:
     require_role(client, Role.CLIENT)
     _active_owner(client.pk)
-    row = _own(client, identity, lock=True)
+    row = owned_purchase(client, identity, lock=True)
     if not _resumable(row) or row.authority_ct is None:
         raise WrongStateError
     offer = _offer(row)
@@ -229,16 +231,17 @@ def _receipt(row: LearningPackPurchase, offer: Offer) -> Receipt:
         row.access_until,
         row.reviewed_at,
         _resumable(row) and _current_offer(offer.pack_id, offer.edition, lock=False) == offer,
+        row.completed_at,
     )
 
 
 def receipt(client: Account, identity: UUID) -> Receipt:
-    row = _own(client, identity)
+    row = owned_purchase(client, identity)
     return _receipt(row, _offer(row))
 
 
 def verify(client: Account, identity: UUID) -> Receipt:
-    row = _own(client, identity)
+    row = owned_purchase(client, identity)
     if not zarinpal.enabled():
         raise WrongStateError
     offer = _offer(row)
@@ -250,11 +253,15 @@ def verify(client: Account, identity: UUID) -> Receipt:
     return _receipt(row, offer)
 
 
+def can_access_lesson(row: LearningPackPurchase) -> bool:
+    return row.status == PackPurchaseStatus.GRANTED and bool(
+        row.access_until and row.access_until > timezone.now()
+    )
+
+
 def lesson(client: Account, identity: UUID) -> Lesson:
-    row = _own(client, identity)
-    if row.status != PackPurchaseStatus.GRANTED or (
-        row.access_until is None or row.access_until <= timezone.now()
-    ):
+    row = owned_purchase(client, identity)
+    if not can_access_lesson(row):
         raise NotFoundError
     offer = _offer(row)
     edition = (
@@ -264,7 +271,7 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     )
     if edition is None or not edition.lesson_snapshot:
         raise NotFoundError
-    return Lesson(edition.lesson_title, edition.lesson_snapshot, offer.edition)
+    return Lesson(edition.lesson_title, edition.lesson_snapshot, offer.edition, row.completed_at)
 
 
 def _unmatched() -> QuerySet[LearningPackPurchase]:

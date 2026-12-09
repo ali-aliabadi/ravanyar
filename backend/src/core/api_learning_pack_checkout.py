@@ -6,9 +6,9 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import Field
+from pydantic import Field, StrictBool
 
-from core import learning_pack_checkout, zarinpal
+from core import learning_pack_checkout, learning_pack_progress, zarinpal
 from core.auth import current
 from core.models import LearningPackPurchase, PackPurchaseStatus
 
@@ -43,12 +43,22 @@ class LearningPackPaymentReceipt(Schema):
     access_until: datetime | None
     reviewed_at: datetime | None
     can_resume: bool = False
+    completed_at: datetime | None = None
 
 
 class Lesson(Schema):
     title: str
     text: str
     edition: int
+    completed_at: datetime | None = None
+
+
+class CompletionIn(Schema):
+    complete: StrictBool
+
+
+class Completion(Schema):
+    completed_at: datetime | None
 
 
 class LearningPackPaymentReview(Schema):
@@ -122,6 +132,15 @@ def lesson(
 ) -> learning_pack_checkout.Lesson:
     response["Cache-Control"] = "no-store"
     return learning_pack_checkout.lesson(current(request).account, identity)
+
+
+@router.put("/me/learning-pack-purchases/{identity}/completion", response=Completion)
+def completion(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: CompletionIn
+) -> Completion:
+    response["Cache-Control"] = "no-store"
+    completed = learning_pack_progress.mark(current(request).account, identity, payload.complete)
+    return Completion(completed_at=completed)
 
 
 @router.get("/admin/learning-pack-payment-reviews", response=list[LearningPackPaymentReview])
