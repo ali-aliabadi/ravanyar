@@ -1,5 +1,6 @@
 import { chip, field, h } from "./lib.js";
 
+export const ARTS_HASH = "#explore/arts";
 const THEMES = { relationships: "روابط", grief: "سوگ", emotion: "هیجان", setbacks: "رویارویی با ناکامی" };
 const WORKS = [
   {
@@ -36,9 +37,10 @@ const WORKS = [
   },
 ];
 
-export function renderArts(view) {
+export function renderArts(view, theme) {
   const choice = h("select", {}, h("option", { value: "" }, "همهٔ موضوع‌ها"),
     Object.entries(THEMES).map(([value, label]) => h("option", { value }, label)));
+  if (Object.hasOwn(THEMES, theme)) choice.value = theme;
   const formats = [...new Set(WORKS.map((work) => work.format))];
   const format = h("select", {}, h("option", { value: "" }, "همهٔ نوع‌ها"),
     formats.map((value) => h("option", { value }, value)));
@@ -58,7 +60,10 @@ export function renderArts(view) {
       h("div", {}, h("a", { class: "btn ghost small", href: work.url, target: "_blank",
         rel: "noopener noreferrer" }, `دیدن اثر در ${work.source}`)))));
   }
-  choice.addEventListener("change", filter);
+  choice.addEventListener("change", () => {
+    history.replaceState(history.state, "", choice.value ? `${ARTS_HASH}/${choice.value}` : ARTS_HASH);
+    filter();
+  });
   format.addEventListener("change", filter);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "هنر و روان‌شناسی"),
     h("a", { href: "#explore", class: "btn ghost small" }, "بازگشت به اکسپلور")),

@@ -1,5 +1,5 @@
 import { api, busy, field, h, toast } from "./lib.js";
-import { renderArts } from "./arts.js";
+import { ARTS_HASH, renderArts } from "./arts.js";
 import { listingPanel } from "./catalog-listing.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
@@ -82,7 +82,9 @@ async function renderAssignedResources(view) {
 }
 
 async function renderExplore(view) {
-  if (location.hash === "#explore/arts") return renderArts(view);
+  if (location.hash === ARTS_HASH || location.hash.startsWith(`${ARTS_HASH}/`)) {
+    return renderArts(view, location.hash.slice(ARTS_HASH.length + 1));
+  }
   if (location.hash === "#explore/assigned") return renderAssignedResources(view);
   const topic = h("select", {}, h("option", { value: "all" }, "همهٔ موضوع‌ها"),
     Object.entries(TOPICS).map(([value, label]) => h("option", { value }, label)));
@@ -109,7 +111,7 @@ async function renderExplore(view) {
   const hiddenList = h("ul", { class: "docs", "aria-label": "منابع پنهان‌شده از پیشنهادها", hidden: true });
   const preferences = h("details", { class: "card" }, preferenceSummary, form, hiddenList);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
-    h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی"),
+    h("a", { href: ARTS_HASH, class: "btn ghost small" }, "هنر و روان‌شناسی"),
     h("a", { href: "#explore/assigned", class: "btn ghost small" }, "منابع تعیین‌شده توسط درمانگر")),
     preferences, h("div", { class: "card explore-filters" }, field("موضوع", topic), field("قالب", format),
       field("مخاطب", audience), field("سطح مطالعه", difficulty), field("زبان منبع", language)), resources);
