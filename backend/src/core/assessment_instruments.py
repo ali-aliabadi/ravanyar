@@ -20,6 +20,12 @@ class Evidence:
     interpretation: str
 
 
+@dataclass(frozen=True)
+class UsageTerms:
+    scope: str
+    source_url: str
+
+
 def editorial(admin: Account) -> QuerySet[AssessmentInstrument]:
     require_role(admin, Role.ADMIN)
     return AssessmentInstrument.objects.order_by("-reviewed_at", "pk")
@@ -54,6 +60,7 @@ def register(
     purpose: AssessmentPurpose | None,
     age_group: AssessmentAgeGroup | None,
     evidence: Evidence | None,
+    usage_terms: UsageTerms | None,
 ) -> UUID:
     require_role(admin, Role.ADMIN)
     defaults = {
@@ -72,6 +79,8 @@ def register(
             evidence_population=evidence.population,
             interpretation=evidence.interpretation,
         )
+    if usage_terms is not None:
+        defaults.update(usage_scope=usage_terms.scope, usage_terms_url=usage_terms.source_url)
     reference, _ = AssessmentInstrument.objects.update_or_create(
         name=name, edition=edition, defaults=defaults
     )

@@ -11,7 +11,11 @@ from pydantic import AfterValidator, HttpUrl, StrictBool, StringConstraints, mod
 from core import assessment_instruments
 from core.auth import current
 from core.models import AssessmentInstrument
-from core.models.assessment_instrument import AssessmentAgeGroup, AssessmentPurpose
+from core.models.assessment_instrument import (
+    AssessmentAgeGroup,
+    AssessmentPurpose,
+    AssessmentUsageScope,
+)
 
 router = Router()
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -38,12 +42,18 @@ class EvidenceIn(Schema):
     interpretation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
 
+class UsageTermsIn(Schema):
+    scope: AssessmentUsageScope
+    source_url: PublicSource
+
+
 class Registration(ReferenceFields):
     source_url: PublicSource
     rights_reviewed: StrictBool
     purpose: AssessmentPurpose | None = None
     age_group: AssessmentAgeGroup | None = None
     evidence: EvidenceIn | None = None
+    usage_terms: UsageTermsIn | None = None
 
     @model_validator(mode="after")
     def rights_confirmed(self) -> Self:
@@ -62,12 +72,18 @@ class EvidenceOut(Schema):
     interpretation: str
 
 
+class UsageTermsOut(Schema):
+    scope: AssessmentUsageScope
+    source_url: str
+
+
 class Reference(ReferenceFields, ReferenceId):
     source_url: str
     reviewed_at: datetime
     purpose: AssessmentPurpose
     age_group: AssessmentAgeGroup
     evidence: EvidenceOut | None
+    usage_terms: UsageTermsOut | None
 
     @staticmethod
     def resolve_evidence(row: AssessmentInstrument) -> assessment_instruments.Evidence | None:
@@ -76,6 +92,12 @@ class Reference(ReferenceFields, ReferenceId):
         return assessment_instruments.Evidence(
             row.evidence_url, row.evidence_population, row.interpretation
         )
+
+    @staticmethod
+    def resolve_usage_terms(row: AssessmentInstrument) -> assessment_instruments.UsageTerms | None:
+        if not row.usage_scope or not row.usage_terms_url:
+            return None
+        return assessment_instruments.UsageTerms(row.usage_scope, row.usage_terms_url)
 
 
 class EditorialReference(Reference):
@@ -114,6 +136,13 @@ def register(request: HttpRequest, payload: Registration) -> Status[ReferenceId]
         )
     elif "evidence" in payload.model_fields_set:
         evidence = assessment_instruments.Evidence("", "", "")
+    terms = None
+    if payload.usage_terms is not None:
+        terms = assessment_instruments.UsageTerms(
+            payload.usage_terms.scope, str(payload.usage_terms.source_url)
+        )
+    elif "usage_terms" in payload.model_fields_set:
+        terms = assessment_instruments.UsageTerms("", "")
     identity = assessment_instruments.register(
         current(request).account,
         name=payload.name,
@@ -123,6 +152,7 @@ def register(request: HttpRequest, payload: Registration) -> Status[ReferenceId]
         purpose=payload.purpose,
         age_group=payload.age_group,
         evidence=evidence,
+        usage_terms=terms,
     )
     return Status(201, ReferenceId(id=identity))
 
