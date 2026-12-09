@@ -53,8 +53,10 @@ def test_technical_report_window_is_enforced(sign_in: Callable[..., str]) -> Non
     assert app.put(path, {"category": "connection"}, JSON, **bearer(client)).status_code == 409
 
 
+@pytest.mark.parametrize("updated_category", ["video", "scheduling", "late_start"])
 def test_technical_review_requires_current_owner_sharing_and_stops_on_change(
     sign_in: Callable[..., str],
+    updated_category: str,
 ) -> None:
     therapist, client, identity = session(sign_in, 928, timedelta(minutes=-20))
     admin_phone = make_phone(930)
@@ -88,16 +90,17 @@ def test_technical_review_requires_current_owner_sharing_and_stops_on_change(
     assert post(review, admin).status_code == 204
     assert get(path, client).json()["reviewed_at"] == seen
     assert get(queue, admin).json()["items"] == []
-    assert app.put(path, {"category": "video"}, JSON, **bearer(client)).status_code == 204
+    assert app.put(path, {"category": updated_category}, JSON, **bearer(client)).status_code == 204
     updated = get(path, client).json()
-    assert updated["category"] == "video" and updated["shared_at"] is None
+    assert updated["category"] == updated_category and updated["shared_at"] is None
     assert post(review, admin).status_code == 404
     assert app.put(share, consent, JSON, **bearer(client)).status_code == 409
     assert (
-        app.put(share, consent | {"category": "video"}, JSON, **bearer(client)).status_code == 204
+        app.put(share, consent | {"category": updated_category}, JSON, **bearer(client)).status_code
+        == 204
     )
-    assert get(queue, admin).json()["items"][0]["category"] == "video"
+    assert get(queue, admin).json()["items"][0]["category"] == updated_category
     assert post(review, admin).status_code == 404
     assert app.delete(share, **bearer(client)).status_code == 204
-    assert get(path, client).json()["category"] == "video"
+    assert get(path, client).json()["category"] == updated_category
     assert get(queue, admin).json()["items"] == []

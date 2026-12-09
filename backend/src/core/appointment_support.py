@@ -1,4 +1,4 @@
-"""Technical appointment reports with one private submission per participant."""
+"""Appointment issue reports with one private submission per participant."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -27,6 +27,8 @@ class Category(StrEnum):
     CONNECTION = "connection"
     JOIN = "join"
     OTHER_TECHNICAL = "other_technical"
+    SCHEDULING = "scheduling"
+    LATE_START = "late_start"
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
 import { privateRating } from "./private-rating.js";
+import { technicalReportLink } from "./appointment-support.js";
 import { api, busy, chip, confirmAction, fa, faDateTime, field, h } from "./lib.js";
 
 const CRITERIA = { punctuality: "وقت‌شناسی", booking_ease: "سهولت رزرو", communication: "ارتباط حرفه‌ای" };
@@ -9,6 +10,7 @@ export async function renderSessionFeedback(view, bookingId) {
     title: "ارزیابی جلسه", backHref: "#bookings", backText: "بازگشت به نوبت‌ها",
     question: "تجربهٔ شما از جلسه", removeText: "امتیاز این جلسه حذف می‌شود.",
     criteria: CRITERIA, shareHref: `#bookings/feedback-share/${encodeURIComponent(bookingId)}`,
+    extraAction: technicalReportLink(bookingId, "bookings"),
   });
 }
 

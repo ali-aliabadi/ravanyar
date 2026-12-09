@@ -8,11 +8,11 @@ function ratingSelect(name, required) {
 }
 
 export async function privateRating(view, { path, title, backHref, backText, question, removeText,
-  criteria = {}, shareHref }) {
+  criteria = {}, shareHref, extraAction }) {
   const body = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
     h("div", { class: "row" }, h("a", { class: "btn ghost small", href: backHref }, backText),
-      shareHref && h("a", { class: "btn ghost small", href: shareHref }, "اشتراک امتیاز"))), body);
+      shareHref && h("a", { class: "btn ghost small", href: shareHref }, "اشتراک امتیاز"), extraAction)), body);
   const score = ratingSelect("score", true);
   const extra = Object.entries(criteria).map(([name, label]) => ({ name, label, input: ratingSelect(name, false) }));
   const save = h("button", { class: "btn primary small", type: "submit" }, "ذخیرهٔ امتیاز");
