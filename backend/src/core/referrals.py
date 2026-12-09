@@ -50,12 +50,14 @@ OPEN = (ReferralStatus.PROPOSED, ReferralStatus.SHARED)
 class Decision(StrEnum):
     ACCEPT = "accept"
     DECLINE = "decline"
+    COMPLETE = "complete"
 
 
 class ListStatus(StrEnum):
     PROPOSED = "proposed"
     SHARED = "shared"
     ACCEPTED = "accepted"
+    REVIEWED = "reviewed"
     CLOSED = "closed"
     DECLINED = "declined"
 
@@ -75,6 +77,7 @@ class Entry:
     status: ReferralStatus
     received: bool
     accepted_at: datetime | None
+    review_completed_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -133,6 +136,7 @@ def _metadata(item: Referral, actor: Account) -> Entry:
         status,
         item.recipient_id == actor.pk,
         item.accepted_at,
+        item.review_completed_at,
     )
 
 
@@ -191,6 +195,8 @@ def case_page(
 def _by_status(rows: QuerySet[Referral], status: ListStatus | None) -> QuerySet[Referral]:
     if status is None:
         return rows
+    if status == ListStatus.REVIEWED:
+        return rows.filter(review_completed_at__isnull=False)
     now = timezone.now()
     if status == ListStatus.CLOSED:
         expired = Q(status__in=OPEN, expires_at__lte=now)
@@ -373,7 +379,15 @@ def respond(recipient: Account, identity: UUID, decision: Decision) -> None:
     if item is None or item.expires_at <= now:
         raise NotFoundError
     if decision == Decision.DECLINE:
+        if item.review_completed_at is not None:
+            raise WrongStateError
         _close(Referral.objects.filter(pk=item.pk), now, ReferralStatus.DECLINED)
+    elif decision == Decision.COMPLETE:
+        if item.accepted_at is None:
+            raise WrongStateError
+        if item.review_completed_at is None:
+            item.review_completed_at = now
+            item.save(update_fields=["review_completed_at"])
     elif item.accepted_at is None:
         item.accepted_at = now
         item.save(update_fields=["accepted_at"])

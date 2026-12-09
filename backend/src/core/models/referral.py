@@ -22,6 +22,7 @@ class Referral(models.Model):
     expires_at = models.DateTimeField()
     shared_at = models.DateTimeField(null=True)
     accepted_at = models.DateTimeField(null=True)
+    review_completed_at = models.DateTimeField(null=True)
     closed_at = models.DateTimeField(null=True)
     unanswered_expired_at = models.DateTimeField(null=True)
     version = models.CharField(max_length=32, blank=True)
