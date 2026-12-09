@@ -183,16 +183,23 @@ def test_marketplace_delivery_is_scoped_and_preserves_progress(
     (item,) = listing.json()["items"]
     assert set(item) == {"id", "verified_at", "dispatched_at", "delivered_at"}
     assert item["id"] == identity and item["dispatched_at"] is None
+    assert get(f"{queue}?status=unknown", admin).status_code == 422
+    assert get(f"{queue}?status=awaiting", admin).json()["items"] == [item]
+    assert get(f"{queue}?status=dispatched", admin).json()["items"] == []
     assert advance(other, "dispatched") == 403
     assert advance(admin, "delivered") == 409
     assert advance(admin, "dispatched") == 204
     dispatched = get(receipt, buyer).json()
+    assert get(f"{queue}?status=awaiting", admin).json()["items"] == []
+    assert get(f"{queue}?status=dispatched", admin).json()["items"][0]["id"] == identity
     assert dispatched["dispatched_at"] and "delivered_at" not in dispatched
     assert advance(admin, "dispatched") == 204
     assert advance(admin, "delivered") == 204
     delivered = get(receipt, buyer).json()
     assert delivered["dispatched_at"] == dispatched["dispatched_at"]
     assert delivered["delivered_at"] >= dispatched["dispatched_at"]
+    assert get(f"{queue}?status=dispatched", admin).json()["items"] == []
+    assert get(f"{queue}?status=delivered", admin).json()["items"][0]["id"] == identity
     assert delivered["status"] == "verified" and delivered["reference"] == REFERENCE
     assert advance(admin, "dispatched") == advance(admin, "delivered") == 204
     assert get(receipt, buyer).json() == delivered

@@ -136,6 +136,11 @@ def test_only_the_buyer_can_cancel_an_undispatched_test_order(
         assert post(create, owner, amount).json()["id"] == identity
         assert get(path, owner).json() == receipt
         assert get(queue, admin).json()["items"] == []
+        history = f"{queue}?status=cancelled"
+        assert get(history, owner).status_code == 403
+        (cancelled,) = get(history, admin).json()["items"]
+        assert cancelled["id"] == identity and cancelled["cancelled_at"] == receipt["cancelled_at"]
+        assert cancelled["dispatched_at"] is None
         assert (
             Client()
             .put(
