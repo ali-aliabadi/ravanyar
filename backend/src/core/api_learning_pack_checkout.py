@@ -10,11 +10,13 @@ from pydantic import Field, StrictBool
 
 from core import (
     learning_pack_checkout,
+    learning_pack_feedback,
     learning_pack_media,
     learning_pack_payment_review,
     learning_pack_progress,
     zarinpal,
 )
+from core.api_learning_packs import LessonFeedback
 from core.auth import current
 from core.editorial_resources import published_resource
 from core.models import LearningPackPurchase, PackPurchaseStatus
@@ -75,6 +77,7 @@ class Lesson(Schema):
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
     source_resource: Resource | None = None
+    anonymous_feedback_available: bool = False
 
     @staticmethod
     def resolve_source_resource(lesson: learning_pack_checkout.Lesson) -> Resource | None:
@@ -211,6 +214,27 @@ def completion(
     response["Cache-Control"] = "no-store"
     completed = learning_pack_progress.mark(current(request).account, identity, payload.complete)
     return Completion(completed_at=completed)
+
+
+@router.get(
+    "/me/learning-pack-purchases/{identity}/anonymous-feedback",
+    response=learning_pack_feedback.State,
+)
+def purchase_feedback_state(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> learning_pack_feedback.State:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_feedback.test_purchase_state(current(request).account, identity)
+
+
+@router.post("/me/learning-pack-purchases/{identity}/anonymous-feedback", response={204: None})
+def purchase_feedback(
+    request: HttpRequest, identity: UUID, payload: LessonFeedback
+) -> Status[None]:
+    learning_pack_feedback.submit_test_purchase(
+        current(request).account, identity, payload.edition, payload.version, payload.helpful
+    )
+    return Status(204, None)
 
 
 @router.get(

@@ -423,6 +423,27 @@ def test_test_purchase_grants_only_its_own_pinned_lesson(
         assert get(f"{order}/lesson", other).status_code == 404
         contents = get(f"{order}/lesson", client).json()
         assert contents["text"] == LESSON and contents["worksheet_text"] == WORKSHEET
+        endpoint = f"{order}/anonymous-feedback"
+        assert get(endpoint, client).status_code == 404
+        assert get(endpoint, other).status_code == 404
+        app = Client()
+        completed = app.put(
+            f"{order}/completion", {"complete": True}, "application/json", **bearer(client)
+        )
+        assert completed.status_code == 200
+        state = get(endpoint, client)
+        assert state.status_code == 200 and state["Cache-Control"] == "no-store"
+        vote = {"edition": 1, "version": state.json()["version"], "helpful": True}
+        assert post(endpoint, client, vote | {"edition": 2}).status_code == 404
+        assert post(endpoint, client, vote).status_code == 204
+        assert post(endpoint, client, vote | {"helpful": False}).status_code == 204
+        assert get(endpoint, client).json()["submitted"] is True
+        report = f"{editorial}/{pack}/editions/1/feedback"
+        assert get(report, admin).json() == {"band": "collecting"}
+        assert app.delete(f"{editorial}/{pack}/publish", **bearer(admin)).status_code == 204
+        assert get(report, admin).json() == {"band": "suppressed"}
+        assert get(f"{order}/lesson", client).status_code == 200
+        assert post(endpoint, client, vote).status_code == 404
         stored = LearningPackPurchase.objects.get(pk=identity)
         assert stored.authority_ct is None and stored.authority_index is None
         assert stored.reference_ct is None and stored.reference_index is None

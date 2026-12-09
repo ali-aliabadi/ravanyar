@@ -1,5 +1,6 @@
 import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination, toast } from "./lib.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
+import { anonymousFeedback } from "./learning-pack-feedback.js";
 import { packAudio, packVideo } from "./learning-pack-media.js";
 import { artsTopicLink } from "./arts.js";
 import { sourceCitation } from "./explore.js";
@@ -18,7 +19,7 @@ const isLive = (receipt) => receipt.gateway_mode === "live";
 const statusText = (receipt) => receipt.demo ? "دسترسی آزمایشی ثبت شد" : STATUS[receipt.status];
 const destination = (live, url) => live ? livePaymentDestination(url) : sandboxPaymentDestination(url);
 
-function completionControl(path, initial, canMark) {
+function completionControl(path, initial, canMark, onChange) {
   let completed = initial;
   const status = h("p", { class: "muted", role: "status" });
   const action = h("button", { class: "btn ghost small", type: "button" });
@@ -35,6 +36,7 @@ function completionControl(path, initial, canMark) {
     if (!panel.isConnected) return;
     completed = result.completed_at;
     show();
+    onChange?.(Boolean(completed));
   }));
   show();
   return panel;
@@ -106,6 +108,13 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
       showLesson ? "بازگشت به جزئیات خرید" : "همهٔ خریدها")), panel);
   if (showLesson) {
     const lesson = await api("GET", `${path}/lesson`);
+    const feedback = h("div", {});
+    const updateFeedback = (completed) => {
+      feedback.hidden = !completed;
+      feedback.replaceChildren();
+      if (completed) feedback.append(anonymousFeedback(`${path}/anonymous-feedback`, lesson.edition));
+    };
+    if (lesson.anonymous_feedback_available) updateFeedback(Boolean(lesson.completed_at));
     if (panel.isConnected) panel.replaceChildren(
       h("h2", { dir: "auto" }, lesson.title), h("small", {}, `نسخهٔ ${fa(lesson.edition)}`),
       h("p", { class: "learning-text", dir: "auto" }, lesson.text),
@@ -115,7 +124,8 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
       packVideo(lesson.video_id, `${path}/lesson/video`),
       artsTopicLink(lesson.arts_topic),
       sourceCitation(lesson.source_resource),
-      completionControl(path, lesson.completed_at, true));
+      completionControl(path, lesson.completed_at, true, lesson.anonymous_feedback_available ? updateFeedback : null),
+      lesson.anonymous_feedback_available && feedback);
     return;
   }
   const canVerify = (result) => result.status === "pending" && (isLive(result) ? liveVerification : sandbox);

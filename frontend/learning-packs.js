@@ -1,5 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from "./lib.js";
 import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases } from "./learning-pack-checkout.js";
+import { anonymousFeedback } from "./learning-pack-feedback.js";
 import { revenuePreview } from "./demo-revenue.js";
 import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack-reviews.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
@@ -105,47 +106,6 @@ function learnerLink(pack, client) {
 
 function accessTerm(days) {
   return days ? `دسترسی رایگان برای ${fa(days)} روز` : "دسترسی رایگان بدون محدودیت زمانی";
-}
-
-function anonymousFeedback(path, edition) {
-  const body = h("div", { class: "stack", "aria-live": "polite" });
-  const panel = h("details", {}, h("summary", {}, "بازخورد ناشناس دربارهٔ درس"), body);
-  const saved = () => h("p", { role: "status" }, "پاسخ ناشناس ثبت شد.");
-  let latest = 0;
-  panel.addEventListener("toggle", () => {
-    const request = ++latest;
-    body.replaceChildren();
-    if (!panel.open) return;
-    busy(null, async () => {
-      const state = await api("GET", path);
-      if (!panel.isConnected || !panel.open || request !== latest) return;
-      if (state.edition !== edition) {
-        body.append(h("p", {}, "نسخهٔ درس تغییر کرده است. صفحه را دوباره باز کنید."));
-        return;
-      }
-      if (state.submitted) {
-        body.append(saved());
-        return;
-      }
-      const answer = h("select", { name: "helpful", required: true }, h("option", { value: "" }, "انتخاب کنید"),
-        h("option", { value: "yes" }, "مفید بود"), h("option", { value: "no" }, "مفید نبود"));
-      const send = h("button", { class: "btn ghost small", type: "submit" }, "ثبت پاسخ ناشناس");
-      const form = h("form", { class: "stack" },
-        field("آیا این درس برای یادگیری شما مفید بود؟", answer),
-        h("p", { class: "muted" }, "پاسخ به شمارش گروهی اضافه می‌شود. پس گرفتن پاسخ پس از ثبت ممکن نیست."),
-        h("div", {}, send));
-      form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        if (!answer.value) return;
-        busy(send, async () => {
-          await api("POST", path, { edition, version: state.version, helpful: answer.value === "yes" });
-          if (form.isConnected) body.replaceChildren(saved());
-        });
-      });
-      body.append(form);
-    });
-  });
-  return panel;
 }
 
 async function renderLesson(view, identity, client) {
@@ -385,11 +345,11 @@ function editionHistory(path, feedbackAvailable) {
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     list.replaceChildren(h("ul", { class: "docs" }, items.map((item) => h("li",
-      { class: feedbackAvailable && !item.price_rial && "wide" },
+      { class: feedbackAvailable && "wide" },
       h("span", {}, `نسخهٔ ${fa(item.number)}`), h("time", { datetime: item.published_at }, faDate(item.published_at)),
       h("small", {}, RIGHTS[item.rights_basis ?? ""]),
       item.price_rial && h("small", {}, offerTerms(item)), reviewDate(item.reviewed_at), objectiveList(item.objectives),
-      feedbackAvailable && !item.price_rial && editionFeedback(`${path}/editions/${item.number}/feedback`)))),
+      feedbackAvailable && editionFeedback(`${path}/editions/${item.number}/feedback`)))),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
