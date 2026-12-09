@@ -1,5 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from "./lib.js";
 import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases } from "./learning-pack-checkout.js";
+import { revenuePreview } from "./demo-revenue.js";
 import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack-reviews.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
 import { leaveLearningPackMedia, PACK_AUDIO, PACK_VIDEO, packAudio, packVideo } from "./learning-pack-media.js";
@@ -297,6 +298,9 @@ function packControls(pack, page, editor, load) {
     demo && (pack.price_rial !== null || demo.count > 0) && h("details", {},
       h("summary", {}, "فعال‌سازی‌های آزمایشی بسته"),
       h("p", {}, `${fa(demo.count)} فعال‌سازی تازه · جمع قیمت آزمایشی ${fa(demo.subtotal_rial.toLocaleString("fa-IR"))} ریال`)),
+    demo?.count > 0 && revenuePreview(`${path}/demo-instructor-share`, {
+      title: "برآورد آزمایشی سهم مدرس", recipientLabel: "سهم آزمایشی مدرس", recipientField: "instructor_rial",
+    }),
     !published && assignmentPanel(path, () => load(page)),
     pack.edition > 0 && editionHistory(path));
 }

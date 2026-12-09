@@ -7,7 +7,15 @@ from django.utils import timezone
 
 from core import zarinpal
 from core.crypto import blind_index
-from core.models import AccessLog, Account, Decision, LearningPackPurchase, Purpose, Role
+from core.models import (
+    AccessLog,
+    Account,
+    Decision,
+    LearningPack,
+    LearningPackPurchase,
+    Purpose,
+    Role,
+)
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -426,3 +434,25 @@ def test_test_purchase_grants_only_its_own_pinned_lesson(
             assert get(f"{order}/lesson", client).status_code == 404
         LearningPackPurchase.objects.filter(pk=identity).update(access_until=timezone.now())
         assert get(f"{order}/lesson", client).status_code == 404
+
+
+@override_settings(PRELAUNCH=True)
+def test_instructor_preview_is_a_read_only_prelaunch_calculation(
+    sign_in: Callable[..., str],
+) -> None:
+    admin, client, _, pack, _ = offer(sign_in)
+    base = f"{ADMIN}/{pack}/demo-instructor-share"
+    record = LearningPack.objects.filter(pk=pack)
+    record.update(demo_activation_count=1, demo_activation_subtotal_rial=101)
+    assert get(f"{base}?basis_points=5000", client).status_code == 403
+    assert get(base, admin).status_code == 422
+    assert get(f"{base}?basis_points=10001", admin).status_code == 422
+    half = get(f"{base}?basis_points=5000", admin)
+    assert half["Cache-Control"] == "no-store"
+    assert half.json() == {"subtotal_rial": "101", "platform_rial": "51", "instructor_rial": "50"}
+    assert get(f"{base}?basis_points=0", admin).json()["instructor_rial"] == "101"
+    assert get(f"{base}?basis_points=10000", admin).json()["instructor_rial"] == "0"
+    assert post(base, admin, {"basis_points": 5000}).status_code == 405
+    assert record.get().demo_activation_subtotal_rial == 101
+    with override_settings(PRELAUNCH=False):
+        assert get(f"{base}?basis_points=5000", admin).status_code == 404
