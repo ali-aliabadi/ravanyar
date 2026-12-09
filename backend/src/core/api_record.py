@@ -86,8 +86,14 @@ class AssessmentFields(Schema):
     instrument_version: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
 
 
+class ProfessionalReport(Schema):
+    scores: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
+    interpretation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
 class AssessmentIn(AssessmentFields):
     resource_id: ResourceId | None = None
+    professional: ProfessionalReport | None = None
 
 
 class ResourceLink(Schema):
@@ -108,6 +114,7 @@ class AssessmentPage(Schema):
 class SessionAssessment(Schema):
     start_at: datetime
     assessment: Assessment | None
+    professional: ProfessionalReport | None = None
 
 
 class TimelineEvent(Schema):
@@ -178,12 +185,16 @@ def record_assessment(
     result = assessments.Result(
         payload.instrument, payload.assessed_on, payload.result, payload.instrument_version
     )
+    report = payload.professional
     assessments.save(
         current(request).account,
         booking_id,
         result,
         resource_id=payload.resource_id,
-        update_resource="resource_id" in payload.model_fields_set,
+        professional=assessments.ProfessionalReport(report.scores, report.interpretation)
+        if report is not None
+        else None,
+        fields_to_update=payload.model_fields_set,
     )
     return Status(204, None)
 
