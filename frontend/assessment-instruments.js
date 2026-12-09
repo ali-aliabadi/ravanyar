@@ -10,6 +10,10 @@ const PURPOSES = {
 const AGE_GROUPS = {
   unspecified: "تعیین‌نشده", children: "کودکان", adolescents: "نوجوانان", adults: "بزرگسالان",
 };
+const USAGE_SCOPES = {
+  "": "ثبت‌نشده", reference_only: "ارجاع به منبع", publisher_form: "اجرای فرم رسمی ناشر",
+  app_administration: "اجرا در سامانه طبق شرایط ثبت‌شده",
+};
 
 function options(labels) {
   return Object.entries(labels).map(([value, label]) => h("option", { value }, label));
@@ -22,6 +26,12 @@ function evidenceNotes(evidence) {
       evidence.population && h("p", { dir: "auto" }, "جمعیت بررسی‌شده: ", evidence.population),
       evidence.interpretation && h("p", { dir: "auto" }, "شرایط تفسیر: ", evidence.interpretation),
       h("a", { href: evidence.source_url, target: "_blank", rel: "noopener noreferrer" }, "منبع شواهد")));
+}
+
+function usageTerms(terms) {
+  return h("div", { class: "stack" },
+    h("small", {}, `محدودهٔ استفاده: ${USAGE_SCOPES[terms?.scope ?? ""]}`),
+    terms && h("a", { href: terms.source_url, target: "_blank", rel: "noopener noreferrer" }, "شرایط استفاده"));
 }
 
 function referenceList(path, controls, filters = () => ({})) {
@@ -40,6 +50,7 @@ function referenceList(path, controls, filters = () => ({})) {
         h("small", {}, `هدف: ${PURPOSES[item.purpose] ?? PURPOSES.unspecified}`
           + ` · گروه سنی: ${AGE_GROUPS[item.age_group] ?? AGE_GROUPS.unspecified}`),
         h("time", { datetime: item.reviewed_at }, `بازبینی ${faDate(item.reviewed_at)}`),
+        usageTerms(item.usage_terms),
         evidenceNotes(item.evidence)),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: item.source_url, target: "_blank", rel: "noopener noreferrer" },
@@ -83,6 +94,13 @@ async function renderRegister(view) {
   const evidenceUrl = h("input", { type: "url", maxlength: 2048, dir: "ltr" });
   const population = h("input", { maxlength: 240, dir: "auto" });
   const interpretation = h("textarea", { maxlength: 500, rows: 3, dir: "auto" });
+  const usage = h("select", {}, options(USAGE_SCOPES));
+  const termsUrl = h("input", { type: "url", maxlength: 2048, dir: "ltr", disabled: true });
+  function syncUsage() {
+    termsUrl.disabled = !usage.value;
+    termsUrl.required = Boolean(usage.value);
+  }
+  usage.addEventListener("change", syncUsage);
   function requireEvidenceSource() {
     evidenceUrl.required = Boolean(population.value.trim() || interpretation.value.trim());
   }
@@ -96,6 +114,7 @@ async function renderRegister(view) {
     field("نشانی شواهد اعتبار ابزار", evidenceUrl),
     field("جمعیت بررسی‌شده در شواهد", population),
     field("شرایط تخصصی تفسیر", interpretation),
+    field("محدودهٔ استفاده", usage), field("نشانی عمومی شرایط استفاده", termsUrl),
     h("div", { class: "checks" }, h("label", {}, reviewed, "حقوق ارجاع به این نسخه را بررسی کرده‌ام.")),
     h("div", {}, save));
   const editor = h("details", { class: "card" }, h("summary", {}, "ثبت مرجع ارزیابی"), form);
@@ -110,6 +129,9 @@ async function renderRegister(view) {
       evidenceUrl.value = item.evidence?.source_url ?? "";
       population.value = item.evidence?.population ?? "";
       interpretation.value = item.evidence?.interpretation ?? "";
+      usage.value = item.usage_terms?.scope ?? "";
+      termsUrl.value = item.usage_terms?.source_url ?? "";
+      syncUsage();
       requireEvidenceSource();
       reviewed.checked = false;
       editor.open = true;
@@ -133,6 +155,7 @@ async function renderRegister(view) {
     const payload = { name: name.value.trim(), edition: edition.value.trim(), publisher: publisher.value.trim(),
       source_url: source.value.trim(), rights_reviewed: reviewed.checked,
       purpose: purpose.value, age_group: ageGroup.value,
+      usage_terms: usage.value ? { scope: usage.value, source_url: termsUrl.value.trim() } : null,
       evidence: evidenceUrl.value ? { source_url: evidenceUrl.value.trim(),
         population: population.value.trim(), interpretation: interpretation.value.trim() } : null };
     busy(save, async () => {
@@ -140,6 +163,7 @@ async function renderRegister(view) {
       if (!form.isConnected) return;
       form.reset();
       requireEvidenceSource();
+      syncUsage();
       editor.open = false;
       await load();
     });

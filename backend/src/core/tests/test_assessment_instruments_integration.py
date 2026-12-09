@@ -128,6 +128,13 @@ def test_staff_can_update_edition_evidence_separately_from_the_source(
 
     assert post(ADMIN, admin, reference).status_code == 201
     assert registered()["evidence"] is None
+    assert registered()["usage_terms"] is None
+    terms = {"scope": "publisher_form", "source_url": "https://example.test/terms"}
+    assert post(ADMIN, clinician, reference | {"usage_terms": terms}).status_code == 403
+    invalid_terms = terms | {"source_url": "http://example.test/terms"}
+    assert post(ADMIN, admin, reference | {"usage_terms": invalid_terms}).status_code == 422
+    assert post(ADMIN, admin, reference | {"usage_terms": terms}).status_code == 201
+    assert registered()["usage_terms"] == terms
     invalid = evidence | {"source_url": "https://someone:invalid@example.test/evidence"}
     assert post(ADMIN, admin, reference | {"evidence": invalid}).status_code == 422
     invalid = evidence | {"source_url": "http://example.test/evidence"}
@@ -137,6 +144,10 @@ def test_staff_can_update_edition_evidence_separately_from_the_source(
     assert registered()["evidence"] == evidence
     assert registered()["source_url"] == reference["source_url"]
     assert post(ADMIN, admin, reference).status_code == 201
+    assert registered()["evidence"] == evidence
+    assert registered()["usage_terms"] == terms
+    assert post(ADMIN, admin, reference | {"usage_terms": None}).status_code == 201
+    assert registered()["usage_terms"] is None
     assert registered()["evidence"] == evidence
     assert post(ADMIN, admin, reference | {"evidence": None}).status_code == 201
     assert registered()["evidence"] is None

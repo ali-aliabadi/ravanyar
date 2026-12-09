@@ -19,6 +19,12 @@ class AssessmentAgeGroup(models.TextChoices):
     ADULTS = "adults"
 
 
+class AssessmentUsageScope(models.TextChoices):
+    REFERENCE_ONLY = "reference_only"
+    PUBLISHER_FORM = "publisher_form"
+    APP_ADMINISTRATION = "app_administration"
+
+
 class AssessmentInstrument(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     name = models.CharField(max_length=120)
@@ -28,6 +34,10 @@ class AssessmentInstrument(models.Model):
     evidence_url = models.URLField(max_length=2048, blank=True, default="")
     evidence_population = models.CharField(max_length=240, blank=True, default="")
     interpretation = models.CharField(max_length=500, blank=True, default="")
+    usage_scope = models.CharField(
+        max_length=20, choices=AssessmentUsageScope, blank=True, default=""
+    )
+    usage_terms_url = models.URLField(max_length=2048, blank=True, default="")
     purpose = models.CharField(
         max_length=16, choices=AssessmentPurpose, default=AssessmentPurpose.UNSPECIFIED
     )
