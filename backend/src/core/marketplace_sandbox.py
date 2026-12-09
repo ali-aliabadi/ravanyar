@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, QuerySet
 from django.utils import timezone
 
-from core import marketplace, marketplace_orders, zarinpal
+from core import marketplace_orders, zarinpal
 from core.access import authorize, live_marketplace_reconciliation_cases, seal, unseal
 from core.checkout import lock_active_client
 from core.crypto import aad, blind_index
@@ -52,18 +52,6 @@ def _read(actor: Account, payment: CatalogOrderSandboxPayment, field: str, encry
     return unseal(grant, owner, _location(payment, field), encrypted).decode()
 
 
-def _listed(snapshot: DraftSnapshot) -> bool:
-    quoted = {row["id"]: (row["title"], row["price_rial"]) for row in snapshot["items"]}
-    product_rows = (
-        marketplace.browse(None)
-        .filter(pk__in=quoted)
-        .order_by("pk")
-        .select_for_update(no_key=True)
-        .only("id", "title", "price_rial")
-    )
-    return {str(row.pk): (row.title, row.price_rial) for row in product_rows} == quoted
-
-
 def _owned(client: Account, identity: UUID) -> CatalogOrderSandboxPayment:
     require_role(client, Role.CLIENT)
     row = (
@@ -87,7 +75,7 @@ def _reserve(
     if (
         amount < zarinpal.MIN_AMOUNT
         or (mode == zarinpal.Mode.LIVE and amount != expected_amount)
-        or not _listed(snapshot)
+        or not marketplace_orders.offer_current(snapshot)
     ):
         raise WrongStateError
     now = timezone.now()
@@ -181,7 +169,7 @@ def _finalize(
     row.verified_at = now
     row.status = (
         OrderPaymentStatus.VERIFIED
-        if now < row.expires_at and _listed(snapshot)
+        if now < row.expires_at and marketplace_orders.offer_current(snapshot)
         else OrderPaymentStatus.REVIEW
     )
     row.save(update_fields=["reference_ct", "reference_index", "verified_at", "status"])

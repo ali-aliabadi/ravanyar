@@ -37,6 +37,55 @@ def draft_for(token: str, item: CatalogProduct, count: int = 2) -> UUID:
 @override_settings(
     PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=CALLBACK
 )
+def test_verified_buyer_can_repeat_a_purchase_without_reusing_its_receipt(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, other = (sign_in(make_phone(number)) for number in (984, 985))
+    item = CatalogProduct.objects.create(
+        title="کتاب ساختگی", kind="book", price_rial=PRICE, published_at=timezone.now()
+    )
+    draft = draft_for(buyer, item)
+    path = f"{DRAFTS}/{draft}"
+    repeat = f"{path}/repeat"
+    authorities: list[str] = []
+
+    def request_payment(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert amount == 2 * PRICE and mode == zarinpal.Mode.SANDBOX
+        authority = f"S{len(authorities) + 1:035d}"
+        authorities.append(authority)
+        return authority
+
+    monkeypatch.setattr(zarinpal, "request_payment", request_payment)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda _, authority, **_kwargs: authority[-6:])
+    assert post(repeat, other).status_code == 404
+    assert post(repeat, buyer).status_code == 409
+    original = post(f"{path}/sandbox", buyer).json()["id"]
+    assert post(f"{PAYMENTS}/{original}/verify", buyer).json()["status"] == "verified"
+    assert get(path, buyer).json()["can_repeat"] is True
+    CatalogProduct.objects.filter(pk=item.pk).update(price_rial=2 * PRICE)
+    assert post(repeat, buyer).status_code == 409
+    CatalogProduct.objects.filter(pk=item.pk).update(price_rial=PRICE)
+    response = post(repeat, buyer)
+    assert response.status_code == 201 and response["Cache-Control"] == "no-store"
+    successor = response.json()["id"]
+    assert successor != str(draft) and len(authorities) == 1
+    assert post(repeat, buyer).json()["id"] == successor
+    assert draft_for(buyer, item) == draft
+    new_path = f"{DRAFTS}/{successor}"
+    assert get(new_path, other).status_code == 404
+    new_draft = get(new_path, buyer).json()
+    assert new_draft["items"] == get(path, buyer).json()["items"]
+    assert new_draft["sandbox_payment_id"] is None
+    payment = post(f"{new_path}/sandbox", buyer).json()["id"]
+    assert payment != original and len(authorities) == 2
+    assert post(f"{PAYMENTS}/{payment}/verify", buyer).json()["status"] == "verified"
+    assert get(f"{PAYMENTS}/{original}", buyer).json()["reference"] == "000001"
+    assert post(f"{new_path}/repeat", buyer).json()["id"] != successor
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=CALLBACK
+)
 def test_marketplace_sandbox_checks_current_offer_and_stores_private_verified_receipt(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

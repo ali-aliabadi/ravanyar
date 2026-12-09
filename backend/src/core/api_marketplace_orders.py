@@ -40,6 +40,7 @@ class DraftOut(DraftDate):
     can_delete: bool
     live_payment_id: UUID | None = None
     live_can_start: bool = False
+    can_repeat: bool = False
 
 
 class SandboxStart(Schema):
@@ -106,6 +107,13 @@ def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> Draf
     response["Cache-Control"] = "no-store"
     snapshot = marketplace_orders.open_draft(current(request).account, identity)
     return DraftOut.model_validate(snapshot)
+
+
+@router.post("/me/marketplace-orders/{identity}/repeat", response={201: DraftId})
+def repeat(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[DraftId]:
+    response["Cache-Control"] = "no-store"
+    successor = marketplace_orders.repeat(current(request).account, identity)
+    return Status(201, DraftId(id=successor))
 
 
 @router.delete("/me/marketplace-orders/{identity}", response={204: None})
