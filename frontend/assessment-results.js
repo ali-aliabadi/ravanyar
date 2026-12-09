@@ -1,7 +1,8 @@
 import { api, busy, confirmAction, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
 import { instrumentPicker } from "./assessment-instruments.js";
 import { resourceLink } from "./explore.js";
-import { CAREER_INTERESTS_HASH, renderCareerInterests } from "./assessment-career-interests.js";
+import { CAREER_AREAS, CAREER_EDITION, CAREER_INSTRUMENT, CAREER_INTERESTS_HASH,
+  careerScoreList, renderCareerInterests } from "./assessment-career-interests.js";
 
 const CLIENT = "/me/record/assessments";
 const CLINICIAN = "/therapist/assessments";
@@ -14,6 +15,8 @@ function resultCard(item, action) {
     h("time", { datetime: item.assessed_on },
       new Date(item.assessed_on).toLocaleDateString("fa-IR", { timeZone: "UTC" })),
     h("p", { class: "transcript", dir: "auto" }, item.result),
+    item.career_interest_scores && h("section", { class: "stack" },
+      h("h3", {}, "نمره‌های تأییدشدهٔ علاقهٔ شغلی"), careerScoreList(item.career_interest_scores)),
     item.resource && h("div", {}, resourceLink(item.resource, item.resource.title)), action);
 }
 
@@ -110,14 +113,39 @@ export async function renderAssessmentEditor(view, booking) {
   date.value = assessment?.assessed_on ?? tehranDay(start_at);
   result.value = assessment?.result ?? "";
   remove.hidden = !assessment;
+  const careerInputs = CAREER_AREAS.map(([key, english, label]) => {
+    const input = h("input", { type: "number", min: 0, max: 10, step: 1, inputmode: "numeric" });
+    input.value = assessment?.career_interest_scores?.[key] ?? "";
+    return { key, input, label: `${label} · ${english}` };
+  });
+  const careerFieldset = h("fieldset", { class: "stack", hidden: true, disabled: true },
+    h("legend", {}, "نمره‌های نسخهٔ کاغذی علاقهٔ شغلی"),
+    h("div", { class: "row" }, careerInputs.map(({ label, input }) => field(label, input))));
+  function syncCareerFields() {
+    const matches = instrument.value.trim() === CAREER_INSTRUMENT && version.value.trim() === CAREER_EDITION;
+    careerFieldset.hidden = careerFieldset.disabled = !matches;
+    const hasScores = careerInputs.some(({ input }) => input.value !== "");
+    for (const { input } of careerInputs) input.required = matches && hasScores;
+  }
+  const useCareer = h("button", { class: "btn ghost small", type: "button", onclick: () => {
+    instrument.value = CAREER_INSTRUMENT;
+    version.value = CAREER_EDITION;
+    syncCareerFields();
+    careerInputs[0].input.focus();
+  } }, "انتخاب فرم کاغذی علاقهٔ شغلی");
+  instrument.addEventListener("input", syncCareerFields);
+  version.addEventListener("input", syncCareerFields);
+  careerFieldset.addEventListener("input", syncCareerFields);
+  syncCareerFields();
   const picker = instrumentPicker(({ name, edition }) => {
     instrument.value = name;
     version.value = edition;
+    syncCareerFields();
     instrument.focus();
   });
-  const form = h("form", { class: "stack" }, picker, field("نام ابزار ارزیابی", instrument),
+  const form = h("form", { class: "stack" }, picker, useCareer, field("نام ابزار ارزیابی", instrument),
     field("نسخهٔ ابزار (اختیاری)", version), field("تاریخ انجام ارزیابی", date),
-    field("نتیجه برای مراجع", result),
+    field("نتیجه برای مراجع", result), careerFieldset,
     resource && field("منبع آموزشی پیشنهادی", resource),
     h("details", { open: Boolean(professional) },
       h("summary", {}, "گزارش تخصصی درمانگر"),
@@ -133,6 +161,8 @@ export async function renderAssessmentEditor(view, booking) {
     const payload = { instrument: instrument.value.trim(), instrument_version: version.value.trim(),
       assessed_on: date.value, result: result.value.trim(),
       professional: { scores: scores.value.trim(), interpretation: interpretation.value.trim() } };
+    payload.career_interest_scores = !careerFieldset.disabled && careerInputs.some(({ input }) => input.required)
+      ? Object.fromEntries(careerInputs.map(({ key, input }) => [key, input.valueAsNumber])) : null;
     if (resource) payload.resource_id = resource.value || null;
     busy(save, async () => {
       remove.disabled = true;
@@ -160,6 +190,8 @@ export async function renderAssessmentEditor(view, booking) {
         result.value = "";
         scores.value = "";
         interpretation.value = "";
+        for (const { input } of careerInputs) input.value = "";
+        syncCareerFields();
         if (resource) resource.value = "";
         remove.hidden = true;
         instrument.focus();

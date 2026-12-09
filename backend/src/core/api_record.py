@@ -1,12 +1,12 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import BeforeValidator, Field, StringConstraints
+from pydantic import BeforeValidator, Field, StringConstraints, model_validator
 
 from core import assessments, care_goals, record_profile, record_timeline, trusted_contact
 from core.access import own_clinical_history
@@ -19,6 +19,7 @@ router = Router()
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
 Background = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 Page = Annotated[int, Field(ge=1)]
+InterestScore = Annotated[int, Field(strict=True, ge=0, le=10)]
 
 
 class RecordProfile(Schema):
@@ -91,9 +92,28 @@ class ProfessionalReport(Schema):
     interpretation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
 
 
+class CareerScores(Schema):
+    realistic: InterestScore
+    investigative: InterestScore
+    artistic: InterestScore
+    social: InterestScore
+    enterprising: InterestScore
+    conventional: InterestScore
+
+
 class AssessmentIn(AssessmentFields):
     resource_id: ResourceId | None = None
     professional: ProfessionalReport | None = None
+    career_interest_scores: CareerScores | None = None
+
+    @model_validator(mode="after")
+    def scores_match_edition(self) -> Self:
+        if self.career_interest_scores is not None and (
+            self.instrument != assessments.CAREER_INSTRUMENT
+            or self.instrument_version != assessments.CAREER_EDITION
+        ):
+            raise ValueError("Career-interest scores require the paper short form.")
+        return self
 
 
 class ResourceLink(Schema):
@@ -104,6 +124,7 @@ class ResourceLink(Schema):
 
 class Assessment(AssessmentFields):
     resource: ResourceLink | None = None
+    career_interest_scores: CareerScores | None = None
 
 
 class AssessmentPage(Schema):
@@ -182,8 +203,15 @@ def session_assessment(
 def record_assessment(
     request: HttpRequest, booking_id: UUID, payload: AssessmentIn
 ) -> Status[None]:
+    scores = payload.career_interest_scores
     result = assessments.Result(
-        payload.instrument, payload.assessed_on, payload.result, payload.instrument_version
+        payload.instrument,
+        payload.assessed_on,
+        payload.result,
+        payload.instrument_version,
+        career_interest_scores=assessments.CareerScores(**scores.model_dump())
+        if scores is not None
+        else None,
     )
     report = payload.professional
     assessments.save(

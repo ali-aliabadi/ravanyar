@@ -1,8 +1,9 @@
 """Clinician-confirmed assessment results linked to completed appointments."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
+from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from django.core.paginator import Paginator
@@ -19,6 +20,31 @@ from core.planner_dates import tehran_today
 from core.resources import Resource, ResourceId
 from core.verification import require_role
 
+CAREER_INSTRUMENT = "O*NET Interest Profiler Short Form"
+CAREER_EDITION = "Paper v1"
+OPTIONAL_FIELDS = {"resource_id", "professional", "career_interest_scores"}
+
+
+@dataclass(frozen=True)
+class CareerScores:
+    realistic: int
+    investigative: int
+    artistic: int
+    social: int
+    enterprising: int
+    conventional: int
+
+
+class AssessmentPayload(TypedDict):
+    instrument: str
+    instrument_version: NotRequired[str]
+    assessed_on: str
+    result: str
+    resource_id: NotRequired[str]
+    reported_scores: NotRequired[str]
+    professional_interpretation: NotRequired[str]
+    career_interest_scores: NotRequired[dict[str, int]]
+
 
 @dataclass(frozen=True)
 class Result:
@@ -27,6 +53,7 @@ class Result:
     result: str
     instrument_version: str = ""
     resource: Resource | None = None
+    career_interest_scores: CareerScores | None = None
 
 
 @dataclass(frozen=True)
@@ -46,20 +73,22 @@ def _location(row: AssessmentResult) -> bytes:
     return aad("core_assessmentresult", "payload", row.pk)
 
 
-def _payload(grant: Grant, owner: Account, row: AssessmentResult) -> dict[str, str]:
-    payload: dict[str, str] = json.loads(
+def _payload(grant: Grant, owner: Account, row: AssessmentResult) -> AssessmentPayload:
+    payload: AssessmentPayload = json.loads(
         unseal(grant, owner, _location(row), bytes(row.payload_ct))
     )
     return payload
 
 
-def _result(payload: dict[str, str], resources: dict[str, Resource]) -> Result:
+def _result(payload: AssessmentPayload, resources: dict[str, Resource]) -> Result:
+    scores = payload.get("career_interest_scores")
     return Result(
         payload["instrument"],
         date.fromisoformat(payload["assessed_on"]),
         payload["result"],
         payload.get("instrument_version", ""),
         resources.get(payload.get("resource_id", "")),
+        CareerScores(**scores) if scores is not None else None,
     )
 
 
@@ -91,28 +120,39 @@ def save(
         raise BadAssessmentDateError
     existing = AssessmentResult.objects.filter(booking=booking).first()
     row = existing or AssessmentResult(booking=booking)
-    payload = {
+    payload: AssessmentPayload = {
         "instrument": result.instrument,
         "assessed_on": result.assessed_on.isoformat(),
         "result": result.result,
         "instrument_version": result.instrument_version,
     }
-    previous: dict[str, str] = {}
-    if existing is not None and not {"resource_id", "professional"} <= fields_to_update:
+    previous = None
+    if existing is not None and not fields_to_update >= OPTIONAL_FIELDS:
         grant = authorize(therapist, booking.client, Purpose.ASSESSMENT, resource=booking.pk)
         previous = _payload(grant, booking.client, existing)
     if resource_id is not None:
         require_published(resource_id)
         payload["resource_id"] = resource_id
-    elif "resource_id" not in fields_to_update and previous.get("resource_id"):
+    elif "resource_id" not in fields_to_update and previous and previous.get("resource_id"):
         payload["resource_id"] = previous["resource_id"]
     if professional is not None and (professional.scores or professional.interpretation):
         payload["reported_scores"] = professional.scores
         payload["professional_interpretation"] = professional.interpretation
-    elif "professional" not in fields_to_update:
-        for key in ("reported_scores", "professional_interpretation"):
-            if key in previous:
-                payload[key] = previous[key]
+    elif "professional" not in fields_to_update and previous:
+        if "reported_scores" in previous:
+            payload["reported_scores"] = previous["reported_scores"]
+        if "professional_interpretation" in previous:
+            payload["professional_interpretation"] = previous["professional_interpretation"]
+    if result.career_interest_scores is not None:
+        payload["career_interest_scores"] = asdict(result.career_interest_scores)
+    elif (
+        "career_interest_scores" not in fields_to_update
+        and previous
+        and previous["instrument"] == result.instrument
+        and previous.get("instrument_version", "") == result.instrument_version
+        and "career_interest_scores" in previous
+    ):
+        payload["career_interest_scores"] = previous["career_interest_scores"]
     row.payload_ct = seal(
         booking.client, _location(row), json.dumps(payload, ensure_ascii=False).encode()
     )

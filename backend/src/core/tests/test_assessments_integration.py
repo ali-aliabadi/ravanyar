@@ -171,3 +171,48 @@ def test_professional_report_is_visible_only_in_the_treating_editors_scope(
     assert get(path, therapist).json()["professional"] == report
     assert save(result | {"professional": None}) == 204
     assert "professional" not in get(path, therapist).json()
+
+
+def test_confirmed_career_scores_follow_the_official_paper_edition(
+    sign_in: Callable[..., str],
+) -> None:
+    clinician, client, identity = session(sign_in, 1840, timedelta(hours=-3))
+    outsider = sign_in(make_phone(1842))
+    path = f"{CLINICIAN}/{identity}"
+    app = Client()
+    report: dict[str, object] = {
+        "instrument": "O*NET Interest Profiler Short Form",
+        "instrument_version": "Paper v1",
+        "assessed_on": tehran_today().isoformat(),
+        "result": "Synthetic career exploration summary",
+    }
+    scores = {
+        "realistic": 6,
+        "investigative": 10,
+        "artistic": 7,
+        "social": 10,
+        "enterprising": 0,
+        "conventional": 2,
+    }
+
+    def save(body: dict[str, object], token: str = clinician) -> int:
+        return app.put(path, body, "application/json", **bearer(token)).status_code
+
+    scored = report | {"career_interest_scores": scores}
+    assert save(scored, client) == 403
+    assert save(scored | {"instrument_version": "other"}) == 422
+    assert save(scored | {"career_interest_scores": scores | {"artistic": 11}}) == 422
+    assert save(scored | {"career_interest_scores": scores | {"artistic": "4"}}) == 422
+    assert save(scored) == 204
+    assert get(path, clinician).json()["assessment"]["career_interest_scores"] == scores
+    assert get(OWN, client).json()["items"][0]["career_interest_scores"] == scores
+    assert get(OWN, outsider).json()["items"] == []
+    assert b"investigative" not in bytes(AssessmentResult.objects.get().payload_ct)
+
+    assert save(report | {"result": "Revised summary"}) == 204
+    assert get(OWN, client).json()["items"][0]["career_interest_scores"] == scores
+    assert save(report | {"career_interest_scores": None}) == 204
+    assert "career_interest_scores" not in get(OWN, client).json()["items"][0]
+    assert save(scored) == 204
+    assert save(report | {"instrument_version": "other"}) == 204
+    assert "career_interest_scores" not in get(OWN, client).json()["items"][0]
