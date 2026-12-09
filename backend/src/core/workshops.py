@@ -10,6 +10,7 @@ from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from core import workshop_broadcast
 from core.access import active_workshop_seats, authorize, handout_workshop_seats, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
@@ -199,6 +200,7 @@ def publish(owner: Account, identity: UUID) -> None:
 def withdraw(owner: Account, identity: UUID) -> None:
     workshop = _one(owner, identity)
     if workshop.published_at is not None:
+        workshop_broadcast.finish_locked(workshop)
         workshop.published_at = None
         workshop.breakout_round_ends_at = None
         workshop.save(update_fields=["published_at", "breakout_round_ends_at"])
@@ -341,6 +343,7 @@ def write_handout(owner: Account, identity: UUID, text: str) -> None:
 
 
 def forget(owner: Account) -> None:
+    workshop_broadcast.forget(owner)
     WorkshopCheckout.objects.filter(client=owner).delete()
     WorkshopRegistration.objects.filter(workshop__organizer=owner).update(
         roster_name_ct=None, roster_version="", roster_shared_at=None, **DISCUSSION_CLEARED
