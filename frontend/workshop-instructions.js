@@ -1,5 +1,5 @@
-import { api, busy, field, h, toast } from "./lib.js";
-import { dayLabel } from "./planner-dates.js";
+import { api, busy, field, h, tehranDay, toast } from "./lib.js";
+import { dayLabel, deadlineOptions, shiftDay } from "./planner-dates.js";
 
 export function workshopInstructions(path, { edit = false, hybrid = false } = {}) {
   const hint = hybrid ? "نشانی حضوری و راه ورود آنلاین را جداگانه بنویسید. این متن فقط برای افراد دارای رزرو فعال نمایش داده می‌شود."
@@ -55,7 +55,7 @@ function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveL
         content.append(h("p", { class: "workshop-text", dir: "auto" }, text || empty));
         if (followUp && dueOn) content.append(h("p", { class: "muted" }, "مهلت تمرین ",
           h("time", { datetime: dueOn }, dayLabel(dueOn))));
-        if (followUp && revision) content.append(handoutCompletion(path, revision, completed));
+        if (followUp && revision) content.append(handoutCompletion(path, revision, completed), plannerDraft(dueOn));
         if (studyDraft && text) content.append(h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#planner/new/study" }, "برنامه‌ریزی مرور کارگاه")));
         return;
@@ -91,4 +91,28 @@ function handoutCompletion(path, revision, completed) {
       button.textContent = label();
     }) }, label());
   return h("div", {}, button);
+}
+
+function plannerDraft(dueOn) {
+  const today = tehranDay(Date.now());
+  const title = h("input", { type: "text", name: "title", required: true, maxlength: 200, dir: "auto" });
+  title.value = "مرور تمرین آموزشی";
+  const due = h("select", { name: "planner_due_on" });
+  deadlineOptions(due, dueOn && dueOn >= today && dueOn <= shiftDay(today, 60) ? dueOn : "");
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ کار شخصی");
+  const content = h("div", { class: "stack" });
+  const form = h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    const name = title.value.trim();
+    if (!name) return;
+    busy(save, async () => {
+      await api("POST", "/me/planner/tasks", { title: name, due_on: due.value || null });
+      if (!form.isConnected) return;
+      const open = h("a", { class: "btn ghost small", href: "#planner" }, "باز کردن برنامه‌ریز");
+      content.replaceChildren(h("p", { role: "status" }, "کار شخصی ذخیره شد."), h("div", {}, open));
+      open.focus();
+    });
+  } }, field("عنوان خصوصی", title), field("مهلت شخصی (تهران)", due), h("div", {}, save));
+  content.append(form);
+  return h("details", {}, h("summary", {}, "افزودن به برنامه‌ریز شخصی"), content);
 }
