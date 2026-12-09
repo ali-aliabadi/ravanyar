@@ -125,6 +125,13 @@ def _owned(owner: Account) -> QuerySet[PersonalTask]:
     return PersonalTask.objects.filter(owner=owner, owner__is_active=True)
 
 
+def has_tasks_due_today(owner: Account) -> bool:
+    today = _day_index(owner, tehran_today().isoformat())
+    tasks = _owned(owner).filter(day_index=today)
+    grant = authorize(owner, owner, Purpose.PLANNER)
+    return any(not _unseal(grant, owner, task)["complete"] for task in tasks.iterator())
+
+
 def page(
     owner: Account, number: int, week: date | None, *, day: date | None = None
 ) -> tuple[list[Entry], int]:

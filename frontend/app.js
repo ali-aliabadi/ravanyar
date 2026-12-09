@@ -5,6 +5,7 @@ import {
 } from "./lib.js";
 import { tabs as adminTabs } from "./admin.js";
 import { watchAppointmentReminder } from "./appointment-reminder.js";
+import { forgetPlannerReminder, showPlannerReminderOn } from "./planner-reminder.js";
 import { leaveCall } from "./call.js";
 import { tabs as clientTabs } from "./client.js";
 import { exercisesTab } from "./exercises.js";
@@ -91,6 +92,8 @@ function show(name) {
   const inRoom = ["#bookings/call/", "#slots/call/", "#workshops/live/", "#guide/mentoring-requests/call/"]
     .some((prefix) => location.hash.startsWith(prefix));
   watchAppointmentReminder(name === "view" && !inRoom ? me?.role : null);
+  showPlannerReminderOn(name === "view" && me?.role === "client" && !inRoom
+    && location.hash.split("/")[0] !== "#planner" && !privatePaymentScreen(location.hash));
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
   if (focus) focus.focus({ preventScroll: true });
@@ -138,6 +141,7 @@ async function route() {
 }
 
 function signedOut() {
+  forgetPlannerReminder();
   leaveCall();
   leaveWorkshopBroadcast();
   leaveJournal();
