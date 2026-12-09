@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from itertools import chain
 from typing import NotRequired, TypedDict
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -32,6 +32,7 @@ class Payload(TypedDict):
     complete: bool
     resource_id: NotRequired[str]
     due_on: NotRequired[str]
+    series_id: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class Entry:
     resource: Resource | None
     due_on: date | None
     overdue: bool
+    series_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,10 @@ PAGE_SIZE = 20
 
 def _location(entry: Exercise) -> bytes:
     return aad("core_exercise", "payload", entry.pk)
+
+
+def _series_index(booking_id: UUID, series_id: UUID) -> str:
+    return blind_index(f"exercise-series:{booking_id}:{series_id}")
 
 
 def _payload(grant: Grant, owner: Account, entry: Exercise) -> Payload:
@@ -153,12 +159,17 @@ def assign(
     if not owner.is_active or not accounts[therapist.pk].is_active:
         raise NotFoundError
     payload: Payload = {"text": text, "complete": False}
+    index = ""
+    if occurrences > 1:
+        series = uuid4()
+        payload["series_id"] = str(series)
+        index = _series_index(booking.pk, series)
     if resource_id is not None:
         require_published(resource_id)
         payload["resource_id"] = resource_id
     entries = []
     for offset in range(occurrences):
-        entry = Exercise(booking=booking)
+        entry = Exercise(booking=booking, series_index=index)
         if due_on is not None:
             payload["due_on"] = (due_on + timedelta(days=offset * interval)).isoformat()
         entry.payload_ct = _sealed(owner, entry, payload)
@@ -186,6 +197,7 @@ def _page(
         resource = published.get(resource_id) if resource_id else None
         due_field = payload.get("due_on")
         due_on = date.fromisoformat(due_field) if due_field else None
+        series = payload.get("series_id")
         items.append(
             Entry(
                 entry.pk,
@@ -195,6 +207,7 @@ def _page(
                 resource,
                 due_on,
                 due_on is not None and due_on < today and not payload["complete"],
+                UUID(series) if series else None,
             )
         )
     return items, page.count
@@ -274,6 +287,27 @@ def withdraw(therapist: Account, booking_id: UUID, entry_id: UUID) -> None:
     if _payload(grant, booking.client, entry)["complete"]:
         raise WrongStateError
     entry.delete()
+
+
+@transaction.atomic
+def stop_series(therapist: Account, booking_id: UUID, series_id: UUID) -> None:
+    booking = finished_session(therapist, booking_id)
+    entries = list(
+        Exercise.objects.select_for_update()
+        .filter(booking=booking, series_index=_series_index(booking_id, series_id))
+        .order_by("pk")
+    )
+    if not entries:
+        raise NotFoundError
+    grant = authorize(therapist, booking.client, Purpose.EXERCISE)
+    today = tehran_today()
+    pending = []
+    for entry in entries:
+        payload = _payload(grant, booking.client, entry)
+        due_on = payload.get("due_on")
+        if due_on and date.fromisoformat(due_on) >= today and not payload["complete"]:
+            pending.append(entry.pk)
+    Exercise.objects.filter(pk__in=pending).delete()
 
 
 def progress(therapist: Account, booking_id: UUID) -> Progress | None:

@@ -139,6 +139,45 @@ def test_therapist_can_withdraw_only_a_pending_exercise_in_the_selected_session(
     assert [item["id"] for item in agenda["exercises"]] == [completed]
 
 
+def test_stopping_a_series_keeps_completed_past_and_unrelated_exercises(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, booking_id = session(sign_in, 1780, timedelta(hours=-2))
+    outsider, _, other_booking = session(sign_in, 1782, timedelta(hours=-2))
+    path = f"/api/therapist/exercises/{booking_id}"
+    today = tehran_today()
+    body = {"text": TEXT, "due_on": today.isoformat()}
+    assert post(path, therapist, body | {"repeat_weeks": 4}).status_code == 201
+    regular = post(path, therapist, body).json()["id"]
+    assignments = get(path, therapist).json()["items"]
+    dated = sorted(
+        (row for row in assignments if row["id"] != regular), key=lambda row: row["due_on"]
+    )
+    series_id = dated[0]["series_id"]
+    assert series_id and all(row["series_id"] == series_id for row in dated)
+    assert next(row for row in assignments if row["id"] == regular)["series_id"] is None
+    record = Exercise.objects.get(pk=dated[0]["id"])
+    assert record.series_index and record.series_index != series_id
+    assert series_id.encode() not in bytes(record.payload_ct)
+    assert "series_id" not in get("/api/me/exercises", client).json()["items"][0]
+    completed = dated[2]["id"]
+    app = Client()
+    response = app.put(f"/api/me/exercises/{completed}", {"complete": True}, JSON, **bearer(client))
+    assert response.status_code == 204
+    stop = f"{path}/series/{series_id}"
+    stopping_time = at_tehran_time(today + timedelta(days=7), time(12))
+    monkeypatch.setattr(timezone, "now", lambda: stopping_time)
+    assert app.delete(stop, **bearer(client)).status_code == 403
+    assert app.delete(stop, **bearer(outsider)).status_code == 404
+    other_path = f"/api/therapist/exercises/{other_booking}/series/{series_id}"
+    assert app.delete(other_path, **bearer(outsider)).status_code == 404
+    assert app.delete(stop, **bearer(therapist)).status_code == 204
+    assert app.delete(stop, **bearer(therapist)).status_code == 204
+    kept = get("/api/me/exercises", client).json()["items"]
+    assert {row["id"] for row in kept} == {dated[0]["id"], completed, regular}
+    assert [row["id"] for row in kept if row["complete"]] == [completed]
+
+
 def test_exercise_calendar_uses_a_generic_owner_only_event(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -10,6 +10,7 @@ class Exercise(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     payload_ct = models.BinaryField()
+    series_index = models.CharField(max_length=64, blank=True, default="")
 
     def __str__(self) -> str:
         return str(self.pk)

@@ -38,6 +38,15 @@ class ExercisePage(Schema):
     count: int
 
 
+class TherapistExerciseOut(ExerciseOut):
+    series_id: UUID | None
+
+
+class TherapistExercisePage(Schema):
+    items: list[TherapistExerciseOut]
+    count: int
+
+
 class AssignedResource(ExerciseId):
     resource: Resource
     complete: bool
@@ -89,13 +98,21 @@ def assign(request: HttpRequest, booking_id: UUID, payload: AssignIn) -> Status[
     return Status(201, ExerciseId(id=assigned))
 
 
-@router.get("/therapist/exercises/{booking_id}", response=ExercisePage)
+@router.get("/therapist/exercises/{booking_id}", response=TherapistExercisePage)
 def assigned(
     request: HttpRequest, response: HttpResponse, booking_id: UUID, page: Page = 1
-) -> ExercisePage:
+) -> TherapistExercisePage:
     response["Cache-Control"] = "no-store"
     items, count = exercises.therapist_page(current(request).account, booking_id, page)
-    return ExercisePage(items=[ExerciseOut.model_validate(item) for item in items], count=count)
+    return TherapistExercisePage(
+        items=[TherapistExerciseOut.model_validate(item) for item in items], count=count
+    )
+
+
+@router.delete("/therapist/exercises/{booking_id}/series/{series_id}", response={204: None})
+def stop_series(request: HttpRequest, booking_id: UUID, series_id: UUID) -> Status[None]:
+    exercises.stop_series(current(request).account, booking_id, series_id)
+    return Status(204, None)
 
 
 @router.delete("/therapist/exercises/{booking_id}/{entry_id}", response={204: None})
