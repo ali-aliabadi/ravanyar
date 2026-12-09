@@ -267,6 +267,20 @@ def seller_drafts(request: HttpRequest, response: HttpResponse) -> QuerySet[Cata
     return catalog_sellers.administration(current(request).account)
 
 
+@router.get(
+    "/admin/marketplace/sellers/{identity}/demo-commission",
+    response=catalog_sellers.CommissionPreview,
+)
+def demo_commission(
+    request: HttpRequest,
+    response: HttpResponse,
+    identity: UUID,
+    basis_points: Annotated[int, Field(ge=0, le=10000)],
+) -> catalog_sellers.CommissionPreview:
+    response["Cache-Control"] = "no-store"
+    return catalog_sellers.demo_commission(current(request).account, identity, basis_points)
+
+
 @router.post("/admin/marketplace/sellers", response={201: SellerOut})
 def create_seller(request: HttpRequest, payload: SellerIn) -> Status[SellerOut]:
     identity = catalog_sellers.save(
