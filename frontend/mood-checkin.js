@@ -1,8 +1,25 @@
-import { api, busy, chip, confirmAction, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
 import { dayLabel, shiftDay } from "./planner-dates.js";
 
 const PATH = "/me/journal/mood";
 const LABELS = { calm: "آرام", hopeful: "امیدوار", tired: "خسته", low: "دلگیر", anxious: "مضطرب" };
+
+function moodCounts(items, end) {
+  const secondStart = shiftDay(end, -6);
+  const counts = new Map();
+  for (const { day, label } of items) {
+    const weeks = counts.get(label) ?? [0, 0];
+    weeks[day < secondStart ? 0 : 1]++;
+    counts.set(label, weeks);
+  }
+  const heading = (from, to) => h("th", { scope: "col" }, `${dayLabel(from)} تا ${dayLabel(to)}`);
+  const rows = Object.entries(LABELS).filter(([label]) => counts.has(label)).map(([label, text]) =>
+    h("tr", {}, h("th", { scope: "row" }, text), counts.get(label).map((count) => h("td", {}, fa(count)))));
+  return h("table", { class: "mood-counts" }, h("caption", {}, "دفعات ثبت هر حال، هفته به هفته"),
+    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "حال ثبت‌شده"),
+      heading(shiftDay(end, -13), shiftDay(end, -7)), heading(secondStart, end))),
+    h("tbody", {}, rows));
+}
 
 export function moodCheckIn() {
   const body = h("div", { class: "stack planner-form" });
@@ -54,6 +71,7 @@ export function moodCheckIn() {
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     body.replaceChildren(end === today && form,
       h("h3", {}, `${dayLabel(shiftDay(end, -13))} تا ${dayLabel(end)}`),
+      items.length > 0 && moodCounts(items, end),
       rows.length ? h("ul", { class: "docs" }, rows)
         : h("p", { class: "muted" }, "هنوز حالی برای این روزها ثبت نکرده‌اید."),
       h("div", { class: "row" }, nav(shiftDay(end, -14), "روزهای قبل"),
