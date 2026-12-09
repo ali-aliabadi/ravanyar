@@ -201,6 +201,7 @@ def test_live_workshop_pins_the_quote_merchant_and_capacity(
     assert requested == [] and not WorkshopCheckout.objects.exists()
     started = post(PATH, buyer, quote)
     assert started.status_code == 201
+    assert get(BROWSE, buyer).json()["items"][0]["live_checkout_available"] is True
     payment = started.json()
     identity = payment["id"]
     receipt = f"{PATH}/{identity}"
@@ -217,6 +218,7 @@ def test_live_workshop_pins_the_quote_merchant_and_capacity(
         assert post(f"{receipt}/verify", buyer).status_code == 503
     assert checked == [] and len(requested) == 1
     with override_settings(ZARINPAL_LIVE_WORKSHOP_CHECKOUT=False):
+        assert get(BROWSE, buyer).json()["items"][0]["live_checkout_available"] is False
         assert post(PATH, buyer, quote).status_code == 409
         verified = post(f"{receipt}/verify", buyer).json()
         assert (verified["status"], verified["gateway_mode"], verified["reference"]) == (
