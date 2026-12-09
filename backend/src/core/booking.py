@@ -20,7 +20,7 @@ from django.db.models import (
 )
 from django.utils import timezone
 
-from core import rooms, search, zarinpal
+from core import rooms, zarinpal
 from core.access import read_name
 from core.errors import BadTimeError, NotFoundError, PaymentRequiredError, WrongStateError
 from core.mentoring_schedule import overlapping
@@ -75,7 +75,7 @@ def active_checkouts() -> QuerySet[Checkout]:
     )
 
 
-def _bookable() -> QuerySet[Slot]:
+def bookable_slots() -> QuerySet[Slot]:
     return Slot.objects.filter(
         withdrawn_at=None,
         start_at__gte=timezone.now() + LEAD,
@@ -89,7 +89,7 @@ def lock_slot(slot_id: UUID) -> Slot | None:
 
 
 def is_bookable(slot: Slot) -> bool:
-    return _bookable().filter(pk=slot.pk).exists()
+    return bookable_slots().filter(pk=slot.pk).exists()
 
 
 def lock_approved_schedule(therapist: Account) -> None:
@@ -153,12 +153,6 @@ def remove_slot(therapist: Account, slot_id: UUID) -> None:
         raise WrongStateError  # cancel the session instead
     slot.withdrawn_at = timezone.now()
     slot.save(update_fields=["withdrawn_at"])
-
-
-def open_slots(therapist_id: UUID) -> QuerySet[Slot]:
-    """404 unless the therapist is approved, as their public profile is."""
-    search.public_profile(therapist_id)
-    return _bookable().filter(therapist_id=therapist_id).order_by("start_at")
 
 
 def book(client: Account, slot_id: UUID) -> Booking:

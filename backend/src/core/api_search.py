@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from core import mentoring, search
 from core.models import MentoringTopic, MentorListing, Specialty, TherapistProfile
@@ -18,6 +18,7 @@ class SearchIn(Schema):
     # In the body, never the URL: a query string lands in every access log on the way.
     q: str = Field(default="", max_length=100)
     specialty: Specialty | None = None
+    available_soon: StrictBool = False
 
 
 class PublicProfileOut(Schema):
@@ -69,8 +70,11 @@ def academic_mentors(
 
 @router.post("/therapists/search", response=list[PublicProfileOut])
 @paginate(PageNumberPagination, page_size=20)
-def search_therapists(request: HttpRequest, payload: SearchIn) -> QuerySet[TherapistProfile]:
-    return search.search(payload.q, payload.specialty)
+def search_therapists(
+    request: HttpRequest, response: HttpResponse, payload: SearchIn
+) -> QuerySet[TherapistProfile]:
+    response["Cache-Control"] = "no-store"
+    return search.search(payload.q, payload.specialty, available_soon=payload.available_soon)
 
 
 @router.get("/therapists/{therapist_id}", response=PublicProfileOut)

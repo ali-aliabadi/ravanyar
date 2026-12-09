@@ -22,6 +22,7 @@ import { sessionThemesPanel } from "./session-themes.js";
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
 let specialty = "";
+let availableSoon = false;
 let flash = ""; // shown once on the bookings tab after booking or moving
 const when = (iso) => `${faDay(iso)}، ساعت ${faTime(iso)}`;
 
@@ -264,24 +265,33 @@ async function renderSearch(view, ctx) {
   if (id) return renderProfile(view, id, mode === "move" ? moving : "", ctx);
 
   let page = 1;
+  let latest = 0;
   const results = h("div", { class: "directory-grid" });
   const summary = h("p", { class: "directory-summary", role: "status" }, "در حال جست‌وجو…");
   const more = h("button", { class: "btn ghost block", type: "button", hidden: true }, "نتایج بیشتر");
   async function load(reset) {
+    const request = ++latest;
     const nextPage = reset ? 1 : page + 1;
-    const data = await api("POST", `/therapists/search?page=${nextPage}`, { q: query, specialty: specialty || null });
+    if (reset) more.hidden = true;
+    const data = await api("POST", `/therapists/search?page=${nextPage}`, {
+      q: query, specialty: specialty || null, available_soon: availableSoon,
+    });
+    if (request !== latest || !results.isConnected) return;
     page = nextPage;
     const cards = data.items.map(card);
     if (!reset) results.append(...cards);
     else results.replaceChildren(...(cards.length ? cards : [
       h("div", { class: "card view-state directory-empty" },
         h("h2", {}, "درمانگری پیدا نشد"),
-        h("p", { class: "muted" }, query || specialty
+        h("p", { class: "muted" }, availableSoon
+          ? "برای دیدن درمانگرانی با زمان‌های دیرتر، فیلتر زمان آزاد را بردارید."
+          : query || specialty
           ? "جست‌وجو را با نام یا تخصص دیگری امتحان کنید." : "در حال حاضر درمانگری در فهرست نیست."),
-        (query || specialty) && h("button", { class: "btn ghost small", type: "button",
+        (query || specialty || availableSoon) && h("button", { class: "btn ghost small", type: "button",
           onclick: (e) => busy(e.currentTarget, async () => {
             input.value = query = "";
             pick.value = specialty = "";
+            availability.checked = availableSoon = false;
             await load(true);
             input.focus({ preventScroll: true });
           }) }, "پاک کردن فیلترها")),
@@ -298,13 +308,16 @@ async function renderSearch(view, ctx) {
   const pick = h("select", { name: "specialty", "aria-label": "تخصص" },
     h("option", { value: "" }, "همهٔ تخصص‌ها"),
     Object.entries(SPECIALTIES).map(([v, t]) => h("option", { value: v, selected: v === specialty }, t)));
+  const availability = h("input", { type: "checkbox", name: "available_soon", checked: availableSoon });
   const form = h("form", { class: "directory-search", role: "search" }, input, pick,
     h("button", { class: "btn primary", type: "submit" },
-      h("span", { class: "icon icon-search", "aria-hidden": "true" }), "جست‌وجو"));
+      h("span", { class: "icon icon-search", "aria-hidden": "true" }), "جست‌وجو"),
+    h("label", { class: "directory-availability" }, availability, "زمان آزاد در ۷ روز آینده"));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     query = input.value.trim();
     specialty = pick.value;
+    availableSoon = availability.checked;
     busy(e.submitter, () => load(true));
   });
 

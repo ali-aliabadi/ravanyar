@@ -200,6 +200,8 @@ small.muted { display: block; margin-top: 6px; font-size: 0.82rem; }
   display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto;
   gap: 8px; margin-block-start: 22px; max-width: 730px;
 }
+.directory-availability { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.directory-search .directory-availability input { width: auto; margin: 0; }
 .directory-summary { margin: 6px 3px -8px; color: var(--muted); font-weight: 650; }
 .directory-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 14px;
@@ -476,7 +478,7 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
   .directory-hero::before { opacity: 0.36; transform: scale(0.7); transform-origin: top left; }
   .directory-hero::after { opacity: 0.55; }
   .directory-search { grid-template-columns: minmax(0, 1fr) auto; }
-  .directory-search input { grid-column: 1 / -1; }
+  .directory-search > input { grid-column: 1 / -1; }
   .card { padding: 18px; }
 }
 
