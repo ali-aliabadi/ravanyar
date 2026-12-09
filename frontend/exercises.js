@@ -6,6 +6,20 @@ import { dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES } from "./planner-date
 const MINE = "/me/exercises";
 const ASSIGNED = "/therapist/exercises";
 const PAGE_SIZE = 20; // matches the server paginator
+const TEMPLATES = {
+  review_resource: {
+    label: "مرور یک منبع آموزشی",
+    text: "منبع پیوست را مرور کنید و نکته‌ها یا پرسش‌هایی را که دوست دارید در جلسه مطرح کنید، یادداشت کنید.",
+  },
+  agreed_practice: {
+    label: "مرور تمرین توافق‌شده",
+    text: "تمرینی را که در جلسه با هم مشخص کردیم انجام دهید. اگر مایل بودید، یادداشت کوتاهی برای گفت‌وگو در جلسهٔ بعد آماده کنید.",
+  },
+  next_session: {
+    label: "آمادگی برای جلسهٔ بعد",
+    text: "موضوع‌ها یا پرسش‌هایی را که دوست دارید در جلسهٔ بعد دربارهٔ آن‌ها صحبت کنیم، یادداشت کنید.",
+  },
+};
 const sessionLabel = (date) => `${faDay(date)}، ساعت ${faTime(date)}`;
 
 async function renderExercises(view, { me }) {
@@ -68,6 +82,23 @@ async function renderExercises(view, { me }) {
   const select = h("select", {}, sessions.map((session) =>
     h("option", { value: session.booking_id }, sessionLabel(session.start_at))));
   const text = h("textarea", { rows: 4, dir: "auto", required: true, maxlength: 2000 });
+  const template = h("select", { name: "exercise_template" }, h("option", { value: "" }, "انتخاب قالب"),
+    Object.entries(TEMPLATES).map(([value, preset]) => h("option", { value }, preset.label)));
+  const apply = h("button", { class: "btn ghost small", type: "button", "data-action": "apply-template",
+    disabled: true }, "افزودن متن قالب");
+  function updateTemplate() {
+    apply.disabled = !template.value || Boolean(text.value.trim());
+  }
+  template.addEventListener("change", updateTemplate);
+  text.addEventListener("input", updateTemplate);
+  apply.addEventListener("click", () => {
+    const preset = TEMPLATES[template.value];
+    if (!preset || text.value.trim()) return;
+    text.value = preset.text;
+    template.value = "";
+    updateTemplate();
+    text.focus();
+  });
   const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
     catalog.map((item) => h("option", { value: item.id }, item.title)));
   const due = h("select", { name: "due_on" });
@@ -97,13 +128,16 @@ async function renderExercises(view, { me }) {
   deadlineChoices("");
   resource.addEventListener("change", () => { text.required = !resource.value; });
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
-  const form = h("form", { class: "stack" }, field("متن تمرین", text),
+  const form = h("form", { class: "stack" },
+    h("div", { class: "row" }, field("قالب اختیاری تمرین", template), apply), field("متن تمرین", text),
     field("منبع آموزشی", resource), field("تکرار تمرین", repeat), field("نخستین مهلت انجام (تهران)", due),
     countField, h("div", {}, send));
   const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", () => {
     choose();
     text.value = "";
+    template.value = "";
+    updateTemplate();
     resource.value = "";
     repeat.value = "once";
     deadlineChoices("");
@@ -126,6 +160,7 @@ async function renderExercises(view, { me }) {
         repeat_weeks: cadence === "weekly" ? occurrences : 1 });
       if (path !== target || !panel.isConnected) return;
       if (text.value.trim() === value) text.value = "";
+      updateTemplate();
       if (resource.value === resourceId) resource.value = "";
       if (due.value === deadline && repeat.value === cadence && occurrenceCount() === occurrences) {
         repeat.value = "once";
