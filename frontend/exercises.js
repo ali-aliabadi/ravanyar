@@ -1,4 +1,4 @@
-import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, faDay, faTime, field, h } from "./lib.js";
 import { calendarReminder } from "./calendar-reminder-download.js";
 import { resourceLink } from "./explore.js";
 import { dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES } from "./planner-dates.js";
@@ -41,6 +41,16 @@ async function renderExercises(view, { me }) {
         await api("PUT", `${MINE}/${encodeURIComponent(item.id)}`, { complete: !item.complete });
         if (panel.isConnected) await loadPage(page);
       }));
+      const withdraw = therapist && !item.complete && h("button",
+        { class: "btn ghost small", type: "button" }, "پس گرفتن تمرین");
+      if (withdraw) withdraw.addEventListener("click", () => busy(withdraw, async () => {
+        const endpoint = `${path}/${encodeURIComponent(item.id)}`;
+        if (!await confirmAction("پس گرفتن تمرین",
+          "این نوبت از تمرین‌های مراجع و برنامه‌ریز حذف می‌شود. اگر مراجع یادآور را دانلود کرده باشد، فایل تقویم تغییری نمی‌کند.",
+          "پس گرفتن تمرین") || !withdraw.isConnected) return;
+        await api("DELETE", endpoint);
+        if (withdraw.isConnected) await loadPage(items.length === 1 ? Math.max(1, page - 1) : page);
+      }));
       return h("li", {}, h("div", { class: "note stack" },
         h("div", { class: "row" }, h("small", { class: "muted" }, sessionLabel(item.session_at)),
           item.complete ? chip("انجام‌شده", "ok") : item.overdue
@@ -52,7 +62,7 @@ async function renderExercises(view, { me }) {
         item.resource && h("div", {},
           resourceLink(item.resource, item.resource.title),
           h("small", { class: "muted" }, ` ${item.resource.publisher}، ${item.resource.language}`)),
-        toggle && h("div", {}, toggle),
+        (toggle || withdraw) && h("div", {}, toggle || withdraw),
         !therapist && item.due_on && !item.complete && !item.overdue
           && calendarReminder(`${MINE}/${encodeURIComponent(item.id)}`, { filename: "exercise-reminder.ics" })));
     });

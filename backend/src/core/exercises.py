@@ -264,6 +264,18 @@ def therapist_page(therapist: Account, booking_id: UUID, number: int) -> tuple[l
     return _page(therapist, booking.client, Exercise.objects.filter(booking=booking), number)
 
 
+@transaction.atomic
+def withdraw(therapist: Account, booking_id: UUID, entry_id: UUID) -> None:
+    booking = finished_session(therapist, booking_id)
+    entry = Exercise.objects.select_for_update().filter(booking=booking, pk=entry_id).first()
+    if entry is None:
+        raise NotFoundError
+    grant = authorize(therapist, booking.client, Purpose.EXERCISE)
+    if _payload(grant, booking.client, entry)["complete"]:
+        raise WrongStateError
+    entry.delete()
+
+
 def progress(therapist: Account, booking_id: UUID) -> Progress | None:
     booking = finished_session(therapist, booking_id)
     entries = (
