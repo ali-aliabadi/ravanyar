@@ -7,7 +7,7 @@ from uuid import UUID
 
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Case, F, Q, QuerySet, When
 from django.utils import timezone
 
 from core import notes
@@ -86,6 +86,7 @@ class Detail:
     written_opinion_shared: bool = False
     question_only_version: str | None = None
     alternative_excluded_recipient: UUID | None = None
+    unanswered_expiry: bool = False
 
 
 def _location(item: Referral) -> bytes:
@@ -214,13 +215,25 @@ def _page(rows: QuerySet[Referral], actor: Account, number: int) -> tuple[list[E
 
 
 def _close(
-    rows: QuerySet[Referral], at: datetime, status: ReferralStatus = ReferralStatus.CLOSED
+    rows: QuerySet[Referral],
+    at: datetime,
+    status: ReferralStatus = ReferralStatus.CLOSED,
+    *,
+    expiry: bool = False,
 ) -> int:
+    unanswered_at = (
+        Case(
+            When(status=ReferralStatus.SHARED, accepted_at__isnull=True, then=F("expires_at")),
+        )
+        if expiry
+        else None
+    )
     return rows.filter(status__in=OPEN).update(
         status=status,
         snapshot_ct=None,
         question_ct=None,
         closed_at=at,
+        unanswered_expired_at=unanswered_at,
         opinion_ct=None,
         opinion_published_at=None,
         opinion_consent_at=None,
@@ -260,7 +273,7 @@ def propose(
         raise NotFoundError
     now = timezone.now()
     existing = Referral.objects.filter(booking=booking, recipient_id=recipient_id)
-    _close(existing.filter(expires_at__lte=now), now)
+    _close(existing.filter(expires_at__lte=now), now, expiry=True)
     if existing.filter(status__in=OPEN).exists():
         raise WrongStateError
     summary = notes.confirmed_for_referral(therapist, booking_id)
@@ -273,6 +286,14 @@ def propose(
     return item.pk
 
 
+def _unanswered_expiry(item: Referral) -> bool:
+    return item.unanswered_expired_at is not None or (
+        item.status == ReferralStatus.SHARED
+        and item.accepted_at is None
+        and item.expires_at <= timezone.now()
+    )
+
+
 def propose_alternative(
     therapist: Account, previous_id: UUID, recipient_id: UUID, consultation_question: str | None
 ) -> UUID:
@@ -281,12 +302,20 @@ def propose_alternative(
         Referral.objects.filter(
             pk=previous_id, booking__slot__therapist=therapist, booking__client__is_active=True
         )
-        .only("booking_id", "recipient_id", "status")
+        .only(
+            "booking_id",
+            "recipient_id",
+            "status",
+            "accepted_at",
+            "expires_at",
+            "unanswered_expired_at",
+        )
         .first()
     )
     if previous is None:
         raise NotFoundError
-    if previous.status != ReferralStatus.DECLINED or previous.recipient_id == recipient_id:
+    eligible = previous.status == ReferralStatus.DECLINED or _unanswered_expiry(previous)
+    if not eligible or previous.recipient_id == recipient_id:
         raise WrongStateError
     return propose(therapist, previous.booking_id, recipient_id, consultation_question)
 
@@ -365,12 +394,18 @@ def detail(actor: Account, identity: UUID) -> Detail:
     if entry.received and entry.status != ReferralStatus.SHARED:
         raise NotFoundError
     consent_version = _consent_version(item) if actor.role == Role.CLIENT else None
+    unanswered = entry.status == ReferralStatus.CLOSED and _unanswered_expiry(item)
     if (
-        entry.status == ReferralStatus.DECLINED
+        (entry.status == ReferralStatus.DECLINED or unanswered)
         and actor.role == Role.THERAPIST
         and _approved().filter(pk=actor.pk).exists()
     ):
-        return Detail(entry, None, alternative_excluded_recipient=item.recipient_id)
+        return Detail(
+            entry,
+            None,
+            alternative_excluded_recipient=item.recipient_id,
+            unanswered_expiry=unanswered,
+        )
     if (
         item.snapshot_ct is None and item.question_ct is None
     ) or entry.status == ReferralStatus.CLOSED:
@@ -405,7 +440,7 @@ def detail(actor: Account, identity: UUID) -> Detail:
 
 def expire() -> int:
     now = timezone.now()
-    return _close(Referral.objects.filter(expires_at__lte=now), now)
+    return _close(Referral.objects.filter(expires_at__lte=now), now, expiry=True)
 
 
 def forget(account: Account) -> None:
