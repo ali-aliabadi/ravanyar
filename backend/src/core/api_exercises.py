@@ -98,6 +98,12 @@ def assigned(
     return ExercisePage(items=[ExerciseOut.model_validate(item) for item in items], count=count)
 
 
+@router.delete("/therapist/exercises/{booking_id}/{entry_id}", response={204: None})
+def withdraw(request: HttpRequest, booking_id: UUID, entry_id: UUID) -> Status[None]:
+    exercises.withdraw(current(request).account, booking_id, entry_id)
+    return Status(204, None)
+
+
 @router.get("/me/exercises", response=ExercisePage)
 def mine(request: HttpRequest, response: HttpResponse, page: Page = 1) -> ExercisePage:
     response["Cache-Control"] = "no-store"

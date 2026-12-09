@@ -105,6 +105,40 @@ def test_exercise_privacy_and_deletion(sign_in: Callable[..., str]) -> None:
     assert get("/api/me/exercises", client).json()["items"] == []
 
 
+def test_therapist_can_withdraw_only_a_pending_exercise_in_the_selected_session(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking_id = session(sign_in, 1764, timedelta(hours=-2))
+    other, _, other_booking = session(sign_in, 1766, timedelta(hours=-2))
+    path = f"/api/therapist/exercises/{booking_id}"
+    body = {"resource_id": "sleep-guide", "due_on": tehran_today().isoformat()}
+    pending = post(path, therapist, body).json()["id"]
+    completed = post(path, therapist, body).json()["id"]
+    mine = f"/api/me/exercises/{pending}"
+    completion = Client().put(
+        f"/api/me/exercises/{completed}", {"complete": True}, JSON, **bearer(client)
+    )
+    assert completion.status_code == 204
+    assert Client().delete(f"{path}/{pending}", **bearer(client)).status_code == 403
+    assert Client().delete(f"{path}/{pending}", **bearer(other)).status_code == 404
+    mismatched = f"/api/therapist/exercises/{other_booking}/{pending}"
+    assert Client().delete(mismatched, **bearer(other)).status_code == 404
+    assert Client().delete(f"{path}/{completed}", **bearer(therapist)).status_code == 409
+    assert Client().delete(f"{path}/{pending}", **bearer(therapist)).status_code == 204
+    assert Client().delete(f"{path}/{pending}", **bearer(therapist)).status_code == 404
+    assert Client().put(mine, {"complete": True}, JSON, **bearer(client)).status_code == 404
+    reminder = post(f"{mine}/calendar", client, {"at": "10:30", "minutes_before": 30})
+    assert reminder.status_code == 404
+    for url, actor in [
+        (path, therapist),
+        ("/api/me/exercises", client),
+        ("/api/me/exercises/resources", client),
+    ]:
+        assert [item["id"] for item in get(url, actor).json()["items"]] == [completed]
+    agenda = get(f"/api/me/planner/agenda?week={body['due_on']}", client).json()
+    assert [item["id"] for item in agenda["exercises"]] == [completed]
+
+
 def test_exercise_calendar_uses_a_generic_owner_only_event(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
