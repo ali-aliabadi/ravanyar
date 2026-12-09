@@ -55,7 +55,9 @@ async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
   const [, sub, identity, source] = location.hash.split("/");
   if (sub === "live" && identity) return renderWorkshopBroadcast(view, identity, own);
-  if (!own && sub === "payments") return renderWorkshopCheckouts(view, ctx.paymentSandbox, identity, source === "return");
+  if (!own && sub === "payments") return renderWorkshopCheckouts(view, identity, {
+    sandbox: ctx.paymentSandbox, liveVerification: ctx.paymentLiveVerification, source,
+  });
   if (!own && sub === "certificate" && identity) return workshopCertificate(view, identity);
   if (!own && sub === "feedback" && identity) return privateRating(view, {
     path: `${PUBLIC}/${encodeURIComponent(identity)}/feedback`,

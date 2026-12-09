@@ -85,6 +85,11 @@ class WorkshopOut(WorkshopListing):
     seats_remaining: int
     published_at: str
     checkout_on_hold: bool
+    live_checkout_available: bool = False
+
+    @staticmethod
+    def resolve_live_checkout_available(row: Workshop) -> bool:
+        return row.price_rial is not None and zarinpal.workshop_mode() == zarinpal.Mode.LIVE
 
     @staticmethod
     def resolve_published_at(row: Workshop) -> str:

@@ -43,7 +43,7 @@ export function registrationControls(item, refresh, sandbox = false) {
   return h("div", { class: "row" }, registered && chip("رزرو شده", "ok"),
     !registered && vacancy === 0 && !item.checkout_on_hold && chip("ظرفیت تکمیل", "off"),
     !registered && vacancy > 0 && h("small", {}, `${fa(vacancy)} صندلی آزاد`),
-    !registered && priced && (vacancy > 0 || item.checkout_on_hold) && (sandbox
+    !registered && priced && (vacancy > 0 || item.checkout_on_hold) && (sandbox || item.live_checkout_available
       ? workshopCheckoutButton(item) : chip("ثبت‌نام پولی فعلاً در دسترس نیست", "off")),
     (registered || (!priced && vacancy > 0)) && action, calendar);
 }
@@ -51,7 +51,7 @@ export function registrationControls(item, refresh, sandbox = false) {
 export async function renderWorkshopRegistrations(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رزروهای کارگاه"),
-    h("a", { class: "btn ghost small", href: WORKSHOP_CHECKOUTS }, "پرداخت‌های آزمایشی"),
+    h("a", { class: "btn ghost small", href: WORKSHOP_CHECKOUTS }, "پرداخت‌های کارگاه"),
     h("a", { class: "btn ghost small", href: "#workshops" }, "دیدن کارگاه‌ها")), panel);
   let latest = 0;
   async function load(page) {
