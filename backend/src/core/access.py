@@ -6,6 +6,8 @@ rules to `authorize` and nowhere else.
 """
 
 from dataclasses import dataclass
+from datetime import time, timedelta
+from typing import Literal
 from uuid import UUID
 
 from django.db.models import F, Q, QuerySet
@@ -41,6 +43,7 @@ from core.models import (
     WorkshopCheckout,
     WorkshopRegistration,
 )
+from core.planner_dates import at_tehran_time, tehran_today
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
 REFERRAL_VERSION = "referral-draft-1"
@@ -62,6 +65,7 @@ VISIBLE_CLINICAL_READS = (
     Purpose.ASSESSMENT,
     Purpose.WRITTEN_OPINION,
 )
+type HistoryDays = Literal[7, 30, 90]
 
 
 @dataclass(frozen=True)
@@ -469,7 +473,9 @@ def authorize(
     return Grant(actor.pk, subject.pk, purpose, resource)
 
 
-def own_clinical_history(client: Account, purpose: Purpose | None = None) -> QuerySet[AccessLog]:
+def own_clinical_history(
+    client: Account, purpose: Purpose | None = None, *, days: HistoryDays | None = None
+) -> QuerySet[AccessLog]:
     if client.role != Role.CLIENT:
         raise AccessDeniedError
     history = (
@@ -489,7 +495,15 @@ def own_clinical_history(client: Account, purpose: Purpose | None = None) -> Que
         )
         .order_by("-at", "-id")
     )
-    return history.filter(purpose=purpose) if purpose is not None else history
+    if purpose is not None:
+        history = history.filter(purpose=purpose)
+    if days is not None:
+        end = tehran_today() + timedelta(days=1)
+        history = history.filter(
+            at__gte=at_tehran_time(end - timedelta(days=days), time.min),
+            at__lt=at_tehran_time(end, time.min),
+        )
+    return history
 
 
 def read_phone(grant: Grant, account: Account) -> str:
