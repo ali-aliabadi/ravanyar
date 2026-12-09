@@ -17,18 +17,25 @@ export function saveService(item) {
 function followUp(entry) {
   const select = h("select", {}, Object.entries(PROGRESS).map(([value, label]) => h("option", { value }, label)));
   select.value = entry.status;
+  const money = h("input", { type: "number", min: 0, max: 1000000000000, step: 1, inputmode: "numeric", dir: "ltr" });
+  const next = h("input", { type: "date" });
+  money.value = entry.plan?.quoted_rial ?? "";
+  next.value = entry.plan?.follow_up_on ?? "";
   const status = h("small", { role: "status" });
-  const save = h("button", { type: "submit", class: "btn ghost small" }, "ثبت وضعیت");
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ پیگیری");
   const form = h("form", { class: "stack", onsubmit: (event) => {
     event.preventDefault();
     const chosen = select.value;
     busy(save, async () => {
       await api("PUT", `${itemPath(entry.id)}/status`, {
         revision: entry.listing.provider_listing_revision, status: chosen,
+        plan: { quoted_rial: money.value === "" ? null : money.valueAsNumber, follow_up_on: next.value || null },
       });
-      if (form.isConnected) status.textContent = `وضعیت ثبت‌شده: ${PROGRESS[chosen]}`;
+      if (form.isConnected) status.textContent = "پیگیری خصوصی ذخیره شد.";
     });
   } }, field("وضعیت پیگیری شخصی", select, "وضعیت را خودتان پس از تماس یا پیگیری ثبت می‌کنید."),
+  field("قیمت اعلام‌شده بیرون از روان‌یار (ریال)", money),
+  field("تاریخ پیگیری بعدی", next),
   h("div", { class: "row" }, save, status));
   return form;
 }
