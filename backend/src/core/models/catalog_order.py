@@ -45,6 +45,7 @@ class CatalogOrderSandboxPayment(models.Model):
     delivered_at = models.DateTimeField(null=True)
     gateway_mode = models.CharField(max_length=8, default="sandbox")
     gateway_account_index = models.CharField(max_length=64, blank=True, default="")
+    demo = models.BooleanField(default=False)
     authority_ct = models.BinaryField(null=True)
     authority_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     reference_ct = models.BinaryField(null=True)
@@ -52,6 +53,20 @@ class CatalogOrderSandboxPayment(models.Model):
 
     class Meta:
         constraints = (
+            models.CheckConstraint(
+                condition=models.Q(demo=False)
+                | models.Q(
+                    gateway_mode="sandbox",
+                    gateway_account_index="",
+                    status=OrderPaymentStatus.VERIFIED,
+                    verified_at__isnull=False,
+                    authority_ct__isnull=True,
+                    authority_index__isnull=True,
+                    reference_ct__isnull=True,
+                    reference_index__isnull=True,
+                ),
+                name="marketplace_demo_receipt_has_no_gateway_data",
+            ),
             models.CheckConstraint(
                 condition=models.Q(delivered_at__isnull=True)
                 | models.Q(

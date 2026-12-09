@@ -44,6 +44,14 @@ async function openDraft(view, identity, sandbox) {
       location.assign(destination(intent.payment_url));
     });
   } }, live ? "پرداخت سفارش" : "پرداخت آزمایشی");
+  const demo = draft.demo_can_create && h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+    const message = `یک سفارش نمایشی به مبلغ ${priceLabel(draft.subtotal_rial)} برای تمرین پیگیری تحویل ثبت می‌شود.`;
+    if (!await confirmAction("سفارش آزمایشی", message, "ثبت سفارش آزمایشی") || !demo.isConnected) return;
+    await busy(demo, async () => {
+      const receipt = await api("POST", `${path}/test-order`, { expected_amount: draft.subtotal_rial });
+      if (panel.isConnected) location.hash = `${BASE}/payment/${encodeURIComponent(receipt.id)}`;
+    });
+  } }, "ساخت سفارش آزمایشی");
   const repeatStatus = h("div", { class: "row", role: "status" });
   const repeat = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
     if (!await confirmAction("خرید دوباره",
@@ -76,6 +84,7 @@ async function openDraft(view, identity, sandbox) {
     h("strong", {}, `جمع پیش‌نویس ${fa(draft.subtotal_rial.toLocaleString("fa-IR"))} ریال`),
     h("div", { class: "row" },
       (live || (sandbox && draft.sandbox_can_start)) && draft.subtotal_rial >= 1000 && checkout,
+      draft.subtotal_rial >= 1000 && demo,
       draft.live_payment_id && link(`${BASE}/live-payment/${encodeURIComponent(draft.live_payment_id)}`,
         "وضعیت پرداخت"),
       draft.sandbox_payment_id && link(`${BASE}/payment/${encodeURIComponent(draft.sandbox_payment_id)}`,
@@ -106,7 +115,8 @@ export async function renderOrderReceipt(view, identity, { live, enabled, fromGa
     const check = h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(true)) }, "بررسی دوبارهٔ پرداخت");
     const status = live ? LIVE_STATUS : SANDBOX_STATUS;
-    const label = result.status === "review" && result.reviewed_at ? status.reviewed : status[result.status];
+    const label = result.demo ? "سفارش شبیه‌سازی‌شده ثبت شد"
+      : result.status === "review" && result.reviewed_at ? status.reviewed : status[result.status];
     panel.replaceChildren(h("p", { role: "status" }, label),
       h("p", {}, `${live ? "مبلغ پرداخت" : "مبلغ آزمایشی"} ${priceLabel(result.amount)}`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),

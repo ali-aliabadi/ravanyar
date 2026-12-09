@@ -7,12 +7,38 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import zarinpal
+from core import marketplace_orders, zarinpal
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, CatalogOrderSandboxPayment, OrderPaymentStatus, Role
 from core.verification import require_role
 
 type Stage = Literal["dispatched", "delivered"]
+
+
+@transaction.atomic
+def create_demo(client: Account, draft_id: UUID, expected_amount: int) -> UUID:
+    owner = marketplace_orders.lock_owner(client)
+    if not marketplace_orders.demo_enabled(owner):
+        raise WrongStateError
+    draft = marketplace_orders.owned_draft(owner, draft_id)
+    snapshot = marketplace_orders.snapshot(owner, draft)
+    if snapshot["subtotal_rial"] != expected_amount:
+        raise WrongStateError
+    existing = CatalogOrderSandboxPayment.objects.filter(draft=draft).first()
+    if existing is not None:
+        if existing.demo:
+            return existing.pk
+        raise WrongStateError
+    if not marketplace_orders.offer_current(snapshot):
+        raise WrongStateError
+    now = timezone.now()
+    return CatalogOrderSandboxPayment.objects.create(
+        draft=draft,
+        status=OrderPaymentStatus.VERIFIED,
+        verified_at=now,
+        expires_at=now,
+        demo=True,
+    ).pk
 
 
 def _verified() -> QuerySet[CatalogOrderSandboxPayment]:
@@ -28,7 +54,7 @@ def queue(admin: Account) -> QuerySet[CatalogOrderSandboxPayment]:
     require_role(admin, Role.ADMIN)
     return (
         _verified()
-        .only("id", "verified_at", "dispatched_at", "delivered_at")
+        .only("id", "verified_at", "dispatched_at", "delivered_at", "demo")
         .order_by("-verified_at", "-id")
     )
 
