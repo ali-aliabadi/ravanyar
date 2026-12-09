@@ -469,10 +469,10 @@ def authorize(
     return Grant(actor.pk, subject.pk, purpose, resource)
 
 
-def own_clinical_history(client: Account) -> QuerySet[AccessLog]:
+def own_clinical_history(client: Account, purpose: Purpose | None = None) -> QuerySet[AccessLog]:
     if client.role != Role.CLIENT:
         raise AccessDeniedError
-    return (
+    history = (
         AccessLog.objects.filter(
             subject=client,
             actor__role=Role.THERAPIST,
@@ -489,6 +489,7 @@ def own_clinical_history(client: Account) -> QuerySet[AccessLog]:
         )
         .order_by("-at", "-id")
     )
+    return history.filter(purpose=purpose) if purpose is not None else history
 
 
 def read_phone(grant: Grant, account: Account) -> str:

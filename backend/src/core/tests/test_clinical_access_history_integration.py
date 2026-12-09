@@ -5,7 +5,7 @@ import pytest
 from core.crypto import blind_index
 from core.models import AccessLog, Account, Decision, Purpose, Review, TherapistProfile
 from core.tests.conftest import make_phone
-from core.tests.test_call_integration import get
+from core.tests.test_call_integration import get, post
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 PATH = "/api/me/record/access-history"
@@ -44,6 +44,24 @@ def test_history_only_reveals_successful_therapist_reads_of_the_owners_record(
     assert all(set(row) == {"therapist", "purpose", "at"} for row in items)
     assert get(PATH, other).json()["count"] == 1
     assert get(PATH, clinician).status_code == 403
+    AccessLog.objects.bulk_create(
+        [
+            AccessLog(
+                actor=therapist,
+                subject=owner,
+                purpose=Purpose.JOURNAL_SHARE,
+                decision=Decision.ALLOWED,
+            )
+            for _ in range(21)
+        ]
+    )
+    assert all(row["purpose"] == "journal_share" for row in get(PATH, client).json()["items"])
+    filtered = post(f"{PATH}/browse", client, {"purpose": "exercise"})
+    assert filtered.status_code == 200 and filtered["Cache-Control"] == "no-store"
+    assert filtered.json() == {"count": 1, "items": [items[1]]}
+    assert post(f"{PATH}/browse", other, {"purpose": "session_note"}).json()["count"] == 0
+    assert post(f"{PATH}/browse", clinician, {"purpose": "exercise"}).status_code == 403
+    assert post(f"{PATH}/browse", client, {"purpose": "booking"}).status_code == 422
 
     profile.status = Review.REJECTED
     profile.save(update_fields=["status"])

@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import BeforeValidator, Field, StringConstraints, model_validator
+from pydantic import BeforeValidator, Field, StringConstraints, field_validator, model_validator
 
 from core import (
     assessments,
@@ -16,7 +16,7 @@ from core import (
     record_timeline,
     trusted_contact,
 )
-from core.access import own_clinical_history
+from core.access import VISIBLE_CLINICAL_READS, own_clinical_history
 from core.auth import current
 from core.crypto import latin_digits
 from core.models import AccessLog, Purpose, Review, TherapistProfile
@@ -321,11 +321,31 @@ class ClinicalRead(Schema):
         return ""
 
 
+class AccessHistoryFilter(Schema):
+    purpose: Purpose
+
+    @field_validator("purpose")
+    @classmethod
+    def visible_purpose(cls, value: Purpose) -> Purpose:
+        if value not in VISIBLE_CLINICAL_READS:
+            raise ValueError("Choose a purpose visible in clinical access history")
+        return value
+
+
 @router.get("/me/record/access-history", response=list[ClinicalRead])
 @paginate(PageNumberPagination, page_size=20)
 def access_history(request: HttpRequest, response: HttpResponse) -> QuerySet[AccessLog]:
     response["Cache-Control"] = "no-store"
     return own_clinical_history(current(request).account)
+
+
+@router.post("/me/record/access-history/browse", response=list[ClinicalRead])
+@paginate(PageNumberPagination, page_size=20)
+def filter_access_history(
+    request: HttpRequest, response: HttpResponse, payload: AccessHistoryFilter
+) -> QuerySet[AccessLog]:
+    response["Cache-Control"] = "no-store"
+    return own_clinical_history(current(request).account, payload.purpose)
 
 
 @router.get("/me/record/profile", response=RecordProfile)
