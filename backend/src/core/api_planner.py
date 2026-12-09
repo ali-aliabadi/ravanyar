@@ -50,6 +50,11 @@ class CompletionIn(Schema):
     complete: StrictBool
 
 
+class SeriesProgress(Schema):
+    completed: int
+    total: int
+
+
 class ReminderIn(Schema):
     at: Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
     minutes_before: Annotated[int, Field(strict=True, ge=0, le=1440)]
@@ -141,6 +146,15 @@ def delete(request: HttpRequest, response: HttpResponse, task_id: UUID) -> Statu
     response["Cache-Control"] = "no-store"
     planner.delete(current(request).account, task_id)
     return Status(204, None)
+
+
+@router.get("/me/planner/series/{series_id}/progress", response=SeriesProgress)
+def series_progress(
+    request: HttpRequest, response: HttpResponse, series_id: UUID
+) -> SeriesProgress:
+    response["Cache-Control"] = "no-store"
+    completed, total = planner.series_progress(current(request).account, series_id)
+    return SeriesProgress(completed=completed, total=total)
 
 
 @router.delete("/me/planner/series/{series_id}", response={204: None})
