@@ -177,7 +177,9 @@ export async function renderChildCentreTraining(view) {
   }
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین کارکنان مراکز کودک"),
     h("p", {}, "موقعیت‌های ساختگی برای تمرین گفت‌وگو، حفاظت از حریم خصوصی و مشارکت در بازی."),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"), certificate),
+    h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"),
+      h("a", { class: "btn ghost small", href: "#guide/child-centres/review" }, "آمادگی برای مرور شیوه‌های مرکز"),
+      certificate)),
   h("div", { class: "card" }, field("نقش کارکنان", role)), scenarios, checks);
   const progress = await api("GET", PROGRESS);
   if (checks.isConnected) checks.replaceChildren(...CHECKS.map((item) =>
