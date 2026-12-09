@@ -40,16 +40,26 @@ def _sign(claims: dict[str, Any]) -> str:
     return f"{header}.{body}.{_b64(mac.digest())}"
 
 
-def token(identity: str, room: UUID, expires: datetime) -> str:
-    """Join `room` as `identity` until `expires`. The assistant only listens."""
-    listener = identity == "assistant"
-    grant = {
+def token(
+    identity: str,
+    room: UUID,
+    expires: datetime,
+    *,
+    workshop_role: Literal["organizer", "viewer"] | None = None,
+) -> str:
+    """Join `room` as `identity` until `expires` with scoped media permissions."""
+    listener = identity == "assistant" or workshop_role == "viewer"
+    grant: dict[str, object] = {
         "room": str(room),
         "roomJoin": True,
         "canPublish": not listener,
         "canPublishData": False,
-        "canSubscribe": True,
+        "canSubscribe": workshop_role != "organizer",
     }
+    if workshop_role == "viewer":
+        grant["hidden"] = True
+    elif workshop_role == "organizer":
+        grant["canPublishSources"] = ["camera", "microphone"]
     claims = {
         "iss": settings.LIVEKIT_API_KEY,
         "sub": identity,
@@ -60,7 +70,7 @@ def token(identity: str, room: UUID, expires: datetime) -> str:
     return _sign(claims)
 
 
-def _control(operation: Literal["CreateRoom", "DeleteRoom"], payload: dict[str, str]) -> int:
+def _control(operation: Literal["CreateRoom", "DeleteRoom"], payload: dict[str, str | int]) -> int:
     target = urlsplit(settings.LIVEKIT_HOST)
     if target.hostname is None or target.scheme not in ("http", "https"):
         raise ValueError("Invalid LiveKit host")
@@ -86,10 +96,13 @@ def _control(operation: Literal["CreateRoom", "DeleteRoom"], payload: dict[str, 
         connection.close()
 
 
-def ensure_room(room: UUID) -> None:
+def ensure_room(room: UUID, *, capacity: int | None = None) -> None:
     """Create a room, or reuse LiveKit's existing room with this name."""
     try:
-        status = _control("CreateRoom", {"name": str(room)})
+        payload: dict[str, str | int] = {"name": str(room)}
+        if capacity is not None:
+            payload["max_participants"] = capacity
+        status = _control("CreateRoom", payload)
     except (OSError, HTTPException, ValueError) as error:
         raise RoomUnavailableError from error
     if status != 200:
@@ -110,13 +123,16 @@ def end_room(room: UUID) -> bool:
 
 
 @transaction.atomic
-def provision(room: UUID, closes: datetime) -> None:
+def provision(room: UUID, closes: datetime, *, capacity: int | None = None) -> None:
     scheduled, _ = VideoRoom.objects.select_for_update().get_or_create(
         pk=room, defaults={"closes_at": closes}
     )
     if scheduled.closed_at is not None or scheduled.closes_at <= timezone.now():
         raise WrongStateError
-    ensure_room(room)
+    if capacity is None:
+        ensure_room(room)
+    else:
+        ensure_room(room, capacity=capacity)
 
 
 @transaction.atomic

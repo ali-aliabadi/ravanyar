@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from core import workshop_broadcast
 from core.access import authorize, seal, unseal
 from core.crypto import aad
 from core.errors import (
@@ -52,8 +53,11 @@ def credentials(account: Account) -> QuerySet[Credential]:
     return Credential.objects.filter(therapist=account).order_by("uploaded_at").defer("content_ct")
 
 
+@transaction.atomic
 def update_profile(account: Account, changes: dict[str, object]) -> TherapistProfile:
     """Changing what clients read on an approved profile sends it back for review."""
+    if not Account.objects.select_for_update().filter(pk=account.pk, is_active=True).first():
+        raise AccessDeniedError
     profile = own_profile(account)
     if profile.status not in EDITABLE:
         raise WrongStateError
@@ -63,6 +67,7 @@ def update_profile(account: Account, changes: dict[str, object]) -> TherapistPro
     for field, value in changes.items():
         setattr(profile, field, value)
     if profile.status == Review.APPROVED and public_changed:
+        workshop_broadcast.close_for_organizer(account)
         profile.status, profile.submitted_at = Review.SUBMITTED, timezone.now()
     profile.save()
     return profile
