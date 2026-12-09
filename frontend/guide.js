@@ -7,6 +7,7 @@ import { renderFamilyStory } from "./family-story-activity.js";
 import { h } from "./lib.js";
 import { renderMemoryActivity } from "./memory-activity.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
+import { renderPlayActivities } from "./play-activities.js";
 import { renderResearchReadings } from "./research-readings.js";
 import { renderStudyCases } from "./study-cases.js";
 import { renderTeamworkActivity } from "./teamwork-activity.js";
@@ -68,9 +69,10 @@ export const guide = {
     if (location.hash === "#guide/mentoring-requests" || location.hash.startsWith("#guide/mentoring-requests/")) {
       return renderMentoringRequests(view, me.role);
     }
-    if (location.hash === "#guide/emotions") return renderEmotionsActivity(view);
+    if (location.hash === "#guide/play") return renderPlayActivities(view);
+    if (section === "emotions") return renderEmotionsActivity(view, choice);
     if (location.hash === "#guide/teamwork") return renderTeamworkActivity(view);
-    if (location.hash === "#guide/memory") return renderMemoryActivity(view);
+    if (section === "memory") return renderMemoryActivity(view, choice);
     if (location.hash === "#guide/family-story") return renderFamilyStory(view);
     if (section === "child-centres") {
       if (choice === "review") return renderChildCentreReview(view);
@@ -84,10 +86,7 @@ export const guide = {
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
           h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
-          h("a", { class: "btn ghost small", href: "#guide/emotions" }, "داستان احساس‌ها"),
-          h("a", { class: "btn ghost small", href: "#guide/teamwork" }, "تمرین همکاری"),
-          h("a", { class: "btn ghost small", href: "#guide/memory" }, "تمرین توجه و یادآوری"),
-          h("a", { class: "btn ghost small", href: "#guide/family-story" }, "داستان دونفره"),
+          h("a", { class: "btn ghost small", href: "#guide/play" }, "بازی و یادگیری"),
           h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "تمرین کارکنان مراکز کودک"),
           me.role === "client" && h("a", { class: "btn ghost small", href: "#explore/questions" }, "پرسش‌های آموزشی"),
           me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),

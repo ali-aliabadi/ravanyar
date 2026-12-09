@@ -2,6 +2,7 @@ import { fa, h } from "./lib.js";
 
 const ROUNDS = [
   {
+    code: "short",
     label: "کوتاه، با همراهی بزرگسال",
     title: "راهی کتابخانه",
     cards: ["چتر", "کتاب", "کلید"],
@@ -9,6 +10,7 @@ const ROUNDS = [
     prompt: "اگر این سه چیز را در یک داستان کنار هم بگذارید، چه داستانی می‌سازید؟",
   },
   {
+    code: "long",
     label: "بلندتر، برای بزرگسالان",
     title: "آماده‌کردن عصرانه",
     cards: ["قوری", "سینی", "بشقاب", "دستمال", "خرما"],
@@ -19,10 +21,10 @@ const ROUNDS = [
 
 const button = (label, onclick) => h("button", { type: "button", class: "btn ghost small", onclick }, label);
 
-export function renderMemoryActivity(view) {
+export function renderMemoryActivity(view, choice) {
   const panel = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین توجه و یادآوری"),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")), panel);
+    h("a", { class: "btn ghost small", href: "#guide/play" }, "بازگشت به بازی‌ها")), panel);
 
   function show(title, ...content) {
     const heading = h("h2", { tabindex: -1 }, title);
@@ -76,5 +78,7 @@ export function renderMemoryActivity(view) {
       h("div", { class: "row" }, compare, button("مشاهدهٔ دوبارهٔ کارت‌ها", () => preview(round))));
   }
 
-  menu();
+  const selected = ROUNDS.find((round) => round.code === choice);
+  if (selected) preview(selected);
+  else menu();
 }
