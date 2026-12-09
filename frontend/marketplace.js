@@ -102,6 +102,22 @@ function qualityReview(item, refresh) {
     control);
 }
 
+function providerCredentialCheck(item, refresh) {
+  const checked = Boolean(item.provider_credential_checked_at);
+  const label = checked ? "برداشتن بررسی صلاحیت" : "ثبت بررسی صلاحیت";
+  const button = h("button", { type: "button", class: "btn ghost small", onclick: async () => {
+    const message = checked ? "تاریخ بررسی صلاحیت از فهرست برداشته می‌شود."
+      : `تأیید می‌کنید که صلاحیت حرفه‌ای ${item.seller_name} برای این خدمت را در مرجع عمومی بررسی کرده‌اید؟`;
+    if (!await confirmAction(label, message, label) || !button.isConnected) return;
+    await busy(button, async () => {
+      await api("PUT", `${ADMIN}/${encodeURIComponent(item.id)}/provider-credential-check`,
+        { revision: item.provider_review_revision, checked: !checked });
+      if (button.isConnected) await refresh();
+    });
+  } }, label);
+  return h("details", {}, h("summary", {}, "بررسی صلاحیت حرفه‌ای"), button);
+}
+
 async function renderAdministration(view) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const title = h("input", { type: "text", maxlength: 120, required: true, dir: "auto" });
@@ -172,6 +188,7 @@ async function renderAdministration(view) {
       chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""),
       !published && h("button", { type: "button", class: "btn ghost small", onclick: () => draft(item) }, "ویرایش"), toggle),
     item.provider_review_revision && providerReview(item, () => refresh(page)),
+    item.provider_review_revision && providerCredentialCheck(item, () => refresh(page)),
     item.quality_review_revision && qualityReview(item, () => refresh(page)),
     !published && !item.provider_review_revision && sellerAssignment(item, () => refresh(page)),
     item.provider_report_count > 0 && h("div", { class: "row" },
