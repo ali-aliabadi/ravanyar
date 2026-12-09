@@ -1,6 +1,7 @@
 """SPEC-0005: the optional AI summary: consent, the assistant's pieces, the therapist's
 confirmation, and what is deleted when."""
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import timedelta
@@ -25,6 +26,7 @@ pytestmark = [
 JSON = "application/json"
 AI = {"document": "session_ai", "version": settings.OPTIONAL_CONSENTS["session_ai"]}
 SAID = "[00:02] حالم بهتر است"  # an invented line
+QUOTE = "حالم بهتر است"
 
 
 @pytest.fixture(autouse=True)
@@ -59,9 +61,11 @@ def fake_gemini(monkeypatch: pytest.MonkeyPatch) -> list[list[dict[str, Any]]]:
     """Every request Gemini would get; answers a transcript line or a summary."""
     asked: list[list[dict[str, Any]]] = []
 
-    def generate(parts: list[dict[str, Any]]) -> str:
+    def generate(parts: list[dict[str, Any]], *, json_schema: dict[str, Any] | None = None) -> str:
         asked.append(parts)
-        return "خلاصهٔ پیش‌نویس" if parts[0]["text"] == gemini.SUMMARISE else SAID
+        if json_schema is not None:
+            return json.dumps({"summary": "خلاصهٔ پیش‌نویس", "follow_up_quote": QUOTE})
+        return SAID
 
     monkeypatch.setattr("core.gemini._generate", generate)
     monkeypatch.setattr("core.assistant.time.sleep", lambda _: None)
@@ -183,6 +187,10 @@ def test_draft_is_for_the_therapist_only(
     assert get(f"/api/bookings/{booking_id}/note", client).status_code == 404
     note = get(f"/api/bookings/{booking_id}/note", therapist).json()
     assert note["status"] == "drafted" and note["summary"] == "خلاصهٔ پیش‌نویس"
+    assert note["draft_follow_up"] == QUOTE and "follow_up" not in note
+    stored = SessionNote.objects.get(pk=UUID(booking_id))
+    assert stored.draft_follow_up_ct is not None
+    assert QUOTE.encode() not in bytes(stored.draft_follow_up_ct)
     # Both speakers, one conversation on the session clock.
     assert note["transcript"].splitlines() == [
         "[00:00:02] درمانگر: حالم بهتر است",
@@ -205,10 +213,29 @@ def test_confirm_shares_summary_and_drops_transcript(
     confirmed = get(path, client)
     assert confirmed["Cache-Control"] == "no-store"
     assert confirmed.json()["summary"] == "ویرایش‌شده"
+    assert "follow_up" not in confirmed.json() and "draft_follow_up" not in confirmed.json()
+    assert SessionNote.objects.get().draft_follow_up_ct is None
     assert SessionNote.objects.get().transcript_ct == []
     assert get(path, therapist).json()["transcript"] == ""
     assert get("/api/me/bookings", client).json()[0]["summary"] is True
     assert Client().delete(path, **bearer(therapist)).status_code == 409
+
+
+def test_therapist_can_confirm_their_edited_follow_up(
+    sign_in: Callable[..., str], fake_gemini: list[list[dict[str, Any]]]
+) -> None:
+    therapist, client, booking_id = session(sign_in, 868, timedelta(minutes=5))
+    agree_to_booking(booking_id, client, therapist)
+    listened(booking_id)
+    path = f"/api/bookings/{booking_id}/note"
+    revised = "موضوع پیگیری پس از بازبینی درمانگر"
+    put = Client().put(
+        path, {"summary": "خلاصهٔ بررسی‌شده", "follow_up": revised}, JSON, **bearer(therapist)
+    )
+    assert put.status_code == 204
+    client_note = get(path, client).json()
+    assert client_note["follow_up"] == revised and "draft_follow_up" not in client_note
+    assert SessionNote.objects.get(pk=UUID(booking_id)).draft_follow_up_ct is None
 
 
 def test_discard_erases_draft_without_restarting_assistant(
@@ -225,7 +252,8 @@ def test_discard_erases_draft_without_restarting_assistant(
     assert app.delete(path, **bearer(therapist)).status_code == 204
     assert app.delete(path, **bearer(therapist)).status_code == 204
     entry = SessionNote.objects.get(pk=pk)
-    assert entry.summary_ct is None and entry.transcript_ct == []
+    assert entry.summary_ct is None and entry.draft_follow_up_ct is None
+    assert entry.transcript_ct == []
     assert get(path, therapist).status_code == 404
     assert get(path, client).status_code == 404
     assert get("/api/therapist/notes", therapist).json() == []

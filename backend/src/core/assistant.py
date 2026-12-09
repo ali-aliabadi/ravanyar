@@ -58,9 +58,9 @@ def allowed(booking_id: UUID) -> bool:
     return listening and notes.assisted(booking)
 
 
-def _ask[T](
-    work: str, call: Callable[[T], str], arg: T, permitted: Callable[[], bool]
-) -> str | None:
+def _ask[T, R](
+    work: str, call: Callable[[T], R], arg: T, permitted: Callable[[], bool]
+) -> R | None:
     for attempt in range(TRIES):
         if not permitted():
             return None
@@ -87,6 +87,15 @@ def hear(booking_id: UUID, speaker: str, pcm: bytes, offset: int) -> bool:
     return notes.append(booking_id, "\n".join(said)) if said else True
 
 
+def follow_up_quote(quote: str, transcript: str) -> str | None:
+    if not 0 < len(quote) <= 1200:
+        return None
+    expected = f"{SPEAKERS['therapist']}: {quote}"
+    if any(line.partition("] ")[2] == expected for line in transcript.splitlines()):
+        return quote
+    return None
+
+
 def finish(booking_id: UUID) -> None:
     """The session is over: draft the summary, or drop a note where nothing was said."""
     if not allowed(booking_id):
@@ -95,6 +104,7 @@ def finish(booking_id: UUID) -> None:
     if not transcript:
         SessionNote.objects.filter(pk=booking_id, status=NoteStatus.LISTENING).delete()
         return
-    summary = _ask("summary", gemini.summarise, transcript, lambda: allowed(booking_id))
+    draft = _ask("summary", gemini.summarise, transcript, lambda: allowed(booking_id))
     if allowed(booking_id):
-        notes.draft(booking_id, summary or "")
+        quote = follow_up_quote(draft.follow_up_quote, transcript) if draft else None
+        notes.draft(booking_id, draft.summary if draft else "", draft_follow_up=quote)

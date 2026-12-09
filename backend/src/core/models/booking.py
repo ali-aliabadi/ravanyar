@@ -129,6 +129,7 @@ class SessionNote(models.Model):
     # One sealed piece per five minutes of one speaker, so appending never decrypts the rest.
     transcript_ct = ArrayField(models.BinaryField(), default=list)
     summary_ct = models.BinaryField(null=True)
+    draft_follow_up_ct = models.BinaryField(null=True)
     follow_up_ct = models.BinaryField(null=True)
     treatment_plan_ct = models.BinaryField(null=True)
     themes_ct = models.BinaryField(null=True)

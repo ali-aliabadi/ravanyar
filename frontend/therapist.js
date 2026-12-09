@@ -266,6 +266,14 @@ async function openNote(item, n, ctx) {
   text.value = note.summary;
   const followUp = h("textarea", { rows: 3, maxlength: 1200, dir: "auto" });
   followUp.value = note.follow_up ?? "";
+  const quote = note.draft_follow_up;
+  const copyQuote = quote && h("button", { class: "btn ghost small", type: "button", onclick: () => {
+    if (followUp.value.trim()) return;
+    followUp.value = quote;
+    followUp.dispatchEvent(new Event("input"));
+    followUp.focus();
+  } }, "افزودن به موضوع پیگیری");
+  if (copyQuote) followUp.addEventListener("input", () => { copyQuote.disabled = Boolean(followUp.value.trim()); });
   const plan = h("textarea", { rows: 4, maxlength: 2400, dir: "auto" });
   plan.value = note.treatment_plan ?? "";
   const save = h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
@@ -296,6 +304,8 @@ async function openNote(item, n, ctx) {
     note.status === "drafted" && !note.demo && h("p", { class: "muted" },
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
+    copyQuote && h("div", { class: "stack" }, h("strong", {}, "پیشنهاد پیگیری از متن گفت‌وگو"),
+      h("blockquote", { dir: "auto" }, quote), h("div", {}, copyQuote)),
     field("موضوع پیگیری جلسهٔ بعد (اختیاری)", followUp, "مراجع این متن را همراه خلاصهٔ تأییدشده می‌بیند."),
     field("برنامهٔ درمان (اختیاری)", plan, "پس از تأیید، مراجع این بخش را در پروندهٔ خود می‌بیند."),
     note.status === "confirmed" && sessionThemesPanel(n.booking_id, true),

@@ -80,7 +80,7 @@ def test_livekit_room_control_uses_an_opaque_id_and_fixed_service(
     ]
 
 
-def test_transcribe_request(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_transcribe_and_structured_summary_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "PRELAUNCH", True)
     sent: dict[str, Any] = {}
 
@@ -94,7 +94,10 @@ def test_transcribe_request(monkeypatch: pytest.MonkeyPatch) -> None:
     def urlopen(request: Any, timeout: float) -> Answer:
         sent.update(url=request.full_url, key=request.get_header("X-goog-api-key"))
         sent["body"] = json.loads(request.data)
-        reply = {"candidates": [{"content": {"parts": [{"text": " [00:01] سلام "}]}}]}
+        text = " [00:01] سلام "
+        if "generationConfig" in sent["body"]:
+            text = json.dumps({"summary": "خلاصهٔ ساختگی", "follow_up_quote": ""})
+        reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
         return Answer(json.dumps(reply).encode())
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
@@ -105,6 +108,13 @@ def test_transcribe_request(monkeypatch: pytest.MonkeyPatch) -> None:
     assert parts[0] == {"text": gemini.TRANSCRIBE}  # a fixed instruction, nothing about anyone
     assert parts[1]["inline_data"] == {"mime_type": "audio/wav", "data": "UklGRg=="}
     assert len(parts) == 2
+    draft = gemini.summarise("[00:01] درمانگر: سلام")
+    assert draft.summary == "خلاصهٔ ساختگی" and draft.follow_up_quote == ""
+    assert sent["body"]["generationConfig"]["responseMimeType"] == "application/json"
+    assert sent["body"]["generationConfig"]["responseJsonSchema"]["required"] == [
+        "summary",
+        "follow_up_quote",
+    ]
 
 
 def test_gemini_refuses_live_clinical_mode(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,6 +126,22 @@ def test_gemini_refuses_live_clinical_mode(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr("urllib.request.urlopen", fail)
     with pytest.raises(gemini.GeminiError):
         gemini.transcribe(b"RIFF")
+
+
+def test_follow_up_requires_a_verbatim_therapist_line() -> None:
+    transcript = (
+        "[00:00:02] مراجع: این جملهٔ مراجع است\n[00:00:03] درمانگر: جلسهٔ بعد دوباره مرور می‌کنیم."
+    )
+    assert assistant.follow_up_quote("جلسهٔ بعد دوباره مرور می‌کنیم.", transcript) is not None
+    assert assistant.follow_up_quote("این جملهٔ مراجع است", transcript) is None
+    assert assistant.follow_up_quote("مرور می‌کنیم.", transcript) is None
+    assert assistant.follow_up_quote("", transcript) is None
+
+
+def test_invalid_summary_format_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gemini, "_generate", lambda parts, **kwargs: '{"summary": "نمونه"}')
+    with pytest.raises(gemini.GeminiError):
+        gemini.summarise("متن ساختگی")
 
 
 def test_lines_move_to_the_session_clock() -> None:
