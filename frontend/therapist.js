@@ -50,6 +50,9 @@ async function renderProfile(view, ctx) {
   const form = h("form", { novalidate: true },
     field("نام نمایشی", input("display_name", { maxlength: 80, required: true })),
     field("عنوان حرفه‌ای", input("title", { maxlength: 80, placeholder: "مثلاً روان‌شناس بالینی" })),
+    field("سال‌های کامل سابقهٔ حرفه‌ای", input("experience_years", {
+      type: "number", min: 0, max: 80, step: 1, dir: "ltr",
+    }), "اختیاری است و پس از بررسی در پروفایل نمایش داده می‌شود."),
     h("fieldset", { class: "field" }, h("legend", {}, "حوزه‌های تخصصی"),
       h("div", { class: "checks" }, Object.entries(SPECIALTIES).map(([code, label]) => h("label", {},
         h("input", { type: "checkbox", name: "specialties", value: code, disabled: !editable,
@@ -69,15 +72,17 @@ async function renderProfile(view, ctx) {
     if (specialties.length > MAX_SPECIALTIES) return toast(`حداکثر ${fa(MAX_SPECIALTIES)} تخصص انتخاب کنید.`);
     busy(e.submitter, async () => {
       const fee = Number(d.get("fee"));
+      const years = d.get("experience_years");
       await api("PUT", "/therapist/profile", {
         display_name: d.get("display_name").trim(),
         title: d.get("title").trim(),
         bio: d.get("bio").trim(),
+        experience_years: years === "" ? null : Number(years),
         specialties,
         fee_rial: fee ? fee * 10 : null,
       });
       await ctx.rerender();
-      toast(p.status === "approved" ? "ذخیره شد. تغییر نام، عنوان، معرفی یا تخصص دوباره بررسی می‌شود." : "ذخیره شد.", true);
+      toast(p.status === "approved" ? "ذخیره شد. تغییر اطلاعات حرفه‌ای دوباره بررسی می‌شود." : "ذخیره شد.", true);
     });
   });
 

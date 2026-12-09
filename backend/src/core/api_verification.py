@@ -26,6 +26,7 @@ class ProfileIn(Schema):
     display_name: str = Field(max_length=80)
     title: str = Field(max_length=80)
     bio: str = Field(max_length=2000)
+    experience_years: int | None = Field(default=None, strict=True, ge=0, le=80)
     specialties: list[Specialty] = Field(max_length=5)  # SPEC-0004: a fixed list, up to five
     fee_rial: int | None = Field(default=None, ge=10_000, le=1_000_000_000)
 
@@ -79,6 +80,7 @@ def _out(profile: TherapistProfile) -> ProfileOut:
         display_name=profile.display_name,
         title=profile.title,
         bio=profile.bio,
+        experience_years=profile.experience_years,
         specialties=[Specialty(s) for s in profile.specialties],
         fee_rial=profile.fee_rial,
         status=Review(profile.status),
@@ -96,7 +98,10 @@ def get_profile(request: HttpRequest) -> ProfileOut:
 @router.put("/therapist/profile", response=ProfileOut)
 def put_profile(request: HttpRequest, payload: ProfileIn) -> ProfileOut:
     account = current(request).account
-    return _out(verification.update_profile(account, payload.model_dump()))
+    changes = payload.model_dump()
+    if "experience_years" not in payload.model_fields_set:
+        changes.pop("experience_years")
+    return _out(verification.update_profile(account, changes))
 
 
 @router.post("/therapist/credentials", response={201: CredentialOut})

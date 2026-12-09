@@ -121,6 +121,44 @@ def test_reject_with_reason_lets_therapist_fix_and_resubmit(sign_in: Callable[..
     assert client.post("/api/therapist/submit", **bearer(therapist_token)).status_code == 200
 
 
+def test_experience_is_optional_and_only_visible_after_profile_review(
+    sign_in: Callable[..., str],
+) -> None:
+    app = Client()
+    token = ready_therapist(app, sign_in, 1884)
+    reviewer = admin(sign_in, 1885)
+    learner = sign_in(make_phone(1886))
+    identity = TherapistProfile.objects.get().pk
+    mine = "/api/therapist/profile"
+    public = f"/api/therapists/{identity}"
+    decision = f"/api/admin/therapists/{identity}/decision"
+
+    assert app.get(mine, **bearer(token)).json()["experience_years"] is None
+    for invalid in (-1, 81, True, "12"):
+        payload = PROFILE | {"experience_years": invalid}
+        assert app.put(mine, payload, JSON, **bearer(token)).status_code == 422
+    payload = PROFILE | {"experience_years": 12}
+    assert app.put(mine, payload, JSON, **bearer(token)).json()["experience_years"] == 12
+    assert app.post("/api/therapist/submit", **bearer(token)).status_code == 200
+    assert app.get(public, **bearer(learner)).status_code == 404
+    assert app.get("/api/admin/therapists", **bearer(reviewer)).json()[0]["experience_years"] == 12
+    assert app.post(decision, {"approve": True}, JSON, **bearer(reviewer)).status_code == 200
+    visible = app.get(public, **bearer(learner)).json()
+    assert visible["experience_years"] == 12 and "credentials" not in visible
+
+    legacy = app.put(mine, PROFILE | {"fee_rial": 9_500_000}, JSON, **bearer(token)).json()
+    assert (legacy["status"], legacy["experience_years"]) == ("approved", 12)
+    cleared = app.put(mine, PROFILE | {"experience_years": None}, JSON, **bearer(token)).json()
+    assert (cleared["status"], cleared["experience_years"]) == ("submitted", None)
+    assert app.get(public, **bearer(learner)).status_code == 404
+    assert app.post(decision, {"approve": True}, JSON, **bearer(reviewer)).status_code == 200
+    assert app.get(public, **bearer(learner)).json()["experience_years"] is None
+    zero_years = app.put(mine, PROFILE | {"experience_years": 0}, JSON, **bearer(token))
+    assert zero_years.status_code == 200 and zero_years.json()["experience_years"] == 0
+    assert app.delete("/api/me", **bearer(token)).status_code == 204
+    assert TherapistProfile.objects.get(pk=identity).experience_years is None
+
+
 def test_other_therapist_cannot_read_credential(sign_in: Callable[..., str]) -> None:
     client = Client()
     ready_therapist(client, sign_in, 308)

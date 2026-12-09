@@ -1,5 +1,5 @@
 // Admin screens. SPEC-0003: review therapists' credentials, approve or reject.
-import { api, busy, chip, download, faDate, h, specialtyNames, toast, toman } from "./lib.js";
+import { api, busy, chip, download, fa, faDate, h, specialtyNames, toast, toman } from "./lib.js";
 import { KINDS, REASONS, STATUS } from "./therapist.js";
 import { paymentReviewTab } from "./payment-review.js";
 import { instrumentsAdminTab } from "./assessment-instruments.js";
@@ -27,6 +27,8 @@ function card(p, ctx) {
     h("div", { class: "row" }, h("h2", { class: "grow" }, p.display_name || "بدون نام"), chip(label, kind)),
     h("dl", { class: "rows" },
       h("div", {}, h("dt", {}, "عنوان"), h("dd", {}, p.title)),
+      p.experience_years != null && h("div", {}, h("dt", {}, "سابقهٔ حرفه‌ای"),
+        h("dd", {}, `${fa(p.experience_years)} سال`)),
       h("div", {}, h("dt", {}, "تخصص"), h("dd", {}, specialtyNames(p.specialties))),
       h("div", {}, h("dt", {}, "هزینه"), h("dd", {}, p.fee_rial ? toman(p.fee_rial) : "—")),
       p.submitted_at && h("div", {}, h("dt", {}, "ارسال"), h("dd", {}, faDate(p.submitted_at)))),
