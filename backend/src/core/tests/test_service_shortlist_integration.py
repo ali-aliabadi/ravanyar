@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 import pytest
+from django.conf import settings
 from django.test import Client
 from django.utils import timezone
 
@@ -164,3 +165,75 @@ def test_private_service_plan_supports_update_and_older_status_clients(
     current = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
     assert http.put(path, {"revision": current}, "application/json", **owner).status_code == 204
     assert "plan" not in http.get(PATH, **owner).json()[0]
+
+
+def test_demo_reservation_is_private_and_bound_to_a_current_sample_time(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner_phone = make_phone(1285)
+    another_phone = make_phone(1286)
+    owner = bearer(sign_in(owner_phone, role="therapist"))
+    other = bearer(sign_in(another_phone))
+    listing = CatalogProduct.objects.create(
+        title="Synthetic service",
+        description="Synthetic appointment demo",
+        seller_name="Example provider",
+        kind="family",
+        provider_url="https://example.test/reserve",
+        published_at=timezone.now(),
+    )
+    http = Client()
+    shortlist = f"{PATH}/{listing.pk}"
+    path = f"{shortlist}/test-reservation"
+    revision = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    assert (
+        http.put(shortlist, {"revision": revision}, "application/json", **owner).status_code == 204
+    )
+    assert (
+        http.put(shortlist, {"revision": revision}, "application/json", **other).status_code == 204
+    )
+    request = {"revision": revision, "starts_at": timezone.now().isoformat()}
+    monkeypatch.setattr(settings, "PRELAUNCH", False)
+    assert http.put(path, request, "application/json", **owner).status_code == 403
+    monkeypatch.setattr(settings, "PRELAUNCH", True)
+    monkeypatch.setattr(settings, "TEST_PHONES", frozenset({owner_phone, another_phone}))
+
+    slots = http.get(PATH, **owner).json()[0]["demo_slots"]
+    assert len(slots) == 2
+    assert http.put(path, request, "application/json", **owner).status_code == 409
+    assert (
+        http.put(path, request | {"starts_at": slots[0]}, "application/json", **owner).status_code
+        == 204
+    )
+    reservation = http.get(PATH, **owner).json()[0]["demo_reservation"]
+    assert reservation["starts_at"] == slots[0] and reservation["state"] == "reserved"
+    assert (
+        http.put(path, request | {"starts_at": slots[0]}, "application/json", **owner).status_code
+        == 204
+    )
+    assert http.get(PATH, **owner).json()[0]["demo_reservation"] == reservation
+    assert "demo_reservation" not in http.get(PATH, **other).json()[0]
+    cancel = f"{path}/{reservation['id']}"
+    assert http.delete(cancel, **other).status_code == 404
+    follow_up = {"revision": revision, "status": "saved", "plan": {"quoted_rial": None}}
+    assert (
+        http.put(f"{shortlist}/status", follow_up, "application/json", **owner).status_code == 204
+    )
+    assert http.get(PATH, **owner).json()[0]["demo_reservation"] == reservation
+    assert http.delete(cancel, **owner).status_code == 204
+    assert http.get(PATH, **owner).json()[0]["demo_reservation"]["state"] == "cancelled"
+    assert (
+        http.put(path, request | {"starts_at": slots[1]}, "application/json", **owner).status_code
+        == 204
+    )
+    assert http.delete(cancel, **owner).status_code == 404
+    with monkeypatch.context() as production:
+        production.setattr(settings, "PRELAUNCH", False)
+        assert "demo_slots" not in http.get(PATH, **owner).json()[0]
+        assert "demo_reservation" not in http.get(PATH, **owner).json()[0]
+    CatalogProduct.objects.filter(pk=listing.pk).update(title="Changed synthetic service")
+    assert "demo_reservation" not in http.get(PATH, **owner).json()[0]
+    assert (
+        http.put(path, request | {"starts_at": slots[0]}, "application/json", **owner).status_code
+        == 409
+    )

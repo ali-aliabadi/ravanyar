@@ -4,7 +4,7 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from core import service_shortlist
 from core.api_marketplace import ListingRevision, ServiceOut
@@ -23,11 +23,17 @@ class ShortlistedService(Schema):
     listing: ServiceOut | None
     status: service_shortlist.Progress
     plan: Plan | None = None
+    demo_slots: list[str] | None = None
+    demo_reservation: service_shortlist.DemoReservation | None = None
 
 
 class FollowUp(ListingRevision):
     status: service_shortlist.Progress
     plan: Plan | None = None
+
+
+class DemoSelection(ListingRevision):
+    starts_at: AwareDatetime
 
 
 @router.get("/me/service-shortlist", response=list[ShortlistedService], exclude_unset=True)
@@ -67,4 +73,26 @@ def set_status(
     service_shortlist.change_status(
         current(request).account, identity, payload.revision, payload.status, plan
     )
+    return Status(204, None)
+
+
+@router.put("/me/service-shortlist/{identity}/test-reservation", response={204: None})
+def reserve_demo(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: DemoSelection
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    service_shortlist.reserve_demo(
+        current(request).account, identity, payload.revision, payload.starts_at
+    )
+    return Status(204, None)
+
+
+@router.delete(
+    "/me/service-shortlist/{identity}/test-reservation/{reservation}", response={204: None}
+)
+def cancel_demo(
+    request: HttpRequest, response: HttpResponse, identity: UUID, reservation: UUID
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    service_shortlist.cancel_demo(current(request).account, identity, reservation)
     return Status(204, None)

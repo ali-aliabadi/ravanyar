@@ -1,4 +1,4 @@
-import { api, busy, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, faDateTime, field, h } from "./lib.js";
 import { product } from "./catalog-product.js";
 
 const PATH = "/me/service-shortlist";
@@ -40,6 +40,36 @@ function followUp(entry) {
   return form;
 }
 
+function sampleReservation(entry, refresh) {
+  const path = `${itemPath(entry.id)}/test-reservation`;
+  const reservation = entry.demo_reservation;
+  const active = reservation?.state === "reserved";
+  const label = "ثبت رزرو آزمایشی";
+  const cancel = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+    if (!await confirmAction("لغو رزرو آزمایشی", "این رزرو نمونه لغو می‌شود.", "لغو رزرو آزمایشی") || !cancel.isConnected) return;
+    await busy(cancel, async () => {
+      await api("DELETE", `${path}/${encodeURIComponent(reservation.id)}`);
+      if (cancel.isConnected) await refresh();
+    });
+  } }, "لغو رزرو آزمایشی");
+  const times = h("select", {}, entry.demo_slots.map((time) => h("option", { value: time }, faDateTime(time))));
+  const save = h("button", { class: "btn ghost small", type: "submit" }, label);
+  const form = h("form", { class: "stack", onsubmit: async (event) => {
+    event.preventDefault();
+    const starts_at = times.value;
+    if (!await confirmAction(label, `زمان نمونهٔ ${faDateTime(starts_at)} ثبت شود؟ این ثبت به ارائه‌دهنده ارسال نمی‌شود و هزینه‌ای ندارد.`, label) || !save.isConnected) return;
+    await busy(save, async () => {
+      await api("PUT", path, { revision: entry.listing.provider_listing_revision, starts_at });
+      if (save.isConnected) await refresh();
+    });
+  } }, field("انتخاب زمان نمونه", times), h("div", {}, save));
+  return h("section", { class: "stack" }, h("h3", {}, "رزرو آزمایشی خدمت"),
+    h("p", { class: "muted" }, "زمان‌های نمونه برای نمایش روند رزرو هستند. رزرو واقعی از مسیر عمومی ارائه‌دهنده پیگیری می‌شود."),
+    reservation && h("div", { class: "row" }, chip(active ? "آزمایشی · تأیید شد" : "آزمایشی · لغو شد", active ? "ok" : "off"),
+      h("time", { datetime: reservation.starts_at }, faDateTime(reservation.starts_at))),
+    active ? h("div", {}, cancel) : form);
+}
+
 export async function renderServiceShortlist(view) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   let latest = 0;
@@ -51,7 +81,8 @@ export async function renderServiceShortlist(view) {
       await api("DELETE", itemPath(entry.id));
       if (list.isConnected) await refresh();
     }) }, "حذف از فهرست");
-    return entry.listing ? product(entry.listing, h("div", { class: "stack" }, followUp(entry), h("div", {}, remove)))
+    return entry.listing ? product(entry.listing, h("div", { class: "stack" }, followUp(entry),
+      entry.demo_slots?.length && sampleReservation(entry, refresh), h("div", {}, remove)))
       : h("article", { class: "card stack" },
       h("p", {}, "این معرفی تغییر کرده یا از فهرست برداشته شده است."),
       h("div", {}, remove));
