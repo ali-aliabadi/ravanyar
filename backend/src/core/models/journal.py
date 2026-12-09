@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from core.models.accounts import Account
 from core.models.booking import Booking
@@ -49,8 +50,9 @@ class JournalShare(models.Model):
     entry = models.ForeignKey(JournalEntry, on_delete=models.CASCADE)
     booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
     version = models.CharField(max_length=32)
-    given_at = models.DateTimeField(auto_now_add=True)
+    given_at = models.DateTimeField(default=timezone.now)
     withdrawn_at = models.DateTimeField(null=True)
+    expires_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = (

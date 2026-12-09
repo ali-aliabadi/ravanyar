@@ -8,7 +8,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import File, Router, Schema, Status
 from ninja.files import UploadedFile
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from core import journal, journal_sharing, mood
 from core.auth import current
@@ -72,6 +72,7 @@ class MoodHistory(Schema):
 class ShareIn(Schema):
     booking_id: UUID
     version: Annotated[str, StringConstraints(max_length=32)]
+    duration_days: Annotated[int, Field(strict=True, ge=1, le=30)] | None = None
 
 
 class ShareId(Schema):
@@ -81,6 +82,7 @@ class ShareId(Schema):
 class ReceivedShare(ShareId):
     appointment_at: datetime
     entry_at: datetime
+    expires_at: datetime | None
 
     @staticmethod
     def resolve_appointment_at(row: JournalShare) -> datetime:
@@ -240,7 +242,11 @@ def share(
 ) -> Status[ShareId]:
     response["Cache-Control"] = "no-store"
     receipt = journal_sharing.share(
-        current(request).account, entry_id, payload.booking_id, payload.version
+        current(request).account,
+        entry_id,
+        payload.booking_id,
+        payload.version,
+        duration_days=payload.duration_days,
     )
     return Status(201, ShareId(id=receipt))
 

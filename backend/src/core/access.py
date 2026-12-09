@@ -72,8 +72,14 @@ class Grant:
     resource: UUID | None = None
 
 
+def unexpired_journal_grants() -> QuerySet[JournalShare]:
+    return JournalShare.objects.filter(withdrawn_at=None).filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
+    )
+
+
 def open_journal_shares() -> QuerySet[JournalShare]:
-    return JournalShare.objects.filter(
+    return unexpired_journal_grants().filter(
         booking__slot__therapist__is_active=True,
         booking__slot__therapist__role=Role.THERAPIST,
         booking__slot__therapist__therapist_profile__status=Review.APPROVED,
@@ -81,7 +87,6 @@ def open_journal_shares() -> QuerySet[JournalShare]:
         entry__owner=F("booking__client_id"),
         entry__owner__is_active=True,
         entry__audio_format=None,
-        withdrawn_at=None,
         version=JOURNAL_SHARE_VERSION,
     )
 
