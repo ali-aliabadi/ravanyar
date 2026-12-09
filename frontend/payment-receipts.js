@@ -1,4 +1,4 @@
-import { api, busy, chip, fa, faDateTime, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDateTime, h } from "./lib.js";
 
 const PATH = "/me/payment-receipts";
 const PENDING = "/me/pending-payment-checkouts";
@@ -8,7 +8,8 @@ const amountLabel = (amount) => `${fa(amount.toLocaleString("fa-IR"))} ریال`
 const dateLabel = (receipt) => receipt.verified_at
   ? `زمان تأیید: ${faDateTime(receipt.verified_at)}`
   : `زمان شروع پرداخت: ${faDateTime(receipt.created_at)}`;
-const outcome = (receipt) => receipt.status === "booked"
+const outcome = (receipt) => receipt.refund_review
+  ? chip("پرداخت تأیید شده، نوبت لغو شده", "off") : receipt.status === "booked"
   ? chip("پرداخت تأیید شد و نوبت ثبت شد", "ok")
   : receipt.reviewed_at ? chip("بررسی شد، نوبتی ثبت نشده است", "off")
     : chip("پرداخت تأیید شد؛ نوبت نیاز به بررسی دارد", "warn");
@@ -17,12 +18,18 @@ export async function renderPaymentReceipts(view, id) {
   const body = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رسیدهای پرداخت")), body);
   if (id) {
-    const receipt = await api("GET", `${PATH}/${encodeURIComponent(id)}`);
-    body.replaceChildren(h("h2", {}, amountLabel(receipt.amount)),
-      h("p", {}, dateLabel(receipt)), h("div", { class: "row" }, paymentMode(receipt), outcome(receipt)),
-      receipt.booking_start_at && h("p", {}, `زمان فعلی نوبت: ${faDateTime(receipt.booking_start_at)}`),
-      h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
-      h("div", {}, h("a", { class: "btn ghost", href: "#bookings/receipts" }, "همهٔ رسیدها")));
+    const path = `${PATH}/${encodeURIComponent(id)}`;
+    async function load() {
+      const receipt = await api("GET", path);
+      if (!body.isConnected) return;
+      body.replaceChildren(h("h2", {}, amountLabel(receipt.amount)),
+        h("p", {}, dateLabel(receipt)), h("div", { class: "row" }, paymentMode(receipt), outcome(receipt)),
+        receipt.booking_start_at && h("p", {}, `زمان فعلی نوبت: ${faDateTime(receipt.booking_start_at)}`),
+        h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
+        receipt.refund_review && refundReview(path, receipt.refund_review, load),
+        h("div", {}, h("a", { class: "btn ghost", href: "#bookings/receipts" }, "همهٔ رسیدها")));
+    }
+    await load();
     return;
   }
   await renderHistory(body, PATH, "هنوز رسید پرداخت تأییدشده‌ای ندارید.", (receipt) => h("li", {},
@@ -30,6 +37,21 @@ export async function renderPaymentReceipts(view, id) {
         h("small", {}, dateLabel(receipt)), h("div", { class: "row" }, paymentMode(receipt), outcome(receipt))),
       h("a", { class: "btn ghost small", href: `#bookings/receipts/${encodeURIComponent(receipt.id)}` },
         "باز کردن رسید")));
+}
+
+function refundReview(path, state, reload) {
+  if (state.reviewed_at) return h("p", { role: "status" },
+    `بررسی درخواست بازپرداخت ثبت شد. ${faDateTime(state.reviewed_at)}`);
+  const pending = Boolean(state.requested_at);
+  const label = pending ? "پس گرفتن درخواست" : "درخواست بررسی بازپرداخت";
+  const action = h("button", { class: "btn ghost small", type: "button" }, label);
+  action.addEventListener("click", () => busy(action, async () => {
+    if (!pending && !await confirmAction(label, state.notice, "پذیرش و ثبت درخواست")) return;
+    if (!action.isConnected) return;
+    await api(pending ? "DELETE" : "POST", `${path}/refund-review`, pending ? null : { version: state.version });
+    if (action.isConnected) await reload();
+  }));
+  return h("div", { class: "row" }, pending && chip("در انتظار بررسی بازپرداخت", "warn"), action);
 }
 
 export async function renderPendingPayments(view, ctx) {

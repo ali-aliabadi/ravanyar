@@ -1,17 +1,16 @@
 """SPEC-0017: reserve a slot and confirm it only after ZarinPal verifies payment."""
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import urlencode
 from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from core import booking, zarinpal
-from core.access import authorize, live_reconciliation_cases, seal, unseal
+from core.access import authorize, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import (
     NotFoundError,
@@ -34,21 +33,13 @@ from core.verification import require_role
 HOLD = timedelta(minutes=10)
 
 
-@dataclass(frozen=True)
-class Reconciliation:
-    id: UUID
-    amount: int
-    verified_at: datetime
-    reference: str
-
-
 def _read_gateway_value(intent: Checkout, field: str, encrypted: bytes) -> str:
     owner = intent.client
     grant = authorize(owner, owner, Purpose.BOOKING)
     return unseal(grant, owner, aad("core_checkout", field, intent.pk), encrypted).decode()
 
 
-def _active_client(client_id: UUID) -> Account:
+def lock_active_client(client_id: UUID) -> Account:
     owner = Account.objects.select_for_update().filter(pk=client_id, is_active=True).first()
     if owner is None:
         raise NotFoundError
@@ -62,7 +53,7 @@ def _reserve(
     slot = booking.lock_slot(slot_id)
     if slot is None:
         raise NotFoundError
-    owner = _active_client(client.pk)
+    owner = lock_active_client(client.pk)
     existing = booking.active_checkouts().filter(slot=slot).first()
     if existing is not None:
         if (
@@ -104,7 +95,7 @@ def _gateway_account(mode: zarinpal.Mode) -> str:
 
 @transaction.atomic
 def _store_authority(intent: Checkout, authority: str) -> None:
-    owner = _active_client(intent.client_id)
+    owner = lock_active_client(intent.client_id)
     intent.authority_ct = seal(
         owner, aad("core_checkout", "authority", intent.pk), authority.encode()
     )
@@ -143,7 +134,7 @@ def _finalize(pending: Checkout, reference: str) -> Checkout:
     slot = booking.lock_slot(pending.slot_id)
     if slot is None:
         raise NotFoundError
-    owner = _active_client(pending.client_id)
+    owner = lock_active_client(pending.client_id)
     current = Checkout.objects.select_for_update().get(pk=pending.pk)
     current.client = owner
     if current.status != CheckoutStatus.PENDING:
@@ -244,50 +235,3 @@ def receipt(client: Account, checkout_id: UUID) -> tuple[Checkout, str]:
     if record is None or record.reference_ct is None:
         raise NotFoundError
     return record, _read_gateway_value(record, "reference", bytes(record.reference_ct))
-
-
-def _unmatched() -> QuerySet[Checkout]:
-    return Checkout.objects.filter(
-        status=CheckoutStatus.REVIEW,
-        booking__isnull=True,
-        reference_ct__isnull=False,
-        verified_at__isnull=False,
-    )
-
-
-def review_queue(admin: Account) -> QuerySet[Checkout]:
-    require_role(admin, Role.ADMIN)
-    return (
-        _unmatched()
-        .filter(reviewed_at=None)
-        .annotate(can_reconcile=Exists(live_reconciliation_cases().filter(pk=OuterRef("pk"))))
-        .only("id", "amount", "verified_at", "gateway_mode")
-        .order_by("verified_at", "id")
-    )
-
-
-def reconciliation_reference(admin: Account, identity: UUID) -> Reconciliation:
-    require_role(admin, Role.ADMIN)
-    case = (
-        live_reconciliation_cases()
-        .select_related("client")
-        .defer("authority_ct")
-        .filter(pk=identity)
-        .first()
-    )
-    if case is None or case.reference_ct is None or case.verified_at is None:
-        raise NotFoundError
-    grant = authorize(admin, case.client, Purpose.PAYMENT_RECONCILIATION, resource=case.pk)
-    location = aad("core_checkout", "reference", case.pk)
-    reference = unseal(grant, case.client, location, bytes(case.reference_ct)).decode()
-    return Reconciliation(case.pk, case.amount, case.verified_at, reference)
-
-
-def acknowledge(admin: Account, checkout_id: UUID) -> None:
-    require_role(admin, Role.ADMIN)
-    matching = _unmatched().filter(pk=checkout_id)
-    written = matching.filter(reviewed_at=None).update(
-        reviewed_at=timezone.now(), reviewed_by=admin
-    )
-    if not written and not matching.exists():
-        raise NotFoundError
