@@ -71,6 +71,7 @@ class DeliveryOut(Schema):
     dispatched_at: datetime | None
     delivered_at: datetime | None
     demo: bool = False
+    cancelled_at: datetime | None = None
 
 
 class DeliveryIn(Schema):
@@ -252,10 +253,12 @@ def acknowledge_payment(
 @router.get("/admin/marketplace-delivery", response=list[DeliveryOut], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def delivery_queue(
-    request: HttpRequest, response: HttpResponse
+    request: HttpRequest,
+    response: HttpResponse,
+    status: marketplace_delivery.DeliveryStatus | None = None,
 ) -> QuerySet[CatalogOrderSandboxPayment]:
     response["Cache-Control"] = "no-store"
-    return marketplace_delivery.queue(current(request).account)
+    return marketplace_delivery.queue(current(request).account, status)
 
 
 @router.put("/admin/marketplace-delivery/{identity}", response={204: None})

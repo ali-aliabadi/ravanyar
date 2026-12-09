@@ -24,6 +24,7 @@ from core.models import (
 from core.verification import require_role
 
 type Stage = Literal["dispatched", "delivered"]
+type DeliveryStatus = Literal["awaiting", "dispatched", "delivered", "cancelled"]
 
 
 def _attribution_location(order: CatalogOrderSandboxPayment) -> bytes:
@@ -91,14 +92,23 @@ def _verified() -> QuerySet[CatalogOrderSandboxPayment]:
     )
 
 
-def queue(admin: Account) -> QuerySet[CatalogOrderSandboxPayment]:
+def queue(
+    admin: Account, status: DeliveryStatus | None = None
+) -> QuerySet[CatalogOrderSandboxPayment]:
     require_role(admin, Role.ADMIN)
-    return (
-        _verified()
-        .filter(cancelled_at__isnull=True)
-        .only("id", "verified_at", "dispatched_at", "delivered_at", "demo")
-        .order_by("-verified_at", "-id")
+    rows = _verified().only(
+        "id", "verified_at", "dispatched_at", "delivered_at", "cancelled_at", "demo"
     )
+    if status == "cancelled":
+        return rows.filter(cancelled_at__isnull=False).order_by("-cancelled_at", "-id")
+    rows = rows.filter(cancelled_at__isnull=True).order_by("-verified_at", "-id")
+    if status == "awaiting":
+        return rows.filter(dispatched_at__isnull=True)
+    if status == "dispatched":
+        return rows.filter(dispatched_at__isnull=False, delivered_at__isnull=True)
+    if status == "delivered":
+        return rows.filter(delivered_at__isnull=False)
+    return rows
 
 
 @transaction.atomic
