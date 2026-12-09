@@ -43,6 +43,7 @@ class Share:
     active: bool
     can_share: bool
     acknowledged_at: datetime | None = None
+    reply: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class Received:
     ratings: Ratings
     grant_revision: str
     acknowledged_at: datetime | None
+    reply: str | None
 
 
 def available(session: Booking) -> bool:
@@ -80,6 +82,14 @@ def _ratings(grant: Grant, client: Account, row: SessionFeedback) -> Ratings:
 
 def _own_ratings(client: Account, row: SessionFeedback) -> Ratings:
     return _ratings(authorize(client, client, Purpose.SESSION_FEEDBACK), client, row)
+
+
+def _reply(grant: Grant, client: Account, row: SessionFeedback) -> str | None:
+    if row.reply_ct is None:
+        return None
+    return unseal(
+        grant, client, aad("core_sessionfeedback", "reply", row.booking_id), bytes(row.reply_ct)
+    ).decode()
 
 
 def read(client: Account, identity: UUID) -> Ratings:
@@ -114,6 +124,7 @@ def write(client: Account, identity: UUID, scores: Ratings) -> None:
     if row.shared_at is not None and row.share_withdrawn_at is None:
         row.share_withdrawn_at = timezone.now()
     row.acknowledged_at = None
+    row.reply_ct = None
     row.save()
 
 
@@ -154,12 +165,15 @@ def share_state(client: Account, identity: UUID) -> Share:
     if row is None:
         return Share({"score": None}, None, False, False)
     active = _is_shared(row)
+    owner = session.client
+    grant = authorize(owner, owner, Purpose.SESSION_FEEDBACK)
     return Share(
-        _own_ratings(session.client, row),
+        _ratings(grant, owner, row),
         _revision(row),
         active,
         _approved(session),
         row.acknowledged_at if active else None,
+        _reply(grant, owner, row) if active else None,
     )
 
 
@@ -193,7 +207,7 @@ def withdraw(client: Account, identity: UUID) -> None:
     _active_owner(client)
     SessionFeedback.objects.filter(
         booking=session, shared_at__isnull=False, share_withdrawn_at=None
-    ).update(share_withdrawn_at=timezone.now(), acknowledged_at=None)
+    ).update(share_withdrawn_at=timezone.now(), acknowledged_at=None, reply_ct=None)
 
 
 def _grant_revision(row: SessionFeedback) -> str:
@@ -230,7 +244,12 @@ def for_therapist(therapist: Account, identity: UUID) -> Received:
     row = _received_row(therapist, identity)
     owner = row.booking.client
     grant = authorize(therapist, owner, Purpose.SHARED_SESSION_FEEDBACK, resource=identity)
-    return Received(_ratings(grant, owner, row), _grant_revision(row), row.acknowledged_at)
+    return Received(
+        _ratings(grant, owner, row),
+        _grant_revision(row),
+        row.acknowledged_at,
+        _reply(grant, owner, row),
+    )
 
 
 @transaction.atomic
@@ -241,6 +260,23 @@ def acknowledge(therapist: Account, identity: UUID, grant_revision: str) -> None
     if row.acknowledged_at is None:
         row.acknowledged_at = timezone.now()
         row.save(update_fields=["acknowledged_at"])
+
+
+@transaction.atomic
+def reply_to_feedback(
+    therapist: Account, identity: UUID, grant_revision: str, reply: str | None
+) -> None:
+    row = _received_row(therapist, identity, lock=True)
+    if grant_revision != _grant_revision(row):
+        raise OutdatedVersionError
+    if reply is None:
+        row.reply_ct = None
+    else:
+        location = aad("core_sessionfeedback", "reply", row.booking_id)
+        row.reply_ct = seal(row.booking.client, location, reply.encode())
+        if row.acknowledged_at is None:
+            row.acknowledged_at = timezone.now()
+    row.save(update_fields=["reply_ct", "acknowledged_at"])
 
 
 def forget(account: Account) -> None:
