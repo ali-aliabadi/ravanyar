@@ -7,7 +7,7 @@ import { tabs as adminTabs } from "./admin.js";
 import { watchAppointmentReminder } from "./appointment-reminder.js";
 import { forgetPlannerReminder, showPlannerReminderOn } from "./planner-reminder.js";
 import { leaveCall } from "./call.js";
-import { tabs as clientTabs } from "./client.js";
+import { clearDirectorySearch, tabs as clientTabs } from "./client.js";
 import { exercisesTab } from "./exercises.js";
 import { exploreTab } from "./explore.js";
 import { guide } from "./guide.js";
@@ -141,6 +141,7 @@ async function route() {
 }
 
 function signedOut() {
+  clearDirectorySearch();
   forgetPlannerReminder();
   leaveCall();
   leaveWorkshopBroadcast();
