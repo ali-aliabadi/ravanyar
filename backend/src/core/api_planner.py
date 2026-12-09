@@ -18,9 +18,12 @@ class TaskId(Schema):
     id: UUID
 
 
-class TaskIn(Schema):
+class TaskDetailsIn(Schema):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     priority: Priority = Priority.NORMAL
+
+
+class TaskIn(TaskDetailsIn):
     due_on: date | None = None
 
 
@@ -100,7 +103,7 @@ def tasks(
 
 @router.post("/me/planner/tasks/{task_id}/calendar")
 def calendar(request: HttpRequest, task_id: UUID, payload: ReminderIn) -> HttpResponse:
-    event = planner.calendar(
+    event = planner_calendar.task_calendar(
         current(request).account, task_id, time.fromisoformat(payload.at), payload.minutes_before
     )
     return _calendar_file(event, "reminder.ics")
@@ -175,4 +178,13 @@ def export_series_calendar(
 def stop_series(request: HttpRequest, response: HttpResponse, series_id: UUID) -> Status[None]:
     response["Cache-Control"] = "no-store"
     planner.stop_series(current(request).account, series_id)
+    return Status(204, None)
+
+
+@router.put("/me/planner/series/{series_id}", response={204: None})
+def edit_series(
+    request: HttpRequest, response: HttpResponse, series_id: UUID, payload: TaskDetailsIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    planner.edit_series(current(request).account, series_id, payload.title, payload.priority)
     return Status(204, None)

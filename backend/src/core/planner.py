@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
@@ -10,15 +10,13 @@ from uuid import UUID, uuid4
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Case, QuerySet, When
-from django.utils import timezone
 
 from core import care_goals, exercises, mentoring_requests, workshop_agenda
 from core.access import Grant, authorize, seal, unseal
-from core.calendar_files import private_event
 from core.crypto import aad, blind_index
 from core.errors import IncompleteError, NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, PersonalTask, Purpose, Role
-from core.planner_dates import agenda_bounds, at_tehran_time, tehran_today, validate_deadline
+from core.planner_dates import agenda_bounds, tehran_today, validate_deadline
 from core.verification import require_role
 
 
@@ -204,7 +202,7 @@ def create(
     return tasks[0].pk
 
 
-def _lock(owner: Account, task_id: UUID) -> tuple[PersonalTask, Payload]:
+def lock_task(owner: Account, task_id: UUID) -> tuple[PersonalTask, Payload]:
     task = (
         _owned(owner)
         .select_for_update(of=("self",))
@@ -219,29 +217,10 @@ def _lock(owner: Account, task_id: UUID) -> tuple[PersonalTask, Payload]:
 
 
 @transaction.atomic
-def calendar(owner: Account, task_id: UUID, at: time, minutes_before: int) -> str:
-    task, payload = _lock(owner, task_id)
-    if payload["due_on"] is None or payload["complete"]:
-        raise WrongStateError
-    start = at_tehran_time(date.fromisoformat(payload["due_on"]), at)
-    now = timezone.now()
-    if start <= now:
-        raise WrongStateError
-    return private_event(
-        uid=f"{task.pk}@planner.invalid",
-        summary="Planner reminder",
-        product="Planner Calendar",
-        created=now,
-        start=start,
-        reminder_minutes=minutes_before,
-    )
-
-
-@transaction.atomic
 def edit(
     owner: Account, task_id: UUID, title: str, priority: Priority, due_on: date | None
 ) -> None:
-    task, previous = _lock(owner, task_id)
+    task, previous = lock_task(owner, task_id)
     if due_on is not None and previous["due_on"] != due_on.isoformat():
         validate_deadline(due_on)
     _set_details(
@@ -252,7 +231,7 @@ def edit(
 
 @transaction.atomic
 def complete(owner: Account, task_id: UUID, done: bool) -> None:
-    task, payload = _lock(owner, task_id)
+    task, payload = lock_task(owner, task_id)
     if payload["complete"] != done:
         payload["complete"] = done
         task.payload_ct = _seal(task.owner, task, payload)
@@ -278,20 +257,40 @@ def series_progress(owner: Account, series_id: UUID) -> tuple[int, int]:
     return sum(entry.complete for entry in entries), len(entries)
 
 
-@transaction.atomic
-def stop_series(owner: Account, series_id: UUID) -> None:
+def _upcoming_series(owner: Account, series_id: UUID) -> list[tuple[PersonalTask, Payload]]:
     rows = _owned(owner).filter(series_id=series_id)
     ordered = list(rows.select_for_update(of=("self",)).order_by("id"))
     if not ordered:
         raise NotFoundError
     grant = authorize(owner, owner, Purpose.PLANNER)
     today = tehran_today().isoformat()
-    removable = []
+    upcoming = []
     for task in ordered:
         payload = _unseal(grant, owner, task)
         if payload["due_on"] is not None and payload["due_on"] >= today and not payload["complete"]:
-            removable.append(task.pk)
-    rows.filter(pk__in=removable).delete()
+            upcoming.append((task, payload))
+    return upcoming
+
+
+@transaction.atomic
+def stop_series(owner: Account, series_id: UUID) -> None:
+    tasks = _upcoming_series(owner, series_id)
+    _owned(owner).filter(pk__in=[task.pk for task, _ in tasks]).delete()
+
+
+@transaction.atomic
+def edit_series(owner: Account, series_id: UUID, title: str, priority: Priority) -> None:
+    tasks = _upcoming_series(owner, series_id)
+    if not tasks:
+        raise WrongStateError
+    changed = []
+    for task, payload in tasks:
+        if payload["title"] != title or payload["priority"] != priority:
+            payload["title"] = title
+            payload["priority"] = priority
+            task.payload_ct = _seal(owner, task, payload)
+            changed.append(task)
+    PersonalTask.objects.bulk_update(changed, ["payload_ct"])
 
 
 def forget(owner: Account) -> None:
