@@ -29,7 +29,7 @@ const button = (label, onclick, disabled = false) =>
 export function renderTeamworkActivity(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین همکاری"),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")), panel);
+    h("a", { class: "btn ghost small", href: "#guide/play" }, "بازگشت به بازی‌ها")), panel);
 
   function menu(focus = false) {
     const title = h("h2", { tabindex: -1 }, "یک موقعیت را انتخاب کنید");

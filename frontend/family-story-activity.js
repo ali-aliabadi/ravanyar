@@ -30,7 +30,7 @@ const TURNS = [
 export function renderFamilyStory(view) {
   const panel = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "داستان دونفره"),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")), panel);
+    h("a", { class: "btn ghost small", href: "#guide/play" }, "بازگشت به بازی‌ها")), panel);
 
   function show(title, ...content) {
     const heading = h("h2", { tabindex: -1 }, title);

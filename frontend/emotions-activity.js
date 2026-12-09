@@ -48,10 +48,10 @@ const STORIES = {
   },
 };
 
-export function renderEmotionsActivity(view) {
+export function renderEmotionsActivity(view, choice) {
   const panel = h("section", { class: "card stack" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "داستان احساس‌ها"),
-    h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")), panel);
+    h("a", { class: "btn ghost small", href: "#guide/play" }, "بازگشت به بازی‌ها")), panel);
 
   const button = (label, onClick) => h("button", { type: "button", class: "btn ghost", onclick: onClick }, label);
 
@@ -84,5 +84,6 @@ export function renderEmotionsActivity(view) {
     show(scene.question, true, progress, h("p", {}, scene.story), options);
   }
 
-  menu();
+  if (Object.hasOwn(STORIES, choice)) step(STORIES[choice], 0);
+  else menu();
 }
