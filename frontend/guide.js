@@ -76,6 +76,7 @@ export const guide = {
           h("a", { class: "btn ghost small", href: "#guide/memory" }, "تمرین توجه و یادآوری"),
           h("a", { class: "btn ghost small", href: "#guide/family-story" }, "داستان دونفره"),
           h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "تمرین کارکنان مراکز کودک"),
+          me.role === "client" && h("a", { class: "btn ghost small", href: "#explore/questions" }, "پرسش‌های آموزشی"),
           me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),
       introduction(me.role),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
