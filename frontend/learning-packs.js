@@ -2,7 +2,7 @@ import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from
 import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases } from "./learning-pack-checkout.js";
 import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack-reviews.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
-import { leaveLearningPackAudio, PACK_AUDIO, packAudio } from "./learning-pack-audio.js";
+import { leaveLearningPackMedia, PACK_AUDIO, PACK_VIDEO, packAudio, packVideo } from "./learning-pack-media.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -100,7 +100,7 @@ async function renderLesson(view, identity) {
   async function load(focus = "") {
     const lesson = await api("GET", path);
     if (!panel.isConnected) return;
-    leaveLearningPackAudio();
+    leaveLearningPackMedia();
     const hasAccess = lesson.lesson_text !== null;
     const expired = !hasAccess && Boolean(lesson.expires_at);
     const changeAccess = (method, label, style) => h("button", { class: `btn ${style} small`,
@@ -108,7 +108,7 @@ async function renderLesson(view, identity) {
         await api(method, path);
         if (!panel.isConnected) return;
         if (method === "DELETE") {
-          leaveLearningPackAudio();
+          leaveLearningPackMedia();
           panel.querySelector("[data-lesson-content]")?.remove();
         }
         await load("access");
@@ -123,7 +123,8 @@ async function renderLesson(view, identity) {
     panel.replaceChildren(h("h1", { dir: "auto" }, lesson.title),
       hasAccess ? h("div", { class: "stack", "data-lesson-content": "" },
         h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text), worksheetPanel(lesson.worksheet_text),
-        packAudio(lesson.audio_id, `${path}/audio?edition=${lesson.edition}`))
+        packAudio(lesson.audio_id, `${path}/audio?edition=${lesson.edition}`),
+        packVideo(lesson.video_id, `${path}/video?edition=${lesson.edition}`))
         : h("p", {}, accessTerm(lesson.free_access_days)),
       lesson.expires_at && h("small", { class: "muted" },
         `${expired ? "پایان دسترسی در" : "دسترسی تا"} ${faDateTime(lesson.expires_at)}`),
@@ -146,6 +147,8 @@ function editorialForm(load) {
   const worksheet = h("textarea", { rows: 5, maxlength: 6000, dir: "auto" });
   const audio = h("select", {}, h("option", { value: "" }, "بدون صوت"),
     Object.entries(PACK_AUDIO).map(([value, label]) => h("option", { value }, label)));
+  const video = h("select", {}, h("option", { value: "" }, "بدون ویدئو"),
+    Object.entries(PACK_VIDEO).map(([value, label]) => h("option", { value }, label)));
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
   const duration = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
@@ -160,7 +163,7 @@ function editorialForm(load) {
   free.addEventListener("change", syncTerms);
   price.addEventListener("input", syncTerms);
   const inputs = { title, instructor, description, outline, lesson_text: lesson,
-    worksheet_text: worksheet, audio_id: audio, rights_basis: rights };
+    worksheet_text: worksheet, audio_id: audio, video_id: video, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
   const caption = h("summary", {}, "بستهٔ تازه");
@@ -171,6 +174,7 @@ function editorialForm(load) {
       "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
     field("متن کاربرگ تمرین", worksheet),
     field("تمرین صوتی", audio),
+    field("تمرین ویدئویی", video),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
     field("مدت دسترسی رایگان به روز", duration, "برای دسترسی بدون محدودیت، این فیلد را خالی بگذارید."),

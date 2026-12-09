@@ -1,15 +1,16 @@
-"""Versioned original sound cues shipped with the app, with no recorded voices."""
+"""Versioned original practice media shipped with the app."""
 
 import io
 import wave
 from array import array
 from functools import lru_cache
 from math import pi, sin
+from pathlib import Path
 
 from django.http import HttpResponse
 
 from core.errors import NotFoundError
-from core.models.learning_pack import PackAudio
+from core.models.learning_pack import PackAudio, PackVideo
 
 RATE = 16_000
 CLIPS: dict[str, tuple[int, tuple[int, ...]]] = {
@@ -45,15 +46,30 @@ def _wave(identity: str) -> bytes:
     return output.getvalue()
 
 
-def response(identity: str | None) -> HttpResponse:
-    if not identity:
-        raise NotFoundError
+def _private_response(content: bytes, content_type: str) -> HttpResponse:
     return HttpResponse(
-        _wave(identity),
-        content_type="audio/wav",
+        content,
+        content_type=content_type,
         headers={
             "Cache-Control": "private, no-store",
             "Cross-Origin-Resource-Policy": "same-origin",
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def audio_response(identity: str | None) -> HttpResponse:
+    if not identity:
+        raise NotFoundError
+    return _private_response(_wave(identity), "audio/wav")
+
+
+@lru_cache(maxsize=1)
+def _visual_cues() -> bytes:
+    return (Path(__file__).with_name("learning_media") / "visual-cues-v1.mp4").read_bytes()
+
+
+def video_response(identity: str | None) -> HttpResponse:
+    if identity != PackVideo.VISUAL_CUES:
+        raise NotFoundError
+    return _private_response(_visual_cues(), "video/mp4")

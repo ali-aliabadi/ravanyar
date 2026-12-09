@@ -20,7 +20,7 @@ from core.models import (
     LearningPackPurchase,
     Role,
 )
-from core.models.learning_pack import PackAudio, PackReviewStatus
+from core.models.learning_pack import PackAudio, PackReviewStatus, PackVideo
 from core.verification import require_role
 
 type RightsBasis = Literal["", "original", "permission"]
@@ -41,6 +41,7 @@ class Content:
     objectives: list[str] = field(default_factory=list)
     worksheet_text: str | None = None
     audio_id: PackAudio | None = None
+    video_id: PackVideo | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class Lesson:
     free_access_days: int | None
     worksheet_text: str | None = None
     audio_id: str | None = None
+    video_id: str | None = None
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -106,6 +108,8 @@ def save(
         del fields["worksheet_text"]
     if content.audio_id is None:
         del fields["audio_id"]
+    if content.video_id is None:
+        del fields["video_id"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -149,6 +153,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             lesson_snapshot=pack.lesson_text if pack.price_rial is not None else "",
             worksheet_snapshot=pack.worksheet_text if pack.price_rial is not None else "",
             audio_id=pack.audio_id if pack.price_rial is not None else "",
+            video_id=pack.video_id if pack.price_rial is not None else "",
         )
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
@@ -193,6 +198,7 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
         output_field=TextField(),
     )
     audio = Case(When(~Q(audio_id="") & Exists(active), then="audio_id"), output_field=TextField())
+    video = Case(When(~Q(video_id="") & Exists(active), then="video_id"), output_field=TextField())
     completed = Exists(active.filter(completed_edition=OuterRef("edition")))
     expires_at = Subquery(grants.values("expires_at")[:1])
     row = (
@@ -207,6 +213,7 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
             "free_access_days",
             worksheet,
             audio,
+            video,
         )
         .first()
     )

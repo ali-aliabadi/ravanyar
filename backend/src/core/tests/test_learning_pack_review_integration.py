@@ -179,7 +179,7 @@ def test_review_date_follows_the_published_edition(sign_in: Callable[..., str]) 
 
 
 @pytest.mark.parametrize("paid", [False, True])
-def test_reviewed_pack_audio_follows_access_and_edition(
+def test_reviewed_pack_media_follows_access_and_edition(
     sign_in: Callable[..., str], paid: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     admin_phone = make_phone(1810)
@@ -204,6 +204,7 @@ def test_reviewed_pack_audio_follows_access_and_edition(
         "lesson_text": "An original exercise with a short cue.",
         "rights_basis": "original",
         "audio_id": "listening-cues-v1",
+        "video_id": "visual-cues-v1",
         "free_access": not paid,
     }
     if paid:
@@ -222,6 +223,10 @@ def test_reviewed_pack_audio_follows_access_and_edition(
         audio = http.get(f"{reviewer_draft}/audio", **reviewer)
         assert audio.status_code == 200 and audio.content.startswith(b"RIFF")
         assert http.get(f"{reviewer_draft}/audio", **learner).status_code == 403
+        if http.get(reviewer_draft, **reviewer).json()["video_id"]:
+            video = http.get(f"{reviewer_draft}/video", **reviewer)
+            assert video.status_code == 200 and video.content[4:8] == b"ftyp"
+            assert http.get(f"{reviewer_draft}/video", **learner).status_code == 403
         verdict = {"revision": revision, "approved": True}
         assert http.put(reviewer_draft, verdict, JSON, **reviewer).status_code == 204
 
@@ -230,6 +235,7 @@ def test_reviewed_pack_audio_follows_access_and_edition(
     assert http.post(publish, **admin).status_code == 204
     assert http.get(f"{reviewer_draft}/audio", **reviewer).status_code == 404
     assert "audio_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
+    assert "video_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
     if paid:
         purchases = "/api/me/learning-pack-purchases"
         offer = {"pack_id": identity, "edition": 1, "expected_amount": 250000}
@@ -237,12 +243,17 @@ def test_reviewed_pack_audio_follows_access_and_edition(
         assert receipt.status_code == 201
         lesson = f"{purchases}/{receipt.json()['id']}/lesson"
         url = f"{lesson}/audio"
+        video_url = f"{lesson}/video"
         assert http.get(url, **other).status_code == 404
+        assert http.get(video_url, **other).status_code == 404
     else:
         lesson = access
         url = f"{access}/audio?edition=1"
+        video_url = f"{access}/video?edition=1"
         assert "audio_id" not in http.get(lesson, **learner).json()
+        assert "video_id" not in http.get(lesson, **learner).json()
         assert http.get(url, **learner).status_code == 404
+        assert http.get(video_url, **learner).status_code == 404
         assert http.post(access, **learner).status_code == 204
 
     assert http.get(url).status_code == 401
@@ -251,17 +262,26 @@ def test_reviewed_pack_audio_follows_access_and_edition(
     assert played.status_code == 200 and played.content.startswith(b"RIFF")
     assert played["Content-Type"] == "audio/wav"
     assert "no-store" in played["Cache-Control"]
+    assert http.get(video_url).status_code == 401
+    assert http.get(lesson, **learner).json()["video_id"] == "visual-cues-v1"
+    played_video = http.get(video_url, **learner)
+    assert played_video.status_code == 200 and played_video.content[4:8] == b"ftyp"
+    assert played_video["Content-Type"] == "video/mp4"
+    assert "no-store" in played_video["Cache-Control"]
 
     assert http.delete(publish, **admin).status_code == 204
-    update = draft | {"audio_id": "listening-pauses-v1"}
+    update = draft | {"audio_id": "listening-pauses-v1", "video_id": ""}
     assert http.put(pack, update, JSON, **admin).status_code == 204
     assert http.post(publish, **admin).status_code == 409
     approve()
     assert http.post(publish, **admin).status_code == 204
     if paid:
         assert http.get(url, **learner).content == played.content
+        assert http.get(video_url, **learner).content == played_video.content
     else:
         assert http.get(url, **learner).status_code == 404
+        assert http.get(video_url, **learner).status_code == 404
+        assert http.get(f"{access}/video?edition=2", **learner).status_code == 404
         current = http.get(f"{access}/audio?edition=2", **learner)
         assert current.status_code == 200 and current.content != played.content
         assert http.delete(access, **learner).status_code == 204
