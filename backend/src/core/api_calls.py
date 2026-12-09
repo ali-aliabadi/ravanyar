@@ -73,6 +73,7 @@ class TechnicalReportIn(Schema):
 
 class TechnicalReportOut(Schema):
     can_submit: bool
+    can_report_missed: bool
     category: appointment_support.Category | None
     submitted_at: datetime | None
     shared_at: datetime | None

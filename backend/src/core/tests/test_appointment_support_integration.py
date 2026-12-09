@@ -53,12 +53,31 @@ def test_technical_report_window_is_enforced(sign_in: Callable[..., str]) -> Non
     assert app.put(path, {"category": "connection"}, JSON, **bearer(client)).status_code == 409
 
 
-@pytest.mark.parametrize("updated_category", ["video", "scheduling", "late_start"])
+def test_missed_appointment_can_be_reported_after_the_scheduled_end(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, identity = session(sign_in, 1784, timedelta(minutes=-20))
+    path = f"/api/bookings/{identity}/technical-report"
+    app = Client()
+    choice = {"category": "missed_session"}
+    assert get(path, client).json()["can_report_missed"] is False
+    assert app.put(path, choice, JSON, **bearer(client)).status_code == 409
+    end = Booking.objects.get(pk=identity).slot.start_at + timedelta(minutes=50)
+    monkeypatch.setattr(timezone, "now", lambda: end)
+    assert get(path, client).json()["can_report_missed"] is True
+    for participant in (client, therapist):
+        assert app.put(path, choice, JSON, **bearer(participant)).status_code == 204
+        assert get(path, participant).json()["category"] == "missed_session"
+
+
+@pytest.mark.parametrize(
+    "updated_category", ["video", "scheduling", "late_start", "missed_session"]
+)
 def test_technical_review_requires_current_owner_sharing_and_stops_on_change(
     sign_in: Callable[..., str],
     updated_category: str,
 ) -> None:
-    therapist, client, identity = session(sign_in, 928, timedelta(minutes=-20))
+    therapist, client, identity = session(sign_in, 928, timedelta(hours=-2))
     admin_phone = make_phone(930)
     admin = sign_in(admin_phone)
     Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
