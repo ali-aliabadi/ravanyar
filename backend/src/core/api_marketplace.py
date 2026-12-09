@@ -255,10 +255,18 @@ def browse(
 @paginate(PageNumberPagination, page_size=20)
 def directory(
     request: HttpRequest,
+    response: HttpResponse,
     kind: ProductKind | None = None,
     mode: marketplace.ContactMode | None = None,
+    area: Annotated[str, StringConstraints(max_length=100)] | None = None,
 ) -> QuerySet[CatalogProduct]:
-    return marketplace.service_directory(kind, mode)
+    response["Cache-Control"] = "no-store"
+    return marketplace.service_directory(kind, mode, area=area)
+
+
+@router.get("/professional-services/areas", response=list[str])
+def service_areas(request: HttpRequest) -> list[str]:
+    return marketplace.service_areas()
 
 
 @router.get("/professional-services/{identity}/report", response=ReportState)

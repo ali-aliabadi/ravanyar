@@ -59,10 +59,22 @@ def browse(
 
 
 def service_directory(
-    kind: ProductKind | None, mode: ContactMode | None
+    kind: ProductKind | None, mode: ContactMode | None, *, area: str | None = None
 ) -> QuerySet[CatalogProduct]:
     rows = browse(kind, services=True)
+    if area:
+        rows = rows.filter(service_area=area)
     return rows if mode is None else rows.filter(service_mode__in=(mode, ServiceMode.BOTH))
+
+
+def service_areas() -> list[str]:
+    return list(
+        browse(None, services=True)
+        .exclude(service_area="")
+        .order_by("service_area")
+        .values_list("service_area", flat=True)
+        .distinct()
+    )
 
 
 def drafts(admin: Account, *, reports_only: bool = False) -> QuerySet[CatalogProduct]:
