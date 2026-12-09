@@ -5,12 +5,14 @@ from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Case, Exists, OuterRef, Q, QuerySet, Subquery, TextField, When
 from django.utils import timezone
 
 from core import learning_pack_review
 from core.crypto import blind_index
+from core.demo_revenue import split_test_subtotal
 from core.editorial_resources import published_resource
 from core.errors import AccessDeniedError, NotFoundError, WrongStateError
 from core.models import (
@@ -86,6 +88,28 @@ def editorial(account: Account) -> QuerySet[LearningPack]:
     return LearningPack.objects.defer("lesson_text", "worksheet_text").order_by(
         "-created_at", "-id"
     )
+
+
+@dataclass(frozen=True)
+class InstructorPreview:
+    subtotal_rial: str
+    platform_rial: str
+    instructor_rial: str
+
+
+def demo_instructor_share(account: Account, identity: UUID, basis_points: int) -> InstructorPreview:
+    require_role(account, Role.ADMIN)
+    if not settings.PRELAUNCH:
+        raise NotFoundError
+    subtotal = (
+        LearningPack.objects.filter(pk=identity)
+        .values_list("demo_activation_subtotal_rial", flat=True)
+        .first()
+    )
+    if subtotal is None:
+        raise NotFoundError
+    platform, instructor = split_test_subtotal(subtotal, basis_points)
+    return InstructorPreview(str(subtotal), str(platform), str(instructor))
 
 
 def _get(rows: QuerySet[LearningPack], identity: UUID) -> LearningPack:

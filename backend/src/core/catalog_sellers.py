@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
+from core.demo_revenue import split_test_subtotal
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, CatalogSeller, Role, SellerKind
 from core.verification import require_role
@@ -38,8 +39,8 @@ def demo_commission(admin: Account, identity: UUID, basis_points: int) -> Commis
     )
     if subtotal is None:
         raise NotFoundError
-    platform = (subtotal * basis_points + 5000) // 10000
-    return CommissionPreview(str(subtotal), str(platform), str(subtotal - platform))
+    platform, seller = split_test_subtotal(subtotal, basis_points)
+    return CommissionPreview(str(subtotal), str(platform), str(seller))
 
 
 def published(kind: SellerKind | None = None) -> QuerySet[CatalogSeller]:

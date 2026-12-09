@@ -229,6 +229,20 @@ def list_for_editing(request: HttpRequest, response: HttpResponse) -> QuerySet[L
 
 
 @router.get(
+    "/admin/learning-packs/{identity}/demo-instructor-share",
+    response=learning_packs.InstructorPreview,
+)
+def demo_instructor_share(
+    request: HttpRequest,
+    response: HttpResponse,
+    identity: UUID,
+    basis_points: Annotated[int, Field(ge=0, le=10000)],
+) -> learning_packs.InstructorPreview:
+    response["Cache-Control"] = "no-store"
+    return learning_packs.demo_instructor_share(current(request).account, identity, basis_points)
+
+
+@router.get(
     "/admin/learning-packs/{identity}/editions", response=list[EditionOut], exclude_defaults=True
 )
 @paginate(PageNumberPagination, page_size=20)

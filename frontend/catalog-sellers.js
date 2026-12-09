@@ -2,6 +2,7 @@ import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
 import { listingPanel } from "./catalog-listing.js";
 import { product } from "./catalog-product.js";
 import { addToCart, priceLabel } from "./marketplace-cart.js";
+import { revenuePreview } from "./demo-revenue.js";
 
 const MARKETPLACE = "/marketplace";
 const PATH = `${MARKETPLACE}/sellers`;
@@ -42,30 +43,6 @@ async function publicDirectory(view) {
     back("#marketplace", "بازگشت به فروشگاه")),
     h("div", { class: "card" }, field("گروه فروشنده", kind)), results);
   await load(1);
-}
-
-function commissionPreview(identity) {
-  const rate = h("input", { type: "number", min: 0, max: 100, step: 0.01,
-    inputmode: "decimal", required: true });
-  const submit = h("button", { class: "btn ghost small", type: "submit" }, "محاسبهٔ سهم‌ها");
-  const result = h("div", { class: "stack", role: "status" });
-  const form = h("form", { class: "stack" }, h("div", { class: "row" },
-    field("درصد فرضی کمیسیون", rate), submit), result);
-  rate.addEventListener("input", () => result.replaceChildren());
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const selected = rate.value;
-    const bps = Math.round(rate.valueAsNumber * 100);
-    busy(submit, async () => {
-      const split = await api("GET", `${EDITOR}/${encodeURIComponent(identity)}/demo-commission?basis_points=${bps}`);
-      if (!form.isConnected || rate.value !== selected) return;
-      const money = (value) => `${fa(BigInt(value).toLocaleString("fa-IR"))} ریال`;
-      result.replaceChildren(h("small", {}, `جمع اقلام آزمایشی: ${money(split.subtotal_rial)}`),
-        h("small", {}, `سهم آزمایشی روان‌یار: ${money(split.platform_rial)}`),
-        h("small", {}, `سهم آزمایشی فروشنده: ${money(split.seller_rial)}`));
-    });
-  });
-  return h("details", {}, h("summary", {}, "برآورد آزمایشی کمیسیون"), form);
 }
 
 async function administration(view) {
@@ -120,7 +97,9 @@ async function administration(view) {
     item.demo_activity && h("div", { class: "row" },
       h("small", {}, `سفارش‌های آزمایشی فعال: ${fa(item.demo_activity.order_count)}`),
       h("small", {}, `جمع اقلام آزمایشی: ${priceLabel(item.demo_activity.subtotal_rial)}`)),
-    item.demo_activity && commissionPreview(item.id),
+    item.demo_activity && revenuePreview(`${EDITOR}/${encodeURIComponent(item.id)}/demo-commission`, {
+      title: "برآورد آزمایشی کمیسیون", recipientLabel: "سهم آزمایشی فروشنده", recipientField: "seller_rial",
+    }),
     controls(item, page))), empty);
   reset.addEventListener("click", () => draft());
   form.addEventListener("submit", (event) => {
