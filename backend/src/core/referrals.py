@@ -140,8 +140,29 @@ def _visible(actor: Account) -> QuerySet[Referral]:
 
 
 def page(actor: Account, number: int) -> tuple[list[Entry], int]:
-    rows = _visible(actor).defer("snapshot_ct", "question_ct").order_by("-created_at", "-id")
-    pagination = Paginator(rows, 20)
+    return _page(_visible(actor), actor, number)
+
+
+def case_page(actor: Account, identity: UUID, number: int) -> tuple[list[Entry], int]:
+    owned = _related().filter(booking__client__is_active=True)
+    if actor.role == Role.CLIENT:
+        owned = owned.filter(booking__client=actor)
+    else:
+        require_role(actor, Role.THERAPIST)
+        owned = owned.filter(
+            booking__slot__therapist=actor,
+            booking__slot__therapist__is_active=True,
+            booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+        )
+    booking = owned.filter(pk=identity).values_list("booking_id", flat=True).first()
+    if booking is None:
+        raise NotFoundError
+    return _page(owned.filter(booking_id=booking), actor, number)
+
+
+def _page(rows: QuerySet[Referral], actor: Account, number: int) -> tuple[list[Entry], int]:
+    ordered = rows.defer("snapshot_ct", "question_ct", "opinion_ct").order_by("-created_at", "-id")
+    pagination = Paginator(ordered, 20)
     return [_metadata(item, actor) for item in pagination.get_page(number)], pagination.count
 
 

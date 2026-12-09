@@ -141,7 +141,9 @@ async function showDetail(panel, identity, ctx) {
       client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),
-      canRespond && respond("decline", "رد ارجاع"), alternative, listLink()));
+      canRespond && respond("decline", "رد ارجاع"), alternative,
+      !item.received && h("a", { class: "btn ghost small", href: `#referrals/${encodeURIComponent(identity)}/case` },
+        "ارجاع‌های همین جلسه"), listLink()));
 }
 
 async function renderReferrals(view, ctx) {
@@ -151,11 +153,12 @@ async function renderReferrals(view, ctx) {
   if (item === "create" && booking && ctx.me.role === "therapist") {
     return renderProposal(panel, ctx.me.id, (payload) => api("POST", PATH, { booking_id: booking, ...payload }));
   }
-  if (item) return showDetail(panel, item, ctx);
+  const casePath = item && booking === "case" ? `${PATH}/${encodeURIComponent(item)}/case` : null;
+  if (item && !casePath) return showDetail(panel, item, ctx);
   let latest = 0;
   async function load(page) {
     const request = ++latest;
-    const { items, count } = await api("GET", `${PATH}?page=${page}`);
+    const { items, count } = await api("GET", `${casePath ?? PATH}?page=${page}`);
     if (!panel.isConnected || request !== latest) return;
     const rows = items.map((referral) => h("li", {}, h("div", { class: "meta" },
       h("strong", {}, (referral.received ? referral.sender : referral.recipient) || "درمانگر"),
@@ -163,7 +166,8 @@ async function renderReferrals(view, ctx) {
     h("a", { class: "btn ghost small", href: `#referrals/${encodeURIComponent(referral.id)}` }, "باز کردن")));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
+    panel.replaceChildren(casePath && h("div", { class: "row" }, h("h2", {}, "ارجاع‌های همین جلسه"), listLink()),
+      rows.length ? h("ul", { class: "docs" }, rows)
       : h("p", { class: "muted" }, "هنوز ارجاعی برای شما ثبت نشده است."),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
