@@ -36,6 +36,14 @@ export function resourceLink(resource, label) {
     rel: "noopener noreferrer", "aria-label": `باز کردن منبع ${resource.title}` }, label);
 }
 
+export function authorCredit(resource) {
+  if (!resource.original_author) return null;
+  const name = h("bdi", { dir: "auto" }, resource.original_author);
+  return h("small", { class: "muted" }, "پدیدآورندهٔ محتوای اصلی ", resource.author_credit_url
+    ? h("a", { href: resource.author_credit_url, target: "_blank", rel: "noopener noreferrer" }, name)
+    : name);
+}
+
 function learningQuestions(catalog) {
   const entries = QUESTIONS.flatMap(({ source, question, answer }) => {
     const resource = catalog.find((item) => item.id === source);
@@ -166,11 +174,14 @@ async function renderExplore(view) {
     resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack", "data-resource": resource.id },
       h("div", {}, h("h2", {}, resource.title),
         h("small", { class: "muted" }, [resource.publisher, resourceLabels(resource)].filter(Boolean).join("، "))),
+      authorCredit(resource),
       resource.source_date && h("small", { class: "muted" },
         resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
         h("time", { datetime: resource.source_date }, SOURCE_DATE.format(new Date(resource.source_date)))),
-      resource.editorial_reviewed_at && h("small", { class: "muted" }, "بازبینی فهرست روان‌یار در ",
-        h("time", { datetime: resource.editorial_reviewed_at }, REVIEW_DATE.format(new Date(resource.editorial_reviewed_at)))),
+      h("small", { class: "muted" }, resource.editorial_reviewed_at
+        ? ["بازبینی فهرست روان‌یار در ",
+          h("time", { datetime: resource.editorial_reviewed_at }, REVIEW_DATE.format(new Date(resource.editorial_reviewed_at)))]
+        : "برای این نسخه هنوز بازبینی روان‌یار ثبت نشده است."),
       h("p", { class: "muted" }, resource.description),
       h("div", { class: "row" }, resourceLink(resource, "باز کردن منبع"),
         topic.value === "recommended" && dismissalButton(resource, true)),

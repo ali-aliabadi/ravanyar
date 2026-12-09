@@ -61,6 +61,8 @@ class Resource:
     source_date: date | None = None
     date_kind: Literal["published", "reviewed"] | None = None
     editorial_reviewed_at: datetime | None = None
+    original_author: str | None = None
+    author_credit_url: str | None = None
 
 
 _WHO = "سازمان جهانی بهداشت"
@@ -75,8 +77,10 @@ CATALOG: dict[str, Resource] = {
             publisher=_WHO,
             language="فارسی",
             description="نسخهٔ فارسی راهنمای مصور سازمان جهانی بهداشت دربارهٔ کنار آمدن با استرس.",
-            url="https://who.canto.global/b/Q3UT3",
+            url="https://www.who.int/publications/i/item/9789240003927",
             format=Format.GUIDE,
+            original_author="Russ Harris",
+            author_credit_url="https://iris.who.int/bitstream/handle/10665/331901/9789240003910-eng.pdf#page=8",
         ),
         Resource(
             id=ResourceId.STRESS_QUESTIONS,
