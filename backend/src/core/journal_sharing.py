@@ -95,7 +95,13 @@ def state(owner: Account, entry_id: UUID) -> State:
 
 @transaction.atomic
 def share(
-    owner: Account, entry_id: UUID, booking_id: UUID, version: str, duration_days: int | None = None
+    owner: Account,
+    entry_id: UUID,
+    booking_id: UUID,
+    version: str,
+    duration_days: int | None = None,
+    *,
+    revision: UUID | None = None,
 ) -> UUID:
     entries = _entries(owner)
     if version != JOURNAL_SHARE_VERSION:
@@ -119,6 +125,8 @@ def share(
     entry = entries.select_for_update(of=("self",)).filter(pk=entry_id).first()
     if entry is None:
         raise NotFoundError
+    if entry.text_revision != revision:
+        raise WrongStateError
     now = timezone.now()
     duration = timedelta(days=duration_days) if duration_days is not None else None
     current = JournalShare.objects.filter(entry=entry, withdrawn_at=None)

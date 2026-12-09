@@ -19,6 +19,7 @@ class JournalEntry(models.Model):
     owner = models.ForeignKey(Account, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     body_ct = models.BinaryField()
+    text_revision = models.UUIDField(null=True)
     category_ct = models.BinaryField(null=True)
     category_index = models.CharField(max_length=64, null=True)  # noqa: DJ001
     audio_ct = models.BinaryField(null=True)

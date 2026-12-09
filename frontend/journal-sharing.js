@@ -1,4 +1,4 @@
-import { api, busy, confirmAction, faDateTime, field, h } from "./lib.js";
+import { api, busy, confirmAction, faDateTime, field, h, toast } from "./lib.js";
 
 const RECEIVED = "/therapist/journal-shares";
 const PAGE_SIZE = 20;
@@ -8,7 +8,7 @@ const sessionLabel = (recipient) =>
 const expiryLabel = (value) => value && h("small", { class: "muted" },
   "پایان دسترسی در ", h("time", { datetime: value }, faDateTime(value)));
 
-export function journalShareButton(entryPath) {
+export function journalShareButton(entryPath, revision) {
   const path = `${entryPath}/share`;
   const mount = h("div", { class: "stack" });
   const open = h("button", { class: "btn ghost small", type: "button" }, "اشتراک‌گذاری با درمانگر");
@@ -53,7 +53,15 @@ export function journalShareButton(entryPath) {
         "اشتراک‌گذاری");
       if (!ok || !mount.isConnected) return;
       await busy(share, async () => {
-        await api("POST", path, { booking_id: recipient.booking_id, version: state.version, duration_days: days });
+        try {
+          await api("POST", path, {
+            booking_id: recipient.booking_id, version: state.version, duration_days: days, revision,
+          });
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          if (mount.isConnected) toast("یادداشت را دوباره باز کنید و متن و وضعیت اشتراک را بررسی کنید.");
+          return;
+        }
         if (mount.isConnected) await showState();
       });
     });

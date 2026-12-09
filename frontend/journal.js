@@ -106,6 +106,48 @@ function voiceTextEditor(path, initial, prepareSummary) {
   return form;
 }
 
+function privateTextEditor(path, opened, refresh) {
+  const edit = h("button", { class: "btn ghost small", type: "button" }, "ویرایش متن یادداشت");
+  const mount = h("div", { class: "stack" }, h("div", {}, edit));
+  const status = h("p", { class: "muted", role: "status" });
+  edit.addEventListener("click", () => busy(edit, async () => {
+    const { active } = await api("GET", `${path}/share`);
+    if (!mount.isConnected) return;
+    if (active) {
+      status.textContent = "برای ویرایش، ابتدا دسترسی درمانگر را پس بگیرید یا تا پایان آن صبر کنید.";
+      if (!status.isConnected) mount.append(status);
+      return;
+    }
+    const text = h("textarea", { required: true, maxlength: 4000, rows: 5, dir: "auto" });
+    text.value = opened.body;
+    const save = h("button", { class: "btn primary small", type: "submit" }, "ذخیرهٔ متن");
+    const cancel = h("button", { class: "btn ghost small", type: "button", onclick: () => {
+      mount.replaceChildren(h("div", {}, edit));
+      edit.focus();
+    } }, "لغو ویرایش");
+    const form = h("form", { class: "stack" }, field("متن خصوصی یادداشت", text),
+      h("div", { class: "row" }, save, cancel));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      busy(save, async () => {
+        try {
+          await api("PUT", `${path}/text`, { body: text.value.trim(), revision: opened.revision });
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          if (form.isConnected) toast("یادداشت را دوباره باز کنید و متن و وضعیت اشتراک را بررسی کنید.");
+          return;
+        }
+        if (!form.isConnected) return;
+        toast("متن خصوصی ذخیره شد.", true);
+        await refresh();
+      });
+    });
+    mount.replaceChildren(form);
+    text.focus();
+  }));
+  return mount;
+}
+
 export function leaveJournal() {
   cleanup?.();
   cleanup = undefined;
@@ -201,8 +243,9 @@ async function renderJournal(view) {
     detail.replaceChildren(h("article", { class: "note stack" },
       h("h3", {}, faDateTime(opened.created_at)), content,
       opened.audio_format && voiceTextEditor(path, opened.body, prepareSummary),
+      !opened.audio_format && privateTextEditor(path, opened, () => openEntry(entry)),
       relabel,
-      !opened.audio_format && journalShareButton(path),
+      !opened.audio_format && journalShareButton(path, opened.revision),
       h("div", { class: "row" }, close, remove)));
     detail.hidden = false;
   }
