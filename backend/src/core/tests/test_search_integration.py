@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -9,7 +10,7 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from core.models import Account, Review, Role, TherapistProfile
+from core.models import Account, Booking, Checkout, Review, Role, Slot, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -27,11 +28,11 @@ def profile(
     )
 
 
-def search(token: str, **body: str) -> Any:
+def search(token: str, **body: str | bool) -> Any:
     return Client().post("/api/therapists/search", body, JSON, **bearer(token))
 
 
-def find(token: str, q: str = "", **body: str) -> list[dict[str, Any]]:
+def find(token: str, q: str = "", **body: str | bool) -> list[dict[str, Any]]:
     response = search(token, q=q, **body)
     assert response.status_code == 200, response.content
     items: list[dict[str, Any]] = response.json()["items"]
@@ -81,6 +82,40 @@ def test_unknown_specialty_is_refused(sign_in: Callable[..., str]) -> None:
     response = search(sign_in(make_phone(407)), specialty="made-up-code")
     assert response.status_code == 422
     assert "made-up-code" not in response.content.decode()
+
+
+def test_availability_filter_only_counts_bookable_slots_within_the_week(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = sign_in(make_phone(408))
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    available = profile(display_name="نمونه آزاد", specialties=["sleep"])
+    reserved = profile(display_name="نمونه رزروشده", specialties=["sleep"])
+    unavailable = profile()
+    not_approved = profile(Review.DRAFT)
+    client = Account.objects.create(role=Role.CLIENT)
+    open_slot = Slot.objects.create(therapist=available.account, start_at=now + timedelta(hours=1))
+    booked = Slot.objects.create(therapist=reserved.account, start_at=now + timedelta(days=2))
+    Booking.objects.create(slot=booked, client=client)
+    held = Slot.objects.create(therapist=reserved.account, start_at=now + timedelta(days=3))
+    Checkout.objects.create(
+        slot=held, client=client, amount=10_000, expires_at=now + timedelta(hours=1)
+    )
+    Slot.objects.create(
+        therapist=reserved.account, start_at=now + timedelta(days=4), withdrawn_at=now
+    )
+    Slot.objects.create(therapist=unavailable.account, start_at=now + timedelta(minutes=59))
+    Slot.objects.create(therapist=unavailable.account, start_at=now + timedelta(days=7))
+    Slot.objects.create(therapist=not_approved.account, start_at=now + timedelta(days=1))
+    found = find(token, "نمونه", specialty="sleep", available_soon=True)
+    assert [p["id"] for p in found] == [str(available.pk)]
+    assert set(found[0]) == PUBLIC
+    assert len(find(token, available_soon=False)) == 3
+    Booking.objects.create(slot=open_slot, client=client)
+    assert find(token, available_soon=True) == []
+    Checkout.objects.filter(slot=held).update(expires_at=now)
+    assert [p["id"] for p in find(token, available_soon=True)] == [str(reserved.pk)]
 
 
 def test_profile_leaves_search_when_not_approved(sign_in: Callable[..., str]) -> None:

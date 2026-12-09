@@ -10,7 +10,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from core import booking, booking_calendar, session_attendance, session_feedback
+from core import booking, booking_calendar, search, session_attendance, session_feedback
 from core.access import SESSION_FEEDBACK_SHARE_VERSION
 from core.auth import current
 from core.models import Booking, BookingStatus, SessionFeedback, Slot
@@ -142,7 +142,7 @@ def _slot_out(slot: Slot, names: dict[UUID, str]) -> TherapistSlotOut:
 
 @router.get("/therapists/{therapist_id}/slots", response=list[SlotOut])
 def open_slots(request: HttpRequest, therapist_id: UUID) -> list[SlotOut]:
-    return [SlotOut(id=s.pk, start_at=s.start_at) for s in booking.open_slots(therapist_id)]
+    return [SlotOut(id=s.pk, start_at=s.start_at) for s in search.open_slots(therapist_id)]
 
 
 @router.post("/bookings", response={201: BookingOut})

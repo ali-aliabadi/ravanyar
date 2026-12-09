@@ -5,11 +5,13 @@ The search text says what a person is looking for help with: never log or store 
 
 from uuid import UUID
 
-from django.db.models import CharField, F, Func, QuerySet, Value
+from django.db.models import CharField, Exists, F, Func, OuterRef, QuerySet, Value
 from django.db.models.functions import Concat, Replace
+from django.utils import timezone
 
+from core import booking
 from core.errors import NotFoundError
-from core.models import Review, Specialty, TherapistProfile
+from core.models import Review, Slot, Specialty, TherapistProfile
 
 # Keyboards differ: Arabic yeh/kaf and the half-space (ZWNJ) must not decide a match.
 VARIANTS = {"ي": "ی", "ك": "ک", "‌": ""}
@@ -27,12 +29,19 @@ def _approved() -> QuerySet[TherapistProfile]:
     ).order_by(F("reviewed_at").desc(nulls_last=True), "pk")
 
 
-def search(q: str, specialty: Specialty | None = None) -> QuerySet[TherapistProfile]:
-    """Approved profiles that chose `specialty` and whose name or title contains `q`, newest
-    approval first. Either may be empty."""
+def search(
+    q: str, specialty: Specialty | None = None, *, available_soon: bool = False
+) -> QuerySet[TherapistProfile]:
+    """Approved profiles matching the supplied filters, newest approval first."""
     profiles = _approved()
     if specialty:
         profiles = profiles.filter(specialties__contains=[specialty])
+    if available_soon:
+        week_end = timezone.now() + booking.WEEK
+        soon = booking.bookable_slots().filter(
+            therapist_id=OuterRef("account_id"), start_at__lt=week_end
+        )
+        profiles = profiles.filter(Exists(soon))
     q = normalise(q)
     if not q:
         return profiles
@@ -48,3 +57,9 @@ def public_profile(therapist_id: UUID) -> TherapistProfile:
     if profile is None:
         raise NotFoundError
     return profile
+
+
+def open_slots(therapist_id: UUID) -> QuerySet[Slot]:
+    """404 unless the therapist is approved, as their public profile is."""
+    public_profile(therapist_id)
+    return booking.bookable_slots().filter(therapist_id=therapist_id).order_by("start_at")
