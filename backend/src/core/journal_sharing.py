@@ -1,14 +1,19 @@
 """SPEC-0020: explicitly share one private text entry with a booked therapist."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
-from core.access import JOURNAL_SHARE_VERSION, active_journal_shares, authorize
+from core.access import (
+    JOURNAL_SHARE_VERSION,
+    active_journal_shares,
+    authorize,
+    unexpired_journal_grants,
+)
 from core.booking import SESSION
 from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
 from core.journal import open_body
@@ -36,6 +41,7 @@ class Recipient:
 class Receipt:
     id: UUID
     recipient: Recipient
+    expires_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -72,18 +78,25 @@ def state(owner: Account, entry_id: UUID) -> State:
     if not _entries(owner).filter(pk=entry_id).exists():
         raise NotFoundError
     active = (
-        JournalShare.objects.filter(entry_id=entry_id, withdrawn_at=None)
+        unexpired_journal_grants()
+        .filter(entry_id=entry_id)
         .select_related("booking__slot__therapist__therapist_profile")
         .first()
     )
     if active:
-        return State(JOURNAL_SHARE_VERSION, Receipt(active.pk, _recipient(active.booking)), [])
+        return State(
+            JOURNAL_SHARE_VERSION,
+            Receipt(active.pk, _recipient(active.booking), active.expires_at),
+            [],
+        )
     bookings = _recipients(owner).order_by("-slot__start_at", "-id")[:30]
     return State(JOURNAL_SHARE_VERSION, None, [_recipient(booking) for booking in bookings])
 
 
 @transaction.atomic
-def share(owner: Account, entry_id: UUID, booking_id: UUID, version: str) -> UUID:
+def share(
+    owner: Account, entry_id: UUID, booking_id: UUID, version: str, duration_days: int | None = None
+) -> UUID:
     entries = _entries(owner)
     if version != JOURNAL_SHARE_VERSION:
         raise OutdatedVersionError
@@ -106,12 +119,27 @@ def share(owner: Account, entry_id: UUID, booking_id: UUID, version: str) -> UUI
     entry = entries.select_for_update(of=("self",)).filter(pk=entry_id).first()
     if entry is None:
         raise NotFoundError
-    existing = JournalShare.objects.filter(entry=entry, withdrawn_at=None).first()
+    now = timezone.now()
+    duration = timedelta(days=duration_days) if duration_days is not None else None
+    current = JournalShare.objects.filter(entry=entry, withdrawn_at=None)
+    current.filter(expires_at__lte=now).update(withdrawn_at=F("expires_at"))
+    existing = current.first()
     if existing is not None:
-        if existing.booking_id == booking_id and existing.version == version:
+        expected = existing.given_at + duration if duration is not None else None
+        if (
+            existing.booking_id == booking_id
+            and existing.version == version
+            and existing.expires_at == expected
+        ):
             return existing.pk
         raise WrongStateError
-    return JournalShare.objects.create(entry=entry, booking_id=booking_id, version=version).pk
+    return JournalShare.objects.create(
+        entry=entry,
+        booking_id=booking_id,
+        version=version,
+        given_at=now,
+        expires_at=now + duration if duration is not None else None,
+    ).pk
 
 
 def withdraw(owner: Account, entry_id: UUID, share_id: UUID) -> None:
@@ -119,7 +147,7 @@ def withdraw(owner: Account, entry_id: UUID, share_id: UUID) -> None:
     selected = JournalShare.objects.filter(pk=share_id, entry_id=entry_id, entry__owner=owner)
     if not selected.exists():
         raise NotFoundError
-    selected.filter(withdrawn_at=None).update(withdrawn_at=timezone.now())
+    unexpired_journal_grants().filter(pk=share_id).update(withdrawn_at=timezone.now())
 
 
 def received(therapist: Account) -> QuerySet[JournalShare]:

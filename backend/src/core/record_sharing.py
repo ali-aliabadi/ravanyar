@@ -84,6 +84,7 @@ def for_client(client: Account, number: int) -> tuple[list[Share], int]:
         given_at="given_at",
         therapist=treating,
         resource="entry_id",
+        expires=True,
     )
     consents = _projection(
         referrals,
