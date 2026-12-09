@@ -21,15 +21,17 @@ async function renderProposal(panel, ownId, submit, excluded = null) {
   const consultation = h("textarea", { rows: 3, maxlength: 600, dir: "auto" });
   const specialty = h("select", {}, h("option", { value: "" }, "همهٔ تخصص‌ها"),
     Object.entries(SPECIALTIES).map(([value, name]) => h("option", { value }, name)));
+  const availability = h("input", { type: "checkbox", name: "available_soon" });
   const search = h("button", { class: "btn primary small", type: "submit" }, "جست‌وجوی درمانگر");
   const results = h("div", { class: "stack", "aria-live": "polite" });
   const form = h("form", { class: "stack" }, field("نام یا عنوان درمانگر", query),
-    field("تخصص", specialty), field("پرسش برای نظر دوم (اختیاری)", consultation,
+    field("تخصص", specialty), h("label", { class: "check" }, availability, "زمان آزاد در ۷ روز آینده"),
+    field("پرسش برای نظر دوم (اختیاری)", consultation,
       "برای پرسش‌های غیر فوری. مراجع قبل از اشتراک، متن پرسش را می‌بیند."),
     h("div", { class: "row" }, search, listLink()));
   panel.replaceChildren(h("h2", {}, excluded ? "انتخاب متخصص جایگزین" : "انتخاب درمانگر برای ارجاع"),
     h("p", { class: "muted" }, "مراجع خلاصه و نام گیرنده را پیش از دادن رضایت می‌بیند."), form, results);
-  let filter = { q: "", specialty: null };
+  let filter = { q: "", specialty: null, available_soon: false };
   let latest = 0;
 
   async function lookup(page) {
@@ -65,7 +67,7 @@ async function renderProposal(panel, ownId, submit, excluded = null) {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    filter = { q: query.value.trim(), specialty: specialty.value || null };
+    filter = { q: query.value.trim(), specialty: specialty.value || null, available_soon: availability.checked };
     busy(search, () => lookup(1));
   });
   await lookup(1);
