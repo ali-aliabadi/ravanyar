@@ -6,7 +6,6 @@ rules to `authorize` and nowhere else.
 """
 
 from dataclasses import dataclass
-from datetime import time, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -43,7 +42,7 @@ from core.models import (
     WorkshopCheckout,
     WorkshopRegistration,
 )
-from core.planner_dates import at_tehran_time, tehran_today
+from core.planner_dates import history_bounds
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
 REFERRAL_VERSION = "referral-draft-1"
@@ -498,11 +497,8 @@ def own_clinical_history(
     if purpose is not None:
         history = history.filter(purpose=purpose)
     if days is not None:
-        end = tehran_today() + timedelta(days=1)
-        history = history.filter(
-            at__gte=at_tehran_time(end - timedelta(days=days), time.min),
-            at__lt=at_tehran_time(end, time.min),
-        )
+        start, end = history_bounds(days)
+        history = history.filter(at__gte=start, at__lt=end)
     return history
 
 

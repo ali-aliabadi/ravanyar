@@ -84,7 +84,7 @@ def test_access_dates_use_tehran_midnight_and_combine_with_purpose(
         for phone in (owner_phone, therapist_phone, other_phone)
     ]
     today = tehran_today()
-    monkeypatch.setattr("core.access.tehran_today", lambda: today)
+    monkeypatch.setattr("core.planner_dates.tehran_today", lambda: today)
     limit = at_tehran_time(today - timedelta(days=6), time.min)
     now = at_tehran_time(today, time(12))
     for stamp, subject, purpose in (

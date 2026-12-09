@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from uuid import UUID
 
 import pytest
@@ -8,7 +8,8 @@ from django.utils import timezone
 
 from core import notes
 from core.access import REFERRAL_VERSION
-from core.models import AccessLog, Purpose, Referral, SessionNoteChange
+from core.models import AccessLog, Exercise, Purpose, Referral, SessionNote, SessionNoteChange
+from core.planner_dates import at_tehran_time, tehran_today
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 from core.tests.test_referrals_integration import referral_parties
@@ -56,6 +57,39 @@ def test_note_saves_preserve_the_confirmation_and_add_private_update_events(
     assert get(note, client).json()["summary"] == "یادداشت ساختگی 2"
     assert app.delete("/api/me", **bearer(client)).status_code == 204
     assert not SessionNoteChange.objects.filter(note_id=UUID(identity)).exists()
+
+
+def test_timeline_dates_use_tehran_midnight_and_each_event_time(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, identity = session(sign_in, 1890, timedelta(hours=-3))
+    outsider = sign_in(make_phone(1892))
+    now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    start = at_tehran_time(tehran_today() - timedelta(days=6), time.min)
+    earlier = start - timedelta(microseconds=1)
+    api = Client()
+    note = f"/api/bookings/{identity}/note"
+    assert post(f"{note}/manual", therapist, {"summary": "یادداشت نمونه"}).status_code == 204
+    SessionNote.objects.filter(pk=UUID(identity)).update(confirmed_at=earlier)
+    assert (
+        api.put(
+            note, {"summary": "اصلاح ساختگی"}, "application/json", **bearer(therapist)
+        ).status_code
+        == 204
+    )
+    for instant in (earlier, start):
+        exercise = post(f"/api/therapist/exercises/{identity}", therapist, {"text": "تمرین ساختگی"})
+        Exercise.objects.filter(pk=exercise.json()["id"]).update(created_at=instant)
+
+    recent = get(f"{PATH}?days=7", client)
+    assert recent["Cache-Control"] == "no-store"
+    assert [item["kind"] for item in recent.json()["items"]] == ["session_note_update", "exercise"]
+    assert get(f"{PATH}?days=7&kind=exercise", client).json()["count"] == 1
+    assert get(f"{PATH}?days=30&kind=exercise", client).json()["count"] == 2
+    assert get(f"{PATH}?days=90&kind=session_note", client).json()["count"] == 1
+    assert get(f"{PATH}?days=7", outsider).json() == {"items": [], "count": 0}
+    assert get(f"{PATH}?days=8", client).status_code == 422
 
 
 def test_care_timeline_lists_owned_metadata_and_pages_across_entry_types(
