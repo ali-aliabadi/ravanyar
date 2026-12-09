@@ -1,19 +1,58 @@
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
 from django.test import Client
 from django.utils import timezone
 
+from core import planner
 from core.crypto import blind_index
-from core.models import PersonalTask
+from core.models import Account, PersonalTask
+from core.planner_dates import at_tehran_time, tehran_today
 from core.tests.conftest import bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 PATH = "/api/me/planner/tasks"
 JSON = "application/json"
 TITLE = "کار ساختگی برای آزمون برنامه‌ریز"
+
+
+def test_recent_overdue_excludes_other_accounts_and_completed_items(
+    sign_in: Callable[..., str],
+) -> None:
+    phone, other_phone = make_phone(1815), make_phone(1816)
+    owner, other = bearer(sign_in(phone)), bearer(sign_in(other_phone))
+    account, outsider = [
+        Account.objects.get(phone_index=blind_index(number)) for number in (phone, other_phone)
+    ]
+    today = tehran_today()
+    previous = today - timedelta(days=1)
+    start = at_tehran_time(today - timedelta(days=9), time.min)
+    app = Client()
+    with patch.object(timezone, "now", return_value=start):
+        planner.create(account, "Outside", planner.Priority.NORMAL, today - timedelta(days=8))
+        boundary = planner.create(
+            account, "Boundary", planner.Priority.NORMAL, today - timedelta(days=7)
+        )
+        near = planner.create(account, "Near", planner.Priority.HIGH, previous)
+        planner.create(account, "Today", planner.Priority.NORMAL, today)
+        planner.create(account, "Undated", planner.Priority.NORMAL, None)
+        planner.create(outsider, "Other", planner.Priority.NORMAL, previous)
+        completed = [
+            planner.create(account, "Done", planner.Priority.NORMAL, previous) for _ in range(21)
+        ]
+    for identity in completed:
+        completion = app.put(f"{PATH}/{identity}/completion", {"complete": True}, JSON, **owner)
+        assert completion.status_code == 204
+    path = f"{PATH}/overdue"
+    response = app.get(path, **owner)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert [row["id"] for row in response.json()["items"]] == [str(boundary), str(near)]
+    assert response.json()["count"] == 2
+    assert [row["title"] for row in app.get(path, **other).json()["items"]] == ["Other"]
+    assert app.get(path).status_code == 401
 
 
 def test_private_tasks_and_week_filter(sign_in: Callable[..., str]) -> None:

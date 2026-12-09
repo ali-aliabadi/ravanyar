@@ -136,6 +136,21 @@ def has_tasks_due_today(owner: Account) -> bool:
     return any(not _unseal(grant, owner, task)["complete"] for task in tasks.iterator())
 
 
+def _dated_tasks(
+    owner: Account, tasks: QuerySet[PersonalTask], week: date
+) -> QuerySet[PersonalTask]:
+    start = week.toordinal()
+    end = min(start + 6, date.max.toordinal())
+    indices = [
+        _day_index(owner, date.fromordinal(day).isoformat()) for day in range(start, end + 1)
+    ]
+    return tasks.filter(day_index__in=indices).order_by(
+        Case(*(When(day_index=index, then=offset) for offset, index in enumerate(indices))),
+        "-created_at",
+        "-id",
+    )
+
+
 def page(
     owner: Account, number: int, week: date | None, *, day: date | None = None
 ) -> tuple[list[Entry], int]:
@@ -145,16 +160,7 @@ def page(
             raise BadDeadlineError
         tasks = tasks.filter(day_index=_day_index(owner, day.isoformat()))
     if week is not None:
-        start = week.toordinal()
-        end = min(start + 6, date.max.toordinal())
-        indices = [
-            _day_index(owner, date.fromordinal(day).isoformat()) for day in range(start, end + 1)
-        ]
-        tasks = tasks.filter(day_index__in=indices).order_by(
-            Case(*(When(day_index=index, then=offset) for offset, index in enumerate(indices))),
-            "-created_at",
-            "-id",
-        )
+        tasks = _dated_tasks(owner, tasks, week)
     else:
         tasks = tasks.order_by("-created_at", "-id")
     pagination = Paginator(tasks, 20)
@@ -165,6 +171,18 @@ def page(
     return [
         Entry(task.pk, series_id=task.series_id, **_unseal(grant, owner, task)) for task in selected
     ], pagination.count
+
+
+def overdue_page(owner: Account, number: int) -> tuple[list[Entry], int]:
+    tasks = _dated_tasks(owner, _owned(owner), tehran_today() - timedelta(days=7))
+    grant = authorize(owner, owner, Purpose.PLANNER)
+    unfinished = []
+    for task in tasks.iterator():
+        payload = _unseal(grant, owner, task)
+        if not payload["complete"]:
+            unfinished.append(Entry(task.pk, series_id=task.series_id, **payload))
+    pagination = Paginator(unfinished, 20)
+    return list(pagination.get_page(number)), pagination.count
 
 
 def _set_details(

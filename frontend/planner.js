@@ -115,6 +115,7 @@ async function renderPlanner(view) {
 
   let editing = null;
   const today = location.hash === "#planner/today";
+  const overdue = location.hash === "#planner/overdue";
   let week = location.hash === "#planner/week" ? currentWeek() : "";
   let page = 1;
   let latest = 0;
@@ -142,6 +143,7 @@ async function renderPlanner(view) {
     apply.disabled = true;
     updateDates(item ? item.due_on ?? "" : today ? tehranDay(Date.now()) : "");
     summary.textContent = item ? "ویرایش کار شخصی" : "افزودن کار شخصی";
+    editor.hidden = overdue && !item;
     editor.open = Boolean(item);
     if (item) title.focus();
   }
@@ -166,7 +168,10 @@ async function renderPlanner(view) {
     updateDates(due.value);
   });
   count.addEventListener("change", () => updateDates(due.value));
-  cancel.addEventListener("click", () => { setEditor(null); summary.focus(); });
+  cancel.addEventListener("click", () => {
+    setEditor(null);
+    (editor.hidden ? toolbar.querySelector('[aria-current="page"]') : summary)?.focus();
+  });
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -196,8 +201,11 @@ async function renderPlanner(view) {
       href: path, class: active ? "btn primary small" : "btn ghost small",
       "aria-current": active ? "page" : null,
     }, label);
-    toolbar.replaceChildren(mode("همهٔ کارها", "#planner", !week && !today),
-      mode("کارهای امروز", "#planner/today", today), mode("تقویم هفتگی", "#planner/week", Boolean(week)));
+    toolbar.replaceChildren(mode("همهٔ کارها", "#planner", !week && !today && !overdue),
+      mode("کارهای امروز", "#planner/today", today),
+      mode("سررسید گذشته", "#planner/overdue", overdue),
+      mode("تقویم هفتگی", "#planner/week", Boolean(week)));
+    if (overdue) toolbar.append(h("small", { class: "muted" }, "کارهای انجام‌نشدهٔ ۷ روز گذشته به وقت تهران"));
     if (week) {
       const step = (days, label) => h("button", { type: "button", class: "btn ghost small",
         onclick: (event) => changeWeek(shiftDay(week, days), event) }, label);
@@ -262,7 +270,7 @@ async function renderPlanner(view) {
     if (today) query.set("day", tehranDay(Date.now()));
     if (week) query.set("week", week);
     const [{ items, count }, agenda] = await Promise.all([
-      api("GET", `${PATH}?${query}`),
+      api("GET", `${overdue ? `${PATH}/overdue` : PATH}?${query}`),
       week ? api("GET", `/me/planner/agenda?week=${encodeURIComponent(week)}`) : null,
     ]);
     if (request !== latest || !panel.isConnected) return;
@@ -278,7 +286,8 @@ async function renderPlanner(view) {
     });
     listing.replaceChildren(...(agenda ? [agendaList(week, agenda)] : []),
       rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, today ? "کاری با مهلت امروز ثبت نشده است."
+      : h("p", { class: "muted" }, overdue ? "کار انجام‌نشده‌ای از ۷ روز گذشته باقی نمانده است."
+        : today ? "کاری با مهلت امروز ثبت نشده است."
         : week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
     h("div", { class: "row" }, number > 1 && go(number - 1, "صفحهٔ قبل"),
       number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")));
