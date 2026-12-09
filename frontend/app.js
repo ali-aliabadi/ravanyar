@@ -87,9 +87,9 @@ function show(name) {
   const trustedContact = $("urgent-help-trusted-contact");
   if (trustedContact) trustedContact.hidden = !signedIn || name === "consent" || me?.role !== "client";
   $("tabs").hidden = !(name === "account" || name === "view");
-  const inRoom = ["#bookings/call/", "#workshops/live/", "#guide/mentoring-requests/call/"]
+  const inRoom = ["#bookings/call/", "#slots/call/", "#workshops/live/", "#guide/mentoring-requests/call/"]
     .some((prefix) => location.hash.startsWith(prefix));
-  watchAppointmentReminder(name === "view" && me?.role === "client" && !inRoom);
+  watchAppointmentReminder(name === "view" && !inRoom ? me?.role : null);
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
   if (focus) focus.focus({ preventScroll: true });

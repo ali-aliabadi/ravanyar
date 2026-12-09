@@ -19,7 +19,7 @@ from core import sms
 from core.access import authorize, read_phone
 from core.booking import CLOSES, OPENS
 from core.errors import NotFoundError, SmsUnavailableError
-from core.models import Account, Booking, BookingStatus, Consent, Document, Purpose, Role
+from core.models import Account, Booking, BookingStatus, Consent, Document, Purpose, Review, Role
 from core.verification import require_role
 
 AHEAD = timedelta(hours=24)
@@ -38,21 +38,23 @@ class AppointmentReminder:
     closes_at: datetime
 
 
-def next_in_app(client: Account) -> AppointmentReminder | None:
-    require_role(client, Role.CLIENT)
-    next_row = (
-        Booking.objects.filter(
-            client=client,
-            client__is_active=True,
-            status=BookingStatus.BOOKED,
-            slot__therapist__is_active=True,
-            slot__withdrawn_at__isnull=True,
-            slot__start_at__gt=timezone.now() - CLOSES,
-        )
-        .order_by("slot__start_at", "pk")
-        .values_list("pk", "slot__start_at")
-        .first()
+def next_in_app(actor: Account) -> AppointmentReminder | None:
+    eligible = Booking.objects.filter(
+        client__is_active=True,
+        status=BookingStatus.BOOKED,
+        slot__therapist__is_active=True,
+        slot__withdrawn_at__isnull=True,
+        slot__start_at__gt=timezone.now() - CLOSES,
     )
+    if actor.role == Role.THERAPIST:
+        eligible = eligible.filter(
+            slot__therapist=actor,
+            slot__therapist__therapist_profile__status=Review.APPROVED,
+        )
+    else:
+        require_role(actor, Role.CLIENT)
+        eligible = eligible.filter(client=actor)
+    next_row = eligible.order_by("slot__start_at", "pk").values_list("pk", "slot__start_at").first()
     if next_row is None:
         return None
     identity, start = next_row
