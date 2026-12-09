@@ -59,6 +59,10 @@ payment reconciliation workflow. Enable new appointment checkout with
 Set the flag back to `0` to stop new checkouts. Keep the same merchant ID so existing
 payments remain verifiable.
 
+Marketplace checkout uses `ZARINPAL_LIVE_MARKETPLACE_CHECKOUT`. Keep it at `0` while
+marketplace fulfillment and reconciliation are unconfigured. Buyers can still verify an
+existing live receipt with the same merchant while new checkout is disabled.
+
 ## Calls and AI summaries (SPEC-0005)
 
 - **Firewall:** open TCP 7881, UDP 7882 and UDP 3478 to the world. Port 7880 stays on

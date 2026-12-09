@@ -49,11 +49,13 @@ def test_marketplace_sandbox_checks_current_offer_and_stores_private_verified_re
     calls: list[tuple[int, str]] = []
     verifies: list[tuple[int, str]] = []
 
-    def authorize(amount: int, callback: str) -> str:
+    def authorize(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
+        assert mode == zarinpal.Mode.SANDBOX
         calls.append((amount, callback))
         return AUTHORITY
 
-    def verify(amount: int, authority: str) -> str | None:
+    def verify(amount: int, authority: str, *, mode: zarinpal.Mode) -> str | None:
+        assert mode == zarinpal.Mode.SANDBOX
         verifies.append((amount, authority))
         return REFERENCE if len(verifies) > 1 else None
 
@@ -111,8 +113,8 @@ def test_marketplace_delivery_is_scoped_and_preserves_progress(
         title="کتاب ساختگی", kind="book", price_rial=PRICE, published_at=timezone.now()
     )
     draft = draft_for(buyer, product)
-    monkeypatch.setattr(zarinpal, "request_payment", lambda *_: AUTHORITY)
-    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_: REFERENCE)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_, **_kwargs: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_, **_kwargs: REFERENCE)
     identity = post(f"{DRAFTS}/{draft}/sandbox", buyer).json()["id"]
     receipt = f"{PAYMENTS}/{identity}"
     queue = "/api/admin/marketplace-delivery"
@@ -161,15 +163,15 @@ def test_marketplace_sandbox_retries_failed_issuance_and_reviews_invalid_offer(
     draft = draft_for(buyer, product)
     start = f"{DRAFTS}/{draft}/sandbox"
 
-    def unavailable(amount: int, callback: str) -> str:
+    def unavailable(amount: int, callback: str, *, mode: zarinpal.Mode) -> str:
         raise PaymentUnavailableError
 
     monkeypatch.setattr(zarinpal, "request_payment", unavailable)
     assert post(start, buyer).status_code == 503
     row = CatalogOrderSandboxPayment.objects.get(draft_id=draft)
     assert row.status == "failed" and row.authority_ct is None
-    monkeypatch.setattr(zarinpal, "request_payment", lambda *_: AUTHORITY)
-    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_: REFERENCE)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_, **_kwargs: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_, **_kwargs: REFERENCE)
     assert post(start, buyer).json()["id"] == str(row.pk)
     if late:
         CatalogOrderSandboxPayment.objects.filter(pk=row.pk).update(
@@ -197,8 +199,8 @@ def test_marketplace_payment_review_is_metadata_only_and_retriable(
         title="کتاب ساختگی", kind="book", price_rial=PRICE, published_at=timezone.now()
     )
     draft = draft_for(buyer, product)
-    monkeypatch.setattr(zarinpal, "request_payment", lambda *_: AUTHORITY)
-    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_: REFERENCE)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_, **_kwargs: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_, **_kwargs: REFERENCE)
     identity = post(f"{DRAFTS}/{draft}/sandbox", buyer).json()["id"]
     path = f"{PAYMENTS}/{identity}"
     queue = "/api/admin/marketplace-payment-reviews"

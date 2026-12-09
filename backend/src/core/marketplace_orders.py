@@ -10,7 +10,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import marketplace_cart
+from core import marketplace_cart, zarinpal
 from core.access import authorize, seal, unseal
 from core.crypto import aad
 from core.errors import NotFoundError, WrongStateError
@@ -107,12 +107,30 @@ def open_draft(client: Account, identity: UUID) -> dict[str, object]:
             and (payment.expires_at > timezone.now() or payment.authority_ct is None)
         )
     )
+    payment_mode = zarinpal.Mode(payment.gateway_mode) if payment is not None else None
+    can_start_live = (
+        can_start
+        and zarinpal.marketplace_mode() == zarinpal.Mode.LIVE
+        and (
+            payment is None
+            or (
+                payment_mode == zarinpal.Mode.LIVE
+                and zarinpal.can_verify(payment_mode, payment.gateway_account_index)
+            )
+        )
+    )
     return {
         **snapshot(client, draft),
         "id": draft.pk,
         "created_at": draft.created_at,
-        "sandbox_payment_id": payment.pk if payment is not None else None,
-        "sandbox_can_start": can_start,
+        "sandbox_payment_id": payment.pk
+        if payment is not None and payment_mode == zarinpal.Mode.SANDBOX
+        else None,
+        "sandbox_can_start": can_start and payment_mode != zarinpal.Mode.LIVE,
+        "live_payment_id": payment.pk
+        if payment is not None and payment_mode == zarinpal.Mode.LIVE
+        else None,
+        "live_can_start": can_start_live,
         "can_delete": payment is None or payment.status == OrderPaymentStatus.FAILED,
     }
 

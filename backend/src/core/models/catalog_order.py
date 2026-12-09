@@ -42,6 +42,8 @@ class CatalogOrderSandboxPayment(models.Model):
     reviewed_at = models.DateTimeField(null=True)
     dispatched_at = models.DateTimeField(null=True)
     delivered_at = models.DateTimeField(null=True)
+    gateway_mode = models.CharField(max_length=8, default="sandbox")
+    gateway_account_index = models.CharField(max_length=64, blank=True, default="")
     authority_ct = models.BinaryField(null=True)
     authority_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     reference_ct = models.BinaryField(null=True)

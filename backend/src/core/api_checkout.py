@@ -94,12 +94,14 @@ def live_return(
     status: str | None = None,
     learning_checkout: UUID | None = None,
     workshop_checkout: UUID | None = None,
+    marketplace_checkout: UUID | None = None,
 ) -> HttpResponse:
     destination = "/#bookings"
     routes = (
         (checkout, "/#bookings/checkout"),
         (learning_checkout, "/#marketplace/learning-packs/purchases"),
         (workshop_checkout, "/#workshops/payments"),
+        (marketplace_checkout, "/#marketplace/orders/live-payment"),
     )
     links = [(identity, path) for identity, path in routes if identity is not None]
     if len(links) == 1 and zarinpal.live_enabled():

@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from core import marketplace_delivery, marketplace_orders, marketplace_sandbox, zarinpal
 from core.api_marketplace import CartQuoteLine
@@ -18,6 +18,10 @@ router = Router()
 
 class MarketplaceOrderDraftIn(Schema):
     revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class AcceptLiveAmount(Schema):
+    expected_amount: Annotated[int, Field(strict=True, ge=zarinpal.MIN_AMOUNT)]
 
 
 class DraftId(Schema):
@@ -34,6 +38,8 @@ class DraftOut(DraftDate):
     sandbox_payment_id: UUID | None
     sandbox_can_start: bool
     can_delete: bool
+    live_payment_id: UUID | None = None
+    live_can_start: bool = False
 
 
 class SandboxStart(Schema):
@@ -68,6 +74,7 @@ class DeliveryIn(Schema):
 class MarketplacePaymentReview(Schema):
     id: UUID
     verified_at: datetime
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 @router.get("/me/marketplace-orders", response=list[DraftDate])
@@ -86,7 +93,7 @@ def create(
     return Status(201, DraftId(id=identity))
 
 
-@router.get("/me/marketplace-orders/{identity}", response=DraftOut)
+@router.get("/me/marketplace-orders/{identity}", response=DraftOut, exclude_defaults=True)
 def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> DraftOut:
     response["Cache-Control"] = "no-store"
     snapshot = marketplace_orders.open_draft(current(request).account, identity)
@@ -108,6 +115,23 @@ def start_sandbox(
     payment, amount, authority = marketplace_sandbox.start(current(request).account, identity)
     return Status(
         201, SandboxStart(id=payment, amount=amount, payment_url=zarinpal.payment_url(authority))
+    )
+
+
+@router.post("/me/marketplace-orders/{identity}/checkout", response={201: SandboxStart})
+def start_live(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: AcceptLiveAmount
+) -> Status[SandboxStart]:
+    response["Cache-Control"] = "no-store"
+    mode = zarinpal.Mode.LIVE
+    payment, amount, authority = marketplace_sandbox.start(
+        current(request).account, identity, mode=mode, expected_amount=payload.expected_amount
+    )
+    return Status(
+        201,
+        SandboxStart(
+            id=payment, amount=amount, payment_url=zarinpal.payment_url(authority, mode=mode)
+        ),
     )
 
 
@@ -133,7 +157,31 @@ def verify_sandbox(
     return marketplace_sandbox.receipt(current(request).account, identity, verify=True)
 
 
-@router.get("/admin/marketplace-payment-reviews", response=list[MarketplacePaymentReview])
+@router.get("/me/marketplace-payments/{identity}", response=SandboxReceipt, exclude_defaults=True)
+def live_receipt(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> marketplace_sandbox.Receipt:
+    response["Cache-Control"] = "no-store"
+    return marketplace_sandbox.receipt(current(request).account, identity, mode=zarinpal.Mode.LIVE)
+
+
+@router.post(
+    "/me/marketplace-payments/{identity}/verify", response=SandboxReceipt, exclude_defaults=True
+)
+def verify_live(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> marketplace_sandbox.Receipt:
+    response["Cache-Control"] = "no-store"
+    return marketplace_sandbox.receipt(
+        current(request).account, identity, verify=True, mode=zarinpal.Mode.LIVE
+    )
+
+
+@router.get(
+    "/admin/marketplace-payment-reviews",
+    response=list[MarketplacePaymentReview],
+    exclude_defaults=True,
+)
 @paginate(PageNumberPagination, page_size=20)
 def payment_reviews(
     request: HttpRequest, response: HttpResponse

@@ -1,11 +1,9 @@
-"""Verify encrypted marketplace drafts through the pre-launch sandbox."""
+"""Verify encrypted marketplace drafts with the selected ZarinPal gateway."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
 from uuid import UUID
 
-from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 from django.db.models.functions import Coalesce
@@ -70,21 +68,35 @@ def _owned(client: Account, identity: UUID) -> CatalogOrderSandboxPayment:
 
 
 @transaction.atomic
-def _reserve(client: Account, identity: UUID) -> tuple[CatalogOrderSandboxPayment, int, bool]:
+def _reserve(
+    client: Account, identity: UUID, mode: zarinpal.Mode, expected_amount: int | None
+) -> tuple[CatalogOrderSandboxPayment, int, bool]:
     owner = marketplace_orders.lock_owner(client)
     draft = marketplace_orders.owned_draft(owner, identity)
     snapshot = marketplace_orders.snapshot(owner, draft)
     amount = snapshot["subtotal_rial"]
-    if amount < zarinpal.MIN_AMOUNT or not _listed(snapshot):
+    if (
+        amount < zarinpal.MIN_AMOUNT
+        or (mode == zarinpal.Mode.LIVE and amount != expected_amount)
+        or not _listed(snapshot)
+    ):
         raise WrongStateError
     now = timezone.now()
     row = CatalogOrderSandboxPayment.objects.filter(draft=draft).first()
+    gateway_account = zarinpal.account_fingerprint(mode)
     if row is None:
         return (
-            CatalogOrderSandboxPayment.objects.create(draft=draft, expires_at=now + HOLD),
+            CatalogOrderSandboxPayment.objects.create(
+                draft=draft,
+                expires_at=now + HOLD,
+                gateway_mode=mode,
+                gateway_account_index=gateway_account,
+            ),
             amount,
             True,
         )
+    if row.gateway_mode != mode or row.gateway_account_index != gateway_account:
+        raise WrongStateError
     if row.status == OrderPaymentStatus.PENDING and row.expires_at > now:
         if row.authority_ct is None:
             raise WrongStateError
@@ -114,23 +126,29 @@ def _record_authority(client: Account, row: CatalogOrderSandboxPayment, authorit
     owner = marketplace_orders.lock_owner(client)
     updated = CatalogOrderSandboxPayment.objects.filter(**_issuing(row)).update(
         authority_ct=seal(owner, _location(row, "authority"), authority.encode()),
-        authority_index=blind_index(f"marketplace-sandbox:authority:{authority}"),
+        authority_index=blind_index(f"marketplace-{row.gateway_mode}:authority:{authority}"),
     )
     if not updated:
         raise WrongStateError
 
 
-def start(client: Account, identity: UUID) -> tuple[UUID, int, str]:
+def start(
+    client: Account,
+    identity: UUID,
+    *,
+    mode: zarinpal.Mode = zarinpal.Mode.SANDBOX,
+    expected_amount: int | None = None,
+) -> tuple[UUID, int, str]:
     require_role(client, Role.CLIENT)
-    if not zarinpal.enabled():
+    if zarinpal.marketplace_mode() != mode:
         raise WrongStateError
-    row, amount, fresh = _reserve(client, identity)
+    row, amount, fresh = _reserve(client, identity, mode, expected_amount)
     if not fresh:
         assert row.authority_ct is not None
         return row.pk, amount, _read(client, row, "authority", bytes(row.authority_ct))
-    callback = f"{settings.ZARINPAL_RETURN_URL}?{urlencode({'marketplace_checkout': row.pk})}"
+    callback = zarinpal.return_url(mode, "marketplace_checkout", row.pk)
     try:
-        authority = zarinpal.request_payment(amount, callback)
+        authority = zarinpal.request_payment(amount, callback, mode=mode)
         _record_authority(client, row, authority)
     except (PaymentUnavailableError, IntegrityError) as error:
         CatalogOrderSandboxPayment.objects.filter(**_issuing(row)).update(
@@ -150,7 +168,7 @@ def _finalize(
         return row
     now = timezone.now()
     row.reference_ct = seal(owner, _location(row, "reference"), reference.encode())
-    row.reference_index = blind_index(f"marketplace-sandbox:reference:{reference}")
+    row.reference_index = blind_index(f"marketplace-{row.gateway_mode}:reference:{reference}")
     row.verified_at = now
     row.status = (
         OrderPaymentStatus.VERIFIED
@@ -161,15 +179,23 @@ def _finalize(
     return row
 
 
-def receipt(client: Account, identity: UUID, *, verify: bool = False) -> Receipt:
+def receipt(
+    client: Account,
+    identity: UUID,
+    *,
+    verify: bool = False,
+    mode: zarinpal.Mode = zarinpal.Mode.SANDBOX,
+) -> Receipt:
     row = _owned(client, identity)
+    if row.gateway_mode != mode:
+        raise NotFoundError
     snapshot = marketplace_orders.snapshot(client, row.draft)
     amount = snapshot["subtotal_rial"]
-    if verify and not zarinpal.enabled():
+    if verify and not zarinpal.can_verify(mode, row.gateway_account_index):
         raise WrongStateError
     if verify and row.status == OrderPaymentStatus.PENDING and row.authority_ct is not None:
         authority = _read(client, row, "authority", bytes(row.authority_ct))
-        verified = zarinpal.verify_payment(amount, authority)
+        verified = zarinpal.verify_payment(amount, authority, mode=mode)
         if verified is not None:
             try:
                 row = _finalize(client, identity, snapshot, verified)
@@ -202,7 +228,7 @@ def review_queue(admin: Account) -> QuerySet[CatalogOrderSandboxPayment]:
     return (
         _unmatched()
         .filter(reviewed_at=None)
-        .only("id", "verified_at")
+        .only("id", "verified_at", "gateway_mode")
         .order_by("verified_at", "id")
     )
 

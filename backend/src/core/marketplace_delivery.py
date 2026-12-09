@@ -7,6 +7,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from core import zarinpal
 from core.errors import NotFoundError, WrongStateError
 from core.models import Account, CatalogOrderSandboxPayment, OrderPaymentStatus, Role
 from core.verification import require_role
@@ -17,6 +18,7 @@ type Stage = Literal["dispatched", "delivered"]
 def _verified() -> QuerySet[CatalogOrderSandboxPayment]:
     return CatalogOrderSandboxPayment.objects.filter(
         status=OrderPaymentStatus.VERIFIED,
+        gateway_mode=zarinpal.Mode.SANDBOX,
         verified_at__isnull=False,
         draft__client__is_active=True,
     )
