@@ -82,6 +82,21 @@ const CHECKS = [
       ]],
     ],
   },
+  {
+    module: "inclusive-play", edition: "inclusive-play-1", title: "سنجش آمادگی بازی فراگیر", optional: true,
+    questions: [
+      ["کودکی می‌خواهد اول ببیند بازی چطور انجام می‌شود. کدام پاسخ به او فرصت می‌دهد؟", [
+        "از او بخواهیم هم‌زمان با بقیه شروع کند.",
+        "یک دور کوتاه نشان بدهیم و اجازه بدهیم بعد از تماشا تصمیم بگیرد.",
+        "همان توضیح را با صدای بلندتر تکرار کنیم.",
+      ]],
+      ["چه چیزی در کنار توضیح شفاهی، راه دیگری برای فهمیدن مراحل به گروه می‌دهد؟", [
+        "کوتاه‌تر کردن زمان آماده شدن گروه.",
+        "تکرار توضیح بدون نشان دادن وسایل.",
+        "نمایش کار با وسایل یا استفاده از کارت تصویری.",
+      ]],
+    ],
+  },
 ];
 
 function activity(item) {
@@ -139,7 +154,8 @@ function learningCheck(item, initial, updateRecordLink) {
   } }, fields.map(({ node }) => node),
   h("p", { class: "muted" }, "هنگام پاسخ درست به همهٔ پرسش‌ها، تاریخ تکمیل خصوصی در حساب شما ذخیره می‌شود."),
   h("div", { class: "row" }, submit, clear), score);
-  return h("details", { class: "card" }, h("summary", {}, item.title), status, form);
+  return h("details", { class: "card" }, h("summary", {}, item.title),
+    item.optional && h("small", { class: "muted" }, "اختیاری"), status, form);
 }
 
 export async function renderChildCentreTraining(view) {
@@ -157,7 +173,7 @@ export async function renderChildCentreTraining(view) {
   function updateRecordLink(module, done) {
     if (done) completed.add(module);
     else completed.delete(module);
-    certificate.hidden = completed.size !== CHECKS.length;
+    certificate.hidden = !CHECKS.every((item) => item.optional || completed.has(item.module));
   }
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین کارکنان مراکز کودک"),
     h("p", {}, "موقعیت‌های ساختگی برای تمرین گفت‌وگو، حفاظت از حریم خصوصی و مشارکت در بازی."),
