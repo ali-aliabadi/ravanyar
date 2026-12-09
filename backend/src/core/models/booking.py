@@ -140,3 +140,13 @@ class SessionNote(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class SessionNoteChange(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    note = models.ForeignKey(SessionNote, on_delete=models.CASCADE, related_name="changes")
+    previous_at = models.DateTimeField()
+    changed_at = models.DateTimeField()
+
+    def __str__(self) -> str:
+        return str(self.pk)

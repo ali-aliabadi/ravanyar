@@ -26,6 +26,7 @@ from core.models import (
     Review,
     Role,
     SessionNote,
+    SessionNoteChange,
     VideoRoom,
 )
 from core.verification import require_role
@@ -191,6 +192,7 @@ def confirm(
 def _confirm_summary(
     note: SessionNote, client: Account, summary: str, follow_up: str | None
 ) -> None:
+    previous = note.confirmed_at if note.status == NoteStatus.CONFIRMED else None
     note.summary_ct = seal(client, _where(note.pk, "summary"), summary.encode())
     note.transcript_ct = []
     note.status, note.confirmed_at = NoteStatus.CONFIRMED, timezone.now()
@@ -201,6 +203,10 @@ def _confirm_summary(
         )
         fields.append("follow_up_ct")
     note.save(update_fields=fields)
+    if previous is not None:
+        SessionNoteChange.objects.create(
+            note=note, previous_at=previous, changed_at=note.confirmed_at
+        )
 
 
 def _manual_appointments(therapist: Account) -> QuerySet[Booking]:
