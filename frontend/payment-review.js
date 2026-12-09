@@ -47,7 +47,7 @@ async function renderReviews(view) {
       return h("li", {}, h("div", { class: "meta" },
         path === APPOINTMENTS && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
         detailPath && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
-        item.refund_requested_at && h("small", {}, "درخواست بررسی بازپرداخت نوبت لغوشده"),
+        item.refund_requested_at && h("small", {}, "درخواست بررسی بازپرداخت رزرو لغوشده"),
         item.verified_at && h("small", {}, faDateTime(item.verified_at)),
         h("code", { dir: "ltr" }, item.id)),
       !live ? button : item.can_reconcile

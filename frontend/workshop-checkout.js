@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination } from "./lib.js";
+import { refundReview } from "./payment-receipts.js";
 
 const PATH = "/me/workshop-checkouts";
 export const WORKSHOP_CHECKOUTS = "#workshops/payments";
@@ -45,15 +46,20 @@ export async function renderWorkshopCheckouts(view, identity, { sandbox, liveVer
     async function verify() {
       show(await api("POST", `${path}/verify`));
     }
+    async function reload() {
+      show(await api("GET", path));
+    }
     function show(receipt, cancelled = false) {
       if (!panel.isConnected) return;
       panel.replaceChildren(
         !isLive(receipt) && h("small", { class: "muted" }, "پرداخت آزمایشی"),
         cancelled && receipt.status === "pending" && h("p", {}, "پرداخت در درگاه کامل نشد. اگر پرداخت کرده‌اید، وضعیت را بررسی کنید."),
-        h("p", { role: "status" }, receipt.reviewed_at ? "بررسی پرداخت ثبت شد" : STATUS[receipt.status]),
+        h("p", { role: "status" }, receipt.status === "review" && receipt.reviewed_at
+          ? "بررسی پرداخت ثبت شد" : STATUS[receipt.status]),
         h("p", {}, `${fa(receipt.amount)} ریال`),
         receipt.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
         receipt.seat_cancelled_at && h("p", {}, `رزرو صندلی در ${faDateTime(receipt.seat_cancelled_at)} لغو شد.`),
+        receipt.refund_review && refundReview(path, receipt.refund_review, reload),
         receipt.status === "pending" && h("p", {}, `مهلت نگهداری صندلی ${faDateTime(receipt.expires_at)}`),
         canVerify(receipt) && h("button", { class: "btn ghost small", type: "button",
           onclick: (event) => busy(event.currentTarget, verify) }, "بررسی دوبارهٔ پرداخت"),

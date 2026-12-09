@@ -337,3 +337,56 @@ def test_workshop_reconciliation_exposes_live_reference_only_while_open(
     assert get(queue, admin).json()["items"] == []
     assert get(receipt, buyer).json()["reference"] == REFERENCE
     assert not WorkshopRegistration.objects.exists()
+
+
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID=MERCHANT,
+    ZARINPAL_LIVE_RETURN_URL=f"{RETURN}api/payments/zarinpal/return",
+    ZARINPAL_LIVE_WORKSHOP_CHECKOUT=True,
+)
+def test_voluntary_workshop_refund_review_scopes_staff_access(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, buyer, other, _, quote = listing(sign_in)
+    admin_phone = make_phone(907)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *args, mode: "A" + "r" * 35)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *args, mode: REFERENCE)
+    identity = post(PATH, buyer, quote).json()["id"]
+    receipt = f"{PATH}/{identity}"
+    request = f"{receipt}/refund-review"
+    queue = "/api/admin/workshop-payment-reviews"
+    reference = f"{queue}/{identity}/reference"
+    acceptance = {"version": WorkshopCheckout.REFUND_REVIEW_VERSION}
+    assert post(f"{receipt}/verify", buyer).json()["status"] == "booked"
+    assert post(request, buyer, acceptance).status_code == 404
+    app = Client()
+    action = f"{BROWSE}/{quote['workshop_id']}/registration"
+    assert app.delete(action, **bearer(buyer)).status_code == 204
+    assert get(reference, admin).status_code == 404
+    assert get(queue, admin).json()["items"] == []
+    assert post(request, other, acceptance).status_code == 404
+    assert post(request, buyer, {"version": "old"}).status_code == 422
+    assert post(request, buyer, acceptance).status_code == 204
+    requested = get(receipt, buyer).json()["refund_review"]["requested_at"]
+    assert requested and post(request, buyer, acceptance).status_code == 204
+    (item,) = get(queue, admin).json()["items"]
+    assert item["refund_requested_at"] == requested and item["can_reconcile"] is True
+    assert get(reference, buyer).status_code == 403
+    assert get(reference, admin).json()["reference"] == REFERENCE
+    assert app.delete(request, **bearer(buyer)).status_code == 204
+    assert get(reference, admin).status_code == 404
+    assert post(f"{queue}/{identity}", admin).status_code == 404
+    assert get(receipt, buyer).json()["refund_review"]["requested_at"] is None
+    assert post(request, buyer, acceptance).status_code == 204
+    assert post(f"{queue}/{identity}", admin).status_code == 204
+    assert get(reference, admin).status_code == 404
+    assert get(queue, admin).json()["items"] == []
+    assert app.delete(request, **bearer(buyer)).status_code == 409
+    reviewed = get(receipt, buyer).json()
+    assert reviewed["refund_review"]["reviewed_at"] and reviewed["status"] == "booked"
+    assert reviewed["reference"] == REFERENCE and reviewed["seat_cancelled_at"]
+    assert WorkshopRegistration.objects.get().cancelled_at is not None

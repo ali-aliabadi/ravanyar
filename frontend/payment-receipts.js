@@ -39,7 +39,7 @@ export async function renderPaymentReceipts(view, id) {
         "باز کردن رسید")));
 }
 
-function refundReview(path, state, reload) {
+export function refundReview(path, state, reload) {
   if (state.reviewed_at) return h("p", { role: "status" },
     `بررسی درخواست بازپرداخت ثبت شد. ${faDateTime(state.reviewed_at)}`);
   const pending = Boolean(state.requested_at);

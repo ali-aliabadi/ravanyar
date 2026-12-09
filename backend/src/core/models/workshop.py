@@ -128,6 +128,8 @@ class WorkshopRegistration(models.Model):
 
 
 class WorkshopCheckout(models.Model):
+    REFUND_REVIEW_VERSION = "workshop-refund-review-1"
+
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     client = models.ForeignKey(Account, on_delete=models.CASCADE)
     workshop = models.ForeignKey(Workshop, on_delete=models.SET_NULL, null=True)
@@ -149,6 +151,8 @@ class WorkshopCheckout(models.Model):
     reviewed_at = models.DateTimeField(null=True)
     reviewed_by = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="+", null=True)
     seat_cancelled_at = models.DateTimeField(null=True)
+    refund_requested_at = models.DateTimeField(null=True)
+    refund_review_version = models.CharField(max_length=32, blank=True, default="")
     amount_ct = models.BinaryField()
     authority_ct = models.BinaryField(null=True)
     reference_ct = models.BinaryField(null=True)

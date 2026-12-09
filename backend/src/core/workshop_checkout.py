@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from core import workshop_registration, workshops, zarinpal
+from core import workshop_payment_reviews, workshop_registration, workshops, zarinpal
 from core.access import authorize, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import (
@@ -42,6 +42,7 @@ class Receipt:
     reviewed_at: datetime | None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
     seat_cancelled_at: datetime | None = None
+    refund_review: workshop_payment_reviews.RefundReview | None = None
 
 
 def _active_buyer(identity: UUID) -> Account:
@@ -207,6 +208,7 @@ def _receipt(row: WorkshopCheckout, amount: int) -> Receipt:
         row.reviewed_at,
         zarinpal.Mode(row.gateway_mode),
         row.seat_cancelled_at,
+        workshop_payment_reviews.refund_review(row),
     )
 
 
