@@ -4,7 +4,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import editorial_resources, reading_progress, resources
+from core import academic_progress, editorial_resources, reading_progress, resources
 from core.auth import current
 from core.reading_progress import Feedback
 from core.resources import Resource, ResourceId, Topic
@@ -18,6 +18,10 @@ class Topics(Schema):
 
 class Progress(Schema):
     items: dict[ResourceId, Feedback | None]
+
+
+class AcademicStudyMark(Schema):
+    studied: StrictBool
 
 
 class DismissalChange(Schema):
@@ -116,6 +120,26 @@ def set_dismissal(
 def progress(request: HttpRequest, response: HttpResponse) -> Progress:
     response["Cache-Control"] = "no-store"
     return Progress(items=reading_progress.get(current(request).account))
+
+
+@router.get("/me/academic-study-progress", response=list[academic_progress.Material])
+def academic_study(
+    request: HttpRequest, response: HttpResponse
+) -> list[academic_progress.Material]:
+    response["Cache-Control"] = "no-store"
+    return academic_progress.studied(current(request).account)
+
+
+@router.put("/me/academic-study-progress/{material}", response={204: None})
+def set_academic_study(
+    request: HttpRequest,
+    response: HttpResponse,
+    material: academic_progress.Material,
+    payload: AcademicStudyMark,
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    academic_progress.set_studied(current(request).account, material, payload.studied)
+    return Status(204, None)
 
 
 @router.put("/me/explore-progress/{resource_id}", response={204: None})

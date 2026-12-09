@@ -215,6 +215,7 @@ def delete_account(account: Account) -> None:
             explore_topics_ct=None,
             explore_dismissals_ct=None,
             reading_progress_ct=None,
+            academic_study_ct=None,
             record_profile_ct=None,
             trusted_contact_ct=None,
             marketplace_cart_ct=None,

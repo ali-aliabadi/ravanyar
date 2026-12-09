@@ -28,6 +28,7 @@ class Account(AbstractBaseUser):
     explore_topics_ct = models.BinaryField(null=True)
     explore_dismissals_ct = models.BinaryField(null=True)
     reading_progress_ct = models.BinaryField(null=True)
+    academic_study_ct = models.BinaryField(null=True)
     record_profile_ct = models.BinaryField(null=True)
     trusted_contact_ct = models.BinaryField(null=True)
     marketplace_cart_ct = models.BinaryField(null=True)
