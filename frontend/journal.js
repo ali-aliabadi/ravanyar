@@ -15,7 +15,7 @@ function categorySelect(empty, selected = "") {
       h("option", { value, selected: value === selected }, label)));
 }
 
-function activityPanel() {
+function activityPanel(openCategory) {
   const summary = h("summary", {}, "روند دسته‌های یادداشت");
   const content = h("div", { class: "stack", "aria-live": "polite" });
   const panel = h("details", { class: "card" }, summary, content);
@@ -27,6 +27,15 @@ function activityPanel() {
     if (!panel.isConnected || !panel.open || request !== latest) return;
     const refresh = h("button", { class: "btn ghost small", type: "button",
       onclick: () => busy(refresh, load) }, "بازخوانی روند");
+    const recurring = Object.entries(CATEGORIES).flatMap(([category, label]) => {
+      const counts = windows.map((window) => window.categories[category]);
+      const weeks = counts.filter((count) => count > 0).length;
+      if (weeks < 2) return [];
+      const total = counts.reduce((sum, count) => sum + count, 0);
+      return [h("li", {}, h("button", { class: "btn ghost small", type: "button",
+        onclick: () => openCategory(category) }, label),
+      h("small", { class: "muted" }, `${fa(total)} یادداشت در ${fa(weeks)} هفته`))];
+    });
     const periods = windows.map((window) => {
       const counts = Object.entries(CATEGORIES).map(([category, label]) => [label, window.categories[category]]);
       counts.push(["بدون دسته", window.uncategorized]);
@@ -37,6 +46,8 @@ function activityPanel() {
           h("li", {}, `${label} · ${fa(count)} یادداشت`))) : h("small", {}, "یادداشتی ثبت نشده است."));
     });
     content.replaceChildren(h("p", {}, "تعداد یادداشت‌ها بر اساس دسته‌هایی که در ۲۸ روز اخیر انتخاب کرده‌اید."),
+      ...(recurring.length ? [h("section", { class: "stack" }, h("h3", {}, "دسته‌های ثبت‌شده در چند هفته"),
+        h("ul", { class: "docs" }, recurring))] : []),
       h("ul", { class: "docs" }, periods), h("div", {}, refresh));
   }
 
@@ -223,10 +234,17 @@ async function renderJournal(view) {
     return showPage(1);
   }
 
-  filter.addEventListener("change", () => {
+  function showCategoryPage() {
     list.replaceChildren();
-    busy(filter, () => showPage(1));
-  });
+    return busy(filter, () => showPage(1));
+  }
+  filter.addEventListener("change", showCategoryPage);
+
+  async function openCategory(value) {
+    filter.value = value;
+    await showCategoryPage();
+    if (filter.isConnected) filter.focus();
+  }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -242,7 +260,7 @@ async function renderJournal(view) {
   });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "دفترچهٔ خصوصی"),
     h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید.")),
-    mood.panel, form, calendarReminder(), activityPanel(), panel);
+    mood.panel, form, calendarReminder(), activityPanel(openCategory), panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!availability?.enabled || !active || !panel.isConnected) return;
     voice = voiceComposer(showLatest);
