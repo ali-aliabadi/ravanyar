@@ -32,6 +32,11 @@ def tehran_date(instant: datetime) -> date:
     return timezone.localdate(instant, _TEHRAN)
 
 
+def history_bounds(days: int) -> tuple[datetime, datetime]:
+    end = tehran_today() + timedelta(days=1)
+    return at_tehran_time(end - timedelta(days=days), time.min), at_tehran_time(end, time.min)
+
+
 def validate_deadline(due_on: date | None) -> None:
     if due_on is not None:
         today = tehran_today()

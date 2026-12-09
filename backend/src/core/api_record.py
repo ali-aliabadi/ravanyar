@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from django.db.models import QuerySet
@@ -186,9 +186,12 @@ def timeline(
     response: HttpResponse,
     page: Page = 1,
     kind: record_timeline.Kind | None = None,
+    days: Literal["7", "30", "90"] | None = None,
 ) -> TimelinePage:
     response["Cache-Control"] = "no-store"
-    items, count = record_timeline.for_client(current(request).account, page, kind)
+    items, count = record_timeline.for_client(
+        current(request).account, page, kind, days=int(days) if days is not None else None
+    )
     return TimelinePage(items=[TimelineEvent.model_validate(item) for item in items], count=count)
 
 

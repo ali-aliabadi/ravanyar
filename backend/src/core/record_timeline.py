@@ -24,6 +24,7 @@ from core.models import (
     SessionNote,
     SessionNoteChange,
 )
+from core.planner_dates import history_bounds
 from core.verification import require_role
 
 
@@ -46,21 +47,28 @@ class Event:
 
 
 def _entries(
-    rows: QuerySet[Model], kind: Kind, recorded_at: str, booking_field: str = "booking_id"
+    rows: QuerySet[Model],
+    kind: Kind,
+    recorded_at: str,
+    window: tuple[datetime, datetime] | None,
+    booking_field: str = "booking_id",
 ) -> QuerySet[Model, tuple[UUID, UUID, datetime, str]]:
-    projection = (
-        rows.order_by()
-        .annotate(timeline_at=F(recorded_at), timeline_kind=Value(kind.value))
-        .values_list("pk", booking_field, "timeline_at", "timeline_kind")
-    )
+    timeline = rows.order_by().annotate(timeline_at=F(recorded_at), timeline_kind=Value(kind.value))
+    if window is not None:
+        start, end = window
+        timeline = timeline.filter(timeline_at__gte=start, timeline_at__lt=end)
+    projection = timeline.values_list("pk", booking_field, "timeline_at", "timeline_kind")
     # These named fields have the same database types across every source model.
     return cast("QuerySet[Model, tuple[UUID, UUID, datetime, str]]", projection)
 
 
-def for_client(client: Account, number: int, kind: Kind | None = None) -> tuple[list[Event], int]:
+def for_client(
+    client: Account, number: int, kind: Kind | None = None, *, days: int | None = None
+) -> tuple[list[Event], int]:
     require_role(client, Role.CLIENT)
     authorize(client, client, Purpose.RECORD_TIMELINE)
     owned = {"booking__client": client, "booking__client__is_active": True}
+    window = history_bounds(days) if days is not None else None
     first_saved = (
         SessionNoteChange.objects.filter(note_id=OuterRef("pk"))
         .order_by("previous_at", "pk")
@@ -73,22 +81,26 @@ def for_client(client: Account, number: int, kind: Kind | None = None) -> tuple[
         confirmed.annotate(first_saved=Coalesce(Subquery(first_saved), "confirmed_at")),
         Kind.SESSION_NOTE,
         "first_saved",
+        window,
     )
     note_updates = _entries(
         SessionNoteChange.objects.filter(note_id__in=confirmed.values("pk")),
         Kind.SESSION_NOTE_UPDATE,
         "changed_at",
+        window,
         "note_id",
     )
-    assessments = _entries(AssessmentResult.objects.filter(**owned), Kind.ASSESSMENT, "created_at")
-    goals = _entries(CareGoal.objects.filter(**owned), Kind.GOAL, "created_at")
-    exercises = _entries(Exercise.objects.filter(**owned), Kind.EXERCISE, "created_at")
+    assessments = _entries(
+        AssessmentResult.objects.filter(**owned), Kind.ASSESSMENT, "created_at", window
+    )
+    goals = _entries(CareGoal.objects.filter(**owned), Kind.GOAL, "created_at", window)
+    exercises = _entries(Exercise.objects.filter(**owned), Kind.EXERCISE, "created_at", window)
     shared = Referral.objects.filter(**owned, shared_at__isnull=False)
     ended = shared.filter(Q(closed_at__isnull=False) | Q(expires_at__lte=timezone.now())).annotate(
         ended_at=Least(Coalesce("closed_at", "expires_at"), "expires_at")
     )
-    referrals = _entries(shared, Kind.REFERRAL_SHARED, "shared_at")
-    access_ends = _entries(ended, Kind.REFERRAL_ENDED, "ended_at")
+    referrals = _entries(shared, Kind.REFERRAL_SHARED, "shared_at", window)
+    access_ends = _entries(ended, Kind.REFERRAL_ENDED, "ended_at", window)
     by_kind = {
         Kind.SESSION_NOTE: notes,
         Kind.SESSION_NOTE_UPDATE: note_updates,
