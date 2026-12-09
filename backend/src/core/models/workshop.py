@@ -62,6 +62,7 @@ class Workshop(models.Model):
     broadcast_version = models.CharField(max_length=32, blank=True, default="")
     instructions_ct = models.BinaryField(null=True)
     handout_ct = models.BinaryField(null=True)
+    handout_due_on = models.DateField(null=True)
     discussion_recap_ct = models.BinaryField(null=True)
     breakout_ct = models.BinaryField(null=True)
     breakout_round_ends_at = models.DateTimeField(null=True)

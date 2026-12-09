@@ -476,16 +476,57 @@ def test_workshop_follow_up_is_attendee_only_and_versioned(
     assert complete(revision) == 204
     assert get(follow_up, client).json()["completed"] is True
     assert "completed" not in get(editor, organizer).json()
+
+    def set_deadline(value: str | None) -> int:
+        payload = original | {"due_on": value}
+        return app.put(editor, payload, "application/json", **bearer(organizer)).status_code
+
+    past = (workshop.end_at - timedelta(days=2)).date().isoformat()
+    assert set_deadline(past) == 409
+    due = (workshop.end_at + timedelta(days=3)).date().isoformat()
+    assert set_deadline(due) == 204
+    assert get(editor, organizer).json()["due_on"] == due
+    dated = get(follow_up, client).json()
+    assert dated["due_on"] == due and dated["completed"] is True and dated["revision"] == revision
+    assert set_deadline(None) == 204
+    assert "due_on" not in get(follow_up, client).json()
+    assert set_deadline(due) == 204
     edited = {"text": "تمرین بازبینی‌شده"}
     assert app.put(editor, edited, "application/json", **bearer(organizer)).status_code == 204
     revised = get(follow_up, client).json()
     assert revised["text"] == edited["text"] and revised["revision"] != revision
+    assert revised["due_on"] == due
     assert revised["completed"] is False and complete(revision) == 409
     assert complete(revised["revision"]) == 204
     assert complete(revised["revision"], done=False) == 204
     assert get(follow_up, client).json()["completed"] is False
+    assert app.put(editor, {"text": ""}, "application/json", **bearer(organizer)).status_code == 204
+    assert "due_on" not in get(follow_up, client).json()
     assert app.delete(f"{OWN}/{identity}/publish", **bearer(organizer)).status_code == 204
     assert get(follow_up, client).status_code == 404
+
+
+def test_moving_draft_workshop_past_deadline_clears_it(sign_in: Callable[..., str]) -> None:
+    organizer, identity = published(sign_in, 1824)
+    workshop = Workshop.objects.get(pk=identity)
+    item = f"{OWN}/{identity}"
+    handout = f"{item}/handout"
+    app = Client()
+    assert app.delete(f"{item}/publish", **bearer(organizer)).status_code == 204
+    text = "تمرین گروهی ساختگی"
+    due = (workshop.end_at + timedelta(days=1)).date().isoformat()
+    payload = {"text": text, "due_on": due}
+    assert app.put(handout, payload, "application/json", **bearer(organizer)).status_code == 204
+    rescheduled = {
+        "title": workshop.title,
+        "description": workshop.description,
+        "delivery": workshop.delivery,
+        "start_at": (workshop.start_at + timedelta(days=3)).isoformat(),
+        "end_at": (workshop.end_at + timedelta(days=3)).isoformat(),
+        "capacity": workshop.capacity,
+    }
+    assert app.put(item, rescheduled, "application/json", **bearer(organizer)).status_code == 204
+    assert get(handout, organizer).json() == {"text": text}
 
 
 def test_workshop_reservation_records_current_participation_rules(

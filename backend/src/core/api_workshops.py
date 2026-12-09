@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -183,6 +183,10 @@ class Handout(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
 
 
+class HandoutWithDeadline(Handout):
+    due_on: date | None = None
+
+
 class RosterAliasIn(Schema):
     display_name: Annotated[
         str,
@@ -213,6 +217,7 @@ class HandoutFollowUpOut(Schema):
     text: str
     revision: str | None
     completed: bool
+    due_on: date | None = None
 
 
 class CompleteHandout(Schema):
@@ -387,7 +392,9 @@ def attendee_handout(request: HttpRequest, response: HttpResponse, identity: UUI
     return Handout(text=workshops.attendee_handout(current(request).account, identity))
 
 
-@router.get("/workshops/{identity}/handout/follow-up", response=HandoutFollowUpOut)
+@router.get(
+    "/workshops/{identity}/handout/follow-up", response=HandoutFollowUpOut, exclude_defaults=True
+)
 def follow_up(
     request: HttpRequest, identity: UUID, response: HttpResponse
 ) -> workshops.HandoutFollowUp:
@@ -405,15 +412,25 @@ def complete_handout(
     return Status(204, None)
 
 
-@router.get("/therapist/workshops/{identity}/handout", response=Handout)
-def own_handout(request: HttpRequest, response: HttpResponse, identity: UUID) -> Handout:
+@router.get(
+    "/therapist/workshops/{identity}/handout", response=HandoutWithDeadline, exclude_defaults=True
+)
+def own_handout(request: HttpRequest, response: HttpResponse, identity: UUID) -> workshops.Handout:
     response["Cache-Control"] = "no-store"
-    return Handout(text=workshops.own_handout(current(request).account, identity))
+    return workshops.own_handout(current(request).account, identity)
 
 
 @router.put("/therapist/workshops/{identity}/handout", response={204: None})
-def write_handout(request: HttpRequest, identity: UUID, payload: Handout) -> Status[None]:
-    workshops.write_handout(current(request).account, identity, payload.text)
+def write_handout(
+    request: HttpRequest, identity: UUID, payload: HandoutWithDeadline
+) -> Status[None]:
+    workshops.write_handout(
+        current(request).account,
+        identity,
+        payload.text,
+        due_on=payload.due_on,
+        update_due="due_on" in payload.model_fields_set,
+    )
     return Status(204, None)
 
 
