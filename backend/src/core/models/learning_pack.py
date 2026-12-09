@@ -37,6 +37,7 @@ class PackArtsTopic(models.TextChoices):
     GRIEF = "grief"
     EMOTION = "emotion"
     SETBACKS = "setbacks"
+    IDENTITY = "identity"
 
 
 class LearningPack(models.Model):

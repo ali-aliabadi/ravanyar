@@ -222,6 +222,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     monkeypatch.setattr("django.conf.settings.TEST_PHONES", {learner_phone})
 
     http = Client()
+    arts_topic = "identity" if paid else "emotion"
     draft: dict[str, object] = {
         "title": "Original percussion exercise",
         "description": "Private teaching material",
@@ -233,7 +234,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         "rights_basis": "original",
         "audio_id": "listening-cues-v1",
         "video_id": "visual-cues-v1",
-        "arts_topic": "emotion",
+        "arts_topic": arts_topic,
         "source_id": "stress-guide-fa",
         "free_access": not paid,
     }
@@ -245,7 +246,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     reviewer_draft = f"{INBOX}/{identity}"
     publish = f"{pack}/publish"
     access = f"/api/learning-packs/{identity}/access"
-    related = "/api/learning-packs?arts_topic=emotion"
+    related = f"/api/learning-packs?arts_topic={arts_topic}"
     assert not http.get(related, **learner).json()["items"]
     assert http.get("/api/learning-packs?arts_topic=unlisted", **learner).status_code == 422
 
@@ -312,7 +313,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert "no-store" in played["Cache-Control"]
     assert http.get(video_url).status_code == 401
     assert http.get(lesson, **learner).json()["video_id"] == "visual-cues-v1"
-    assert http.get(lesson, **learner).json()["arts_topic"] == "emotion"
+    assert http.get(lesson, **learner).json()["arts_topic"] == arts_topic
     assert http.get(lesson, **learner).json()["source_resource"]["id"] == "stress-guide-fa"
     withdrawal = ResourceEditorialReview.objects.create(
         resource_id="stress-guide-fa", withdrawn_at=timezone.now()
@@ -356,7 +357,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert http.post(publish, **admin).status_code == 204
     assert not http.get(related, **learner).json()["items"]
     if paid:
-        assert http.get(lesson, **learner).json()["arts_topic"] == "emotion"
+        assert http.get(lesson, **learner).json()["arts_topic"] == arts_topic
         assert http.get(lesson, **learner).json()["source_resource"]["id"] == "stress-guide-fa"
         assert http.get(url, **learner).content == played.content
         assert http.get(video_url, **learner).content == played_video.content
