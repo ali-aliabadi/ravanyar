@@ -12,6 +12,7 @@ import { renderSessionAttendance } from "./session-attendance.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
 import { renderRecordTimeline } from "./record-timeline.js";
+import { renderRecordSharing } from "./record-sharing.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { renderClientAssessments } from "./assessment-results.js";
 import { renderFeedbackShare, renderSessionFeedback } from "./session-feedback.js";
@@ -160,6 +161,7 @@ async function renderRecord(view) {
   const [, section, id] = location.hash.split("/");
   if (section === "assessments") return renderClientAssessments(view);
   if (section === "timeline") return renderRecordTimeline(view);
+  if (section === "sharing") return renderRecordSharing(view);
   if (section === "note" && id) {
     const panel = h("section", { class: "card stack", "aria-live": "polite" });
     view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "یادداشت تأییدشده"),
@@ -172,6 +174,7 @@ async function renderRecord(view) {
   const goals = careGoalsPanel();
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من"),
     h("a", { class: "btn ghost small", href: "#record/assessments" }, "نتیجه‌های ارزیابی"),
+    h("a", { class: "btn ghost small", href: "#record/sharing" }, "اشتراک‌های فعال"),
     h("a", { class: "btn ghost small", href: "#record/timeline" }, "رویدادهای پرونده")),
     recordProfilePanel(), goals, summaries, accessHistoryPanel());
   if (section === "goals") goals.open = true;

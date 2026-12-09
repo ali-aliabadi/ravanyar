@@ -72,9 +72,8 @@ class Grant:
     resource: UUID | None = None
 
 
-def active_journal_shares(therapist: Account) -> QuerySet[JournalShare]:
+def open_journal_shares() -> QuerySet[JournalShare]:
     return JournalShare.objects.filter(
-        booking__slot__therapist=therapist,
         booking__slot__therapist__is_active=True,
         booking__slot__therapist__role=Role.THERAPIST,
         booking__slot__therapist__therapist_profile__status=Review.APPROVED,
@@ -87,7 +86,11 @@ def active_journal_shares(therapist: Account) -> QuerySet[JournalShare]:
     )
 
 
-def active_referrals(therapist: Account) -> QuerySet[Referral]:
+def active_journal_shares(therapist: Account) -> QuerySet[JournalShare]:
+    return open_journal_shares().filter(booking__slot__therapist=therapist)
+
+
+def open_referrals() -> QuerySet[Referral]:
     return Referral.objects.filter(
         Q(version=REFERRAL_VERSION, question_ct__isnull=True, snapshot_ct__isnull=False)
         | Q(version=SECOND_OPINION_VERSION, question_ct__isnull=False, snapshot_ct__isnull=False)
@@ -96,7 +99,6 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
             question_ct__isnull=False,
             snapshot_ct__isnull=True,
         ),
-        recipient=therapist,
         recipient__role=Role.THERAPIST,
         recipient__is_active=True,
         recipient__therapist_profile__status=Review.APPROVED,
@@ -104,6 +106,10 @@ def active_referrals(therapist: Account) -> QuerySet[Referral]:
         status=ReferralStatus.SHARED,
         expires_at__gt=timezone.now(),
     )
+
+
+def active_referrals(therapist: Account) -> QuerySet[Referral]:
+    return open_referrals().filter(recipient=therapist)
 
 
 def active_opinion_shares(therapist: Account) -> QuerySet[Referral]:

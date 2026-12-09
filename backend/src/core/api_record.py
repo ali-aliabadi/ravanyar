@@ -8,7 +8,14 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import BeforeValidator, Field, StringConstraints, model_validator
 
-from core import assessments, care_goals, record_profile, record_timeline, trusted_contact
+from core import (
+    assessments,
+    care_goals,
+    record_profile,
+    record_sharing,
+    record_timeline,
+    trusted_contact,
+)
 from core.access import own_clinical_history
 from core.auth import current
 from core.crypto import latin_digits
@@ -148,6 +155,29 @@ class TimelineEvent(Schema):
 class TimelinePage(Schema):
     items: list[TimelineEvent]
     count: int
+
+
+class ActiveShare(Schema):
+    id: UUID
+    kind: record_sharing.Kind
+    resource_id: UUID
+    recipient: str
+    given_at: datetime | None
+    expires_at: datetime | None
+
+
+class ActiveSharePage(Schema):
+    items: list[ActiveShare]
+    count: int
+
+
+@router.get("/me/record/sharing", response=ActiveSharePage)
+def current_sharing(
+    request: HttpRequest, response: HttpResponse, page: Page = 1
+) -> ActiveSharePage:
+    response["Cache-Control"] = "no-store"
+    items, count = record_sharing.for_client(current(request).account, page)
+    return ActiveSharePage(items=[ActiveShare.model_validate(item) for item in items], count=count)
 
 
 @router.get("/me/record/timeline", response=TimelinePage)
