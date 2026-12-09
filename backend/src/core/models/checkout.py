@@ -15,6 +15,8 @@ class CheckoutStatus(models.TextChoices):
 
 
 class Checkout(models.Model):
+    REFUND_REVIEW_VERSION = "refund-review-draft-1"
+
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     client = models.ForeignKey(Account, on_delete=models.PROTECT)
     slot = models.ForeignKey(Slot, on_delete=models.PROTECT)
@@ -38,6 +40,8 @@ class Checkout(models.Model):
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
     reviewed_by = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="+", null=True)
+    refund_requested_at = models.DateTimeField(null=True)
+    refund_review_version = models.CharField(max_length=32, blank=True, default="")
 
     class Meta:
         indexes = (models.Index(fields=["slot", "status", "expires_at"]),)

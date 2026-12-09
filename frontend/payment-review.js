@@ -39,6 +39,7 @@ async function renderReviews(view) {
       return h("li", {}, h("div", { class: "meta" },
         path === APPOINTMENTS && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
         path === APPOINTMENTS && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
+        item.refund_requested_at && h("small", {}, "درخواست بررسی بازپرداخت نوبت لغوشده"),
         item.verified_at && h("small", {}, faDateTime(item.verified_at)),
         h("code", { dir: "ltr" }, item.id)),
       !live ? button : item.can_reconcile
@@ -73,7 +74,9 @@ async function renderReconciliation(view, identity) {
   body.append(h("dl", { class: "rows" },
     h("div", {}, h("dt", {}, "شمارهٔ پیگیری"), h("dd", {}, h("code", { dir: "ltr" }, item.reference))),
     h("div", {}, h("dt", {}, "مبلغ پرداخت"), h("dd", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`)),
-    h("div", {}, h("dt", {}, "زمان تأیید"), h("dd", {}, faDateTime(item.verified_at)))),
+    h("div", {}, h("dt", {}, "زمان تأیید"), h("dd", {}, faDateTime(item.verified_at))),
+    item.refund_requested_at && h("div", {}, h("dt", {}, "درخواست بررسی بازپرداخت"),
+      h("dd", {}, faDateTime(item.refund_requested_at)))),
   h("div", {}, done));
 }
 

@@ -182,11 +182,28 @@ def handout_workshop_seats(client: Account) -> QuerySet[WorkshopRegistration]:
     )
 
 
-def live_reconciliation_cases() -> QuerySet[Checkout]:
+def cancelled_paid_appointments() -> QuerySet[Checkout]:
     return Checkout.objects.filter(
         gateway_mode=zarinpal.Mode.LIVE,
-        status=CheckoutStatus.REVIEW,
-        booking__isnull=True,
+        status=CheckoutStatus.BOOKED,
+        booking__status=BookingStatus.CANCELLED,
+        reference_ct__isnull=False,
+        verified_at__isnull=False,
+        client__is_active=True,
+        client__wrapped_key__isnull=False,
+    )
+
+
+def refund_review_cases() -> QuerySet[Checkout]:
+    return cancelled_paid_appointments().filter(
+        refund_requested_at__isnull=False, refund_review_version=Checkout.REFUND_REVIEW_VERSION
+    )
+
+
+def live_reconciliation_cases() -> QuerySet[Checkout]:
+    return Checkout.objects.filter(
+        Q(status=CheckoutStatus.REVIEW, booking__isnull=True) | Q(pk__in=refund_review_cases()),
+        gateway_mode=zarinpal.Mode.LIVE,
         reference_ct__isnull=False,
         verified_at__isnull=False,
         reviewed_at__isnull=True,
