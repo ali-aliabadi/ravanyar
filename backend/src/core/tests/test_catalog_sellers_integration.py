@@ -40,7 +40,17 @@ def test_marketplace_seller_publications_require_administration(
     publish = f"{editor}/publish"
     initial = app.get(EDITOR, **admin)
     assert initial["Cache-Control"] == "no-store"
-    assert initial.json()["items"] == [fields | {"id": identity, "published_at": None}]
+    assert initial.json()["items"] == [
+        fields
+        | {
+            "id": identity,
+            "published_at": None,
+            "published_product_count": 0,
+            "draft_product_count": 0,
+            "reviewed_product_count": 0,
+            "sponsored_product_count": 0,
+        }
+    ]
     assert app.get(public, **visitor).status_code == 404
     assert app.get(PUBLIC, **visitor).json()["items"] == []
 
@@ -91,9 +101,17 @@ def test_seller_products_follow_independent_publication_and_review(
     (linked,) = app.get(products, **admin).json()["items"]
     assert linked["seller_profile_id"] == seller and linked["quality_reviewed_at"] is None
     assert app.put(f"{item}/quality-review", review, JSON, **admin).status_code == 409
+    summary = app.get(EDITOR, **admin).json()["items"][0]
+    assert summary["draft_product_count"] == 1 and summary["published_product_count"] == 0
+    assert summary["reviewed_product_count"] == summary["sponsored_product_count"] == 0
+    review["revision"] = linked["quality_review_revision"]
+    assert app.put(f"{item}/quality-review", review, JSON, **admin).status_code == 204
     seller_catalog = f"/api/marketplace?seller={seller}"
     assert app.get(seller_catalog, **visitor).json()["count"] == 0
     assert app.post(f"{item}/publish", **admin).status_code == 204
+    summary = app.get(EDITOR, **admin).json()["items"][0]
+    assert summary["draft_product_count"] == 0 and summary["published_product_count"] == 1
+    assert summary["reviewed_product_count"] == summary["sponsored_product_count"] == 1
     (public,) = app.get(seller_catalog, **visitor).json()["items"]
     assert public["seller_profile_id"] == seller and public["sponsored"] is True
     assert public["seller_name"] == listing["seller_name"]
@@ -111,3 +129,4 @@ def test_seller_products_follow_independent_publication_and_review(
     (service,) = app.get(products, **admin).json()["items"]
     assert service["seller_profile_id"] is None
     assert app.put(link, association, JSON, **admin).status_code == 404
+    assert app.get(EDITOR, **admin).json()["items"][0]["draft_product_count"] == 0
