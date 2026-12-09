@@ -76,9 +76,13 @@ export function renderWorkplaceGuide(view) {
           h("h3", {}, "برنامهٔ آموزشی پیش رو"), activityList(program.schedule), calendar),
         program.feedback_version && programFeedback(program, invitation),
         program.needs_version && trainingNeedsSurvey(program, invitation),
+        program.offers_private_consultation && h("section", { class: "stack" },
+          h("h3", {}, "مشاورهٔ فردی محرمانه"),
+          h("p", {}, "کد برنامه و نام محل کار شما به رزرو منتقل نمی‌شود. شرایط و هزینهٔ جلسه را در صفحهٔ درمانگر بررسی کنید."),
+          h("div", {}, h("a", { class: "btn primary small", href: "#find" }, "یافتن درمانگر برای مشاوره"))),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
-          h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))));
+          !program.offers_private_consultation && h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر"))));
       title.focus();
     });
   });
@@ -151,11 +155,13 @@ async function renderAdmin(view) {
   const overview = h("textarea", { rows: 4, maxlength: 1600, required: true, dir: "auto" });
   const feedback = h("input", { type: "checkbox" });
   const needs = h("input", { type: "checkbox" });
+  const consultation = h("input", { type: "checkbox" });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ساخت کد دعوت");
   const form = h("form", { class: "stack" }, field("نام برنامه", title), field("معرفی آموزشی", overview,
     "فقط متن آموزشی بنویسید. نام کارکنان، اطلاعات سازمانی محرمانه یا جزئیات پرونده‌ها را وارد نکنید."),
     h("div", { class: "checks" }, h("label", {}, feedback, "دریافت بازخورد اختیاری دعوت‌شدگان"),
-      h("label", {}, needs, "پرسش اختیاری دربارهٔ موضوع آموزش بعدی")),
+      h("label", {}, needs, "پرسش اختیاری دربارهٔ موضوع آموزش بعدی"),
+      h("label", {}, consultation, "نمایش مسیر مشاورهٔ فردی محرمانه")),
     h("div", {}, save));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "برنامه‌های محل کار")),
     h("details", { class: "card" }, h("summary", {}, "برنامهٔ تازه"), form), issued, list);
@@ -165,7 +171,8 @@ async function renderAdmin(view) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const payload = { title: title.value.trim(), overview: overview.value.trim(),
-      collect_feedback: feedback.checked, collect_needs: needs.checked };
+      collect_feedback: feedback.checked, collect_needs: needs.checked,
+      offers_private_consultation: consultation.checked };
     busy(save, async () => {
       const invite = await api("POST", ADMIN, payload);
       if (!form.isConnected) return;
@@ -199,6 +206,7 @@ async function renderAdmin(view) {
       h("div", { class: "row" }, chip(item.retired_at ? "غیرفعال" : "کد فعال", item.retired_at ? "off" : "ok"), retire),
       item.collects_feedback && h("small", {}, "بازخورد اختیاری برنامه"),
       item.collects_needs && h("small", {}, "پرسش موضوع آموزش بعدی"),
+      item.offers_private_consultation && h("small", {}, "مسیر مشاورهٔ فردی محرمانه"),
       item.retired_at && item.collects_feedback && feedbackReport(item),
       item.retired_at && item.collects_needs && trainingNeedsReport(item),
       !item.retired_at && scheduleEditor(item));

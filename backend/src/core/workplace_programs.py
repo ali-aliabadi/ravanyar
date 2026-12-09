@@ -29,6 +29,7 @@ class OpenProgram:
     title: str
     overview: str
     schedule: list[WorkplaceActivity]
+    offers_private_consultation: bool = False
     feedback_version: str | None = None
     feedback_submitted: bool | None = None
     needs_version: str | None = None
@@ -47,11 +48,15 @@ def issue(
     *,
     collect_feedback: bool = False,
     collect_needs: bool = False,
+    offers_private_consultation: bool = False,
 ) -> IssuedInvite:
     require_role(admin, Role.ADMIN)
     code = token_urlsafe(24)
     program = WorkplaceProgram.objects.create(
-        title=title, overview=overview, invite_index=_index(code)
+        title=title,
+        overview=overview,
+        invite_index=_index(code),
+        offers_private_consultation=offers_private_consultation,
     )
     if collect_feedback:
         workplace_feedback.prepare(program)
@@ -85,7 +90,9 @@ def _invited(client: Account, code: str) -> QuerySet[WorkplaceProgram]:
 def open_program(client: Account, code: str) -> OpenProgram:
     program = (
         _invited(client, code)
-        .only("title", "overview", "feedback_version", "needs_version")
+        .only(
+            "title", "overview", "feedback_version", "needs_version", "offers_private_consultation"
+        )
         .first()
     )
     if program is None:
@@ -97,6 +104,7 @@ def open_program(client: Account, code: str) -> OpenProgram:
         program.title,
         program.overview,
         schedule,
+        offers_private_consultation=program.offers_private_consultation,
         feedback_version=program.feedback_version if feedback else None,
         feedback_submitted=workplace_feedback.submitted(program, client) if feedback else None,
         needs_version=program.needs_version if needs else None,

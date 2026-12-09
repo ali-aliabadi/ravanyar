@@ -25,6 +25,7 @@ class Overview(Schema):
 class AdminProgram(Overview):
     id: UUID
     retired_at: datetime | None
+    offers_private_consultation: bool
     collects_feedback: bool = False
     collects_needs: bool = False
 
@@ -40,6 +41,7 @@ class AdminProgram(Overview):
 class IssueIn(Overview):
     collect_feedback: StrictBool = False
     collect_needs: StrictBool = False
+    offers_private_consultation: StrictBool = False
 
 
 class InviteCode(Schema):
@@ -62,6 +64,7 @@ class ScheduledActivity(Activity, ActivityId):
 
 class InvitedProgram(Overview):
     schedule: list[Activity] = Field(default_factory=list)
+    offers_private_consultation: bool = False
     feedback_version: str | None = None
     feedback_submitted: bool | None = None
     needs_version: str | None = None
@@ -102,6 +105,7 @@ def issue(
             payload.overview,
             collect_feedback=payload.collect_feedback,
             collect_needs=payload.collect_needs,
+            offers_private_consultation=payload.offers_private_consultation,
         ),
     )
 

@@ -91,6 +91,30 @@ def test_workplace_schedule_uses_the_existing_invitation(
     assert post(REDEEM, learner, invite).status_code == 404
 
 
+def test_private_consultation_entry_is_optional_and_only_in_valid_programmes(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(872)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(873))
+    details = {"title": "برنامهٔ آزمایشی", "overview": "معرفی ساختگی"}
+    enabled = details | {"offers_private_consultation": True}
+    assert post(ADMIN, learner, enabled).status_code == 403
+    assert post(ADMIN, admin, details | {"offers_private_consultation": "true"}).status_code == 422
+    issued = post(ADMIN, admin, enabled).json()
+    plain = post(ADMIN, admin, details).json()
+    items = {item["id"]: item for item in get(ADMIN, admin).json()["items"]}
+    assert items[issued["id"]]["offers_private_consultation"] is True
+    assert items[plain["id"]]["offers_private_consultation"] is False
+    invite = {"code": issued["code"]}
+    assert post(REDEEM, learner, invite).json() == enabled
+    assert post(REDEEM, learner, {"code": plain["code"]}).json() == details
+    assert not WorkplaceFeedbackReceipt.objects.exists()
+    assert Client().delete(f"{ADMIN}/{issued['id']}/invite", **bearer(admin)).status_code == 204
+    assert post(REDEEM, learner, invite).status_code == 404
+
+
 def test_workplace_calendar_has_private_stable_events_and_requires_valid_invite(
     sign_in: Callable[..., str],
 ) -> None:
