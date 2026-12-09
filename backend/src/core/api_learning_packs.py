@@ -39,6 +39,9 @@ class DraftIn(PackOverview):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)
     ]
     rights_basis: learning_packs.RightsBasis | None = None
+    worksheet_text: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None
+    ) = None
 
     @model_validator(mode="after")
     def access_terms_match_offer(self) -> Self:
@@ -101,6 +104,7 @@ class LessonOut(Schema):
     completed: bool
     expires_at: datetime | None
     free_access_days: int | None
+    worksheet_text: str | None = None
 
 
 class LessonCompletion(Schema):
@@ -114,7 +118,7 @@ def browse(request: HttpRequest) -> QuerySet[LearningPack]:
     return learning_packs.catalog()
 
 
-@router.get("/learning-packs/{identity}/access", response=LessonOut)
+@router.get("/learning-packs/{identity}/access", response=LessonOut, exclude_defaults=True)
 def lesson(request: HttpRequest, identity: UUID, response: HttpResponse) -> learning_packs.Lesson:
     response["Cache-Control"] = "no-store"
     return learning_packs.read_lesson(current(request).account, identity)

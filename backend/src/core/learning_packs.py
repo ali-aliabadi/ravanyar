@@ -39,6 +39,7 @@ class Content:
     price_rial: int | None = None
     paid_access_days: int | None = None
     objectives: list[str] = field(default_factory=list)
+    worksheet_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class Lesson:
     completed: bool
     expires_at: datetime | None
     free_access_days: int | None
+    worksheet_text: str | None = None
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -60,14 +62,16 @@ def catalog() -> QuerySet[LearningPack]:
             has_priced_lesson=Exists(priced_lesson),
             published_reviewed_at=Subquery(edition.values("reviewed_at")[:1]),
         )
-        .defer("lesson_text")
+        .defer("lesson_text", "worksheet_text")
         .order_by("-published_at", "-id")
     )
 
 
 def editorial(account: Account) -> QuerySet[LearningPack]:
     require_role(account, Role.ADMIN)
-    return LearningPack.objects.defer("lesson_text").order_by("-created_at", "-id")
+    return LearningPack.objects.defer("lesson_text", "worksheet_text").order_by(
+        "-created_at", "-id"
+    )
 
 
 def _get(rows: QuerySet[LearningPack], identity: UUID) -> LearningPack:
@@ -96,6 +100,8 @@ def save(
     fields = asdict(content)
     if content.rights_basis is None:
         del fields["rights_basis"]
+    if content.worksheet_text is None:
+        del fields["worksheet_text"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -137,6 +143,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             paid_access_days=pack.paid_access_days,
             lesson_title=pack.title if pack.price_rial is not None else "",
             lesson_snapshot=pack.lesson_text if pack.price_rial is not None else "",
+            worksheet_snapshot=pack.worksheet_text if pack.price_rial is not None else "",
         )
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
@@ -147,7 +154,11 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
 def editions(account: Account, identity: UUID) -> QuerySet[LearningPackEdition]:
     require_role(account, Role.ADMIN)
     pack = _get(LearningPack.objects.defer("lesson_text"), identity)
-    return LearningPackEdition.objects.filter(pack=pack).order_by("-number")
+    return (
+        LearningPackEdition.objects.filter(pack=pack)
+        .defer("lesson_snapshot", "worksheet_snapshot")
+        .order_by("-number")
+    )
 
 
 def _free_packs() -> QuerySet[LearningPack]:
@@ -172,12 +183,18 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
     grants = _grants(account, identity)
     active = _active(grants)
     visible_text = Case(When(Exists(active), then="lesson_text"), output_field=TextField())
+    worksheet = Case(
+        When(~Q(worksheet_text="") & Exists(active), then="worksheet_text"),
+        output_field=TextField(),
+    )
     completed = Exists(active.filter(completed_edition=OuterRef("edition")))
     expires_at = Subquery(grants.values("expires_at")[:1])
     row = (
         _free_packs()
         .filter(pk=identity)
-        .values_list("title", visible_text, "edition", completed, expires_at, "free_access_days")
+        .values_list(
+            "title", visible_text, "edition", completed, expires_at, "free_access_days", worksheet
+        )
         .first()
     )
     if row is None:

@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination, toast } from "./lib.js";
+import { worksheetPanel } from "./learning-pack-worksheet.js";
 
 const PATH = "/me/learning-pack-purchases";
 export const PACK_PURCHASES = "#marketplace/learning-packs/purchases";
@@ -96,6 +97,7 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
     if (panel.isConnected) panel.replaceChildren(
       h("h2", { dir: "auto" }, lesson.title), h("small", {}, `نسخهٔ ${fa(lesson.edition)}`),
       h("p", { class: "learning-text", dir: "auto" }, lesson.text),
+      worksheetPanel(lesson.worksheet_text),
       completionControl(path, lesson.completed_at, true));
     return;
   }

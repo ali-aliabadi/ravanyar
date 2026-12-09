@@ -60,6 +60,7 @@ class Lesson:
     text: str
     edition: int
     completed_at: datetime | None = None
+    worksheet_text: str | None = None
 
 
 def _location(row: LearningPackPurchase, field: str) -> bytes:
@@ -285,9 +286,15 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     offer = _offer(row)
     edition = (
         LearningPackEdition.objects.filter(pack_id=offer.pack_id, number=offer.edition)
-        .only("lesson_title", "lesson_snapshot")
+        .only("lesson_title", "lesson_snapshot", "worksheet_snapshot")
         .first()
     )
     if edition is None or not edition.lesson_snapshot:
         raise NotFoundError
-    return Lesson(edition.lesson_title, edition.lesson_snapshot, offer.edition, row.completed_at)
+    return Lesson(
+        edition.lesson_title,
+        edition.lesson_snapshot,
+        offer.edition,
+        row.completed_at,
+        edition.worksheet_snapshot or None,
+    )

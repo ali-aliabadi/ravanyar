@@ -45,6 +45,8 @@ def _revision(pack: LearningPack) -> str:
         pack.price_rial,
         pack.paid_access_days,
     ]
+    if pack.worksheet_text:
+        values.append(pack.worksheet_text)
     return blind_index(f"learning-pack-review:{pack.pk}:{json.dumps(values)}")
 
 
