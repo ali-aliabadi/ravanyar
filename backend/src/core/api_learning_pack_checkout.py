@@ -57,7 +57,8 @@ class Lesson(Schema):
     title: str
     text: str
     edition: int
-    completed_at: datetime | None = None
+    completed_at: datetime | None
+    worksheet_text: str | None = None
 
 
 class CompletionIn(Schema):
@@ -135,7 +136,7 @@ def verify(
     return learning_pack_checkout.verify(current(request).account, identity)
 
 
-@router.get("/me/learning-pack-purchases/{identity}/lesson", response=Lesson)
+@router.get("/me/learning-pack-purchases/{identity}/lesson", response=Lesson, exclude_defaults=True)
 def lesson(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> learning_pack_checkout.Lesson:

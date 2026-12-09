@@ -21,6 +21,7 @@ class LearningPack(models.Model):
     outline = models.TextField(max_length=2000)
     objectives = models.JSONField(default=list, blank=True)
     lesson_text = models.TextField(max_length=12000)
+    worksheet_text = models.TextField(max_length=6000, blank=True, default="")
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
     free_access_days = models.PositiveSmallIntegerField(null=True)
@@ -89,6 +90,7 @@ class LearningPackEdition(models.Model):
     paid_access_days = models.PositiveSmallIntegerField(null=True)
     lesson_title = models.CharField(max_length=120, blank=True, default="")
     lesson_snapshot = models.TextField(max_length=12000, blank=True, default="")
+    worksheet_snapshot = models.TextField(max_length=6000, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

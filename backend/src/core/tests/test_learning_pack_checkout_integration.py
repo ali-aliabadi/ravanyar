@@ -21,6 +21,7 @@ AUTHORITY = "S" + "r" * 35
 REFERENCE = "670123"
 PRICE = 250000
 LESSON = "این متن ساختگی نسخهٔ نخست است."
+WORKSHEET = "کاربرگ ساختگی نسخهٔ نخست"
 
 
 def offer(sign_in: Callable[..., str]) -> tuple[str, str, str, str, dict[str, object]]:
@@ -35,6 +36,7 @@ def offer(sign_in: Callable[..., str]) -> tuple[str, str, str, str, dict[str, ob
         "instructor": "مدرس نمونه",
         "outline": "سرفصل نمونه",
         "lesson_text": LESSON,
+        "worksheet_text": WORKSHEET,
         "price_rial": PRICE,
         "paid_access_days": 4,
     }
@@ -154,6 +156,7 @@ def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     assert (
         get("/api/learning-packs", client).json()["items"][0]["sandbox_checkout_available"] is True
     )
+    assert "worksheet_text" not in get("/api/learning-packs", client).json()["items"][0]
     assert post(PURCHASES, client, {"pack_id": pack, "edition": 2}).status_code == 409
     response = post(PURCHASES, client, {"pack_id": pack, "edition": 1, "amount": 1})
     assert response.status_code == 201 and response["Cache-Control"] == "no-store"
@@ -178,8 +181,10 @@ def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     assert pack.encode() not in bytes(row.offer_ct)
     assert row.reference_ct is not None and REFERENCE.encode() not in bytes(row.reference_ct)
     assert LESSON not in get(path, client).content.decode()
+    assert "worksheet_text" not in get(path, client).json()
     assert post(f"{REVIEW}/{identity}", admin).status_code == 404
     assert get(f"{path}/lesson", client).json()["text"] == LESSON
+    assert get(f"{path}/lesson", client).json()["worksheet_text"] == WORKSHEET
     assert get(f"{path}/lesson", other).status_code == 404
 
     editorial = f"{ADMIN}/{pack}"
@@ -188,7 +193,7 @@ def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     assert (
         app.put(
             editorial,
-            draft | {"lesson_text": "نسخهٔ ساختگی دوم"},
+            draft | {"lesson_text": "نسخهٔ ساختگی دوم", "worksheet_text": "کاربرگ ساختگی دوم"},
             "application/json",
             **bearer(admin),
         ).status_code
@@ -196,6 +201,7 @@ def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     )
     assert post(f"{editorial}/publish", admin).status_code == 204
     assert get(f"{path}/lesson", client).json()["text"] == LESSON
+    assert get(f"{path}/lesson", client).json()["worksheet_text"] == WORKSHEET
     end = row.access_until
     assert end is not None
     assert row.verified_at is not None and end == row.verified_at + timedelta(days=4)

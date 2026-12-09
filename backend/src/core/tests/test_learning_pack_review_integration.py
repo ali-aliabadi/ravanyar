@@ -37,12 +37,16 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
         "instructor": "Example team",
         "outline": "Fixture topics",
         "lesson_text": "Private draft lesson text",
+        "worksheet_text": "Original fictional worksheet",
         "rights_basis": "original",
     }
     created = http.post(ADMIN, body, JSON, **admin)
     assert created.status_code == 201
     identity = created.json()["id"]
     path = f"{ADMIN}/{identity}"
+    legacy_update = {key: value for key, value in body.items() if key != "worksheet_text"}
+    assert http.put(path, legacy_update, JSON, **admin).status_code == 204
+    assert http.get(path, **admin).json()["worksheet_text"] == body["worksheet_text"]
     preview = f"{INBOX}/{identity}"
     review_path = f"{path}/review"
     assert http.get(review_path, **learner).status_code == 403
@@ -61,8 +65,10 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
     assert inbox["Cache-Control"] == "no-store"
     assert [row["id"] for row in inbox.json()["items"]] == [identity]
     assert "lesson_text" not in inbox.json()["items"][0]
+    assert "worksheet_text" not in inbox.json()["items"][0]
     invitation = http.get(preview, **reviewer)
     assert invitation.json()["lesson_text"] == body["lesson_text"]
+    assert invitation.json()["worksheet_text"] == body["worksheet_text"]
     assert invitation.json()["review_revision"] == revision
 
     assert (
@@ -70,7 +76,8 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
         == 204
     )
     assert http.post(f"{path}/publish", **admin).status_code == 409
-    assert http.put(path, body | {"lesson_text": "Revised draft"}, JSON, **admin).status_code == 204
+    revised = body | {"worksheet_text": "Revised fictional worksheet"}
+    assert http.put(path, revised, JSON, **admin).status_code == 204
     assert http.get(preview, **reviewer).status_code == 404
     assert (
         http.put(preview, {"revision": revision, "approved": True}, JSON, **reviewer).status_code
@@ -92,6 +99,7 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
     assert http.get(preview, **reviewer).status_code == 404
     (public,) = http.get("/api/learning-packs", **learner).json()["items"]
     assert "reviewer_id" not in public and "lesson_text" not in public
+    assert "worksheet_text" not in public
 
     assert http.delete(f"{path}/publish", **admin).status_code == 204
     revision = http.get(review_path, **admin).json()["revision"]

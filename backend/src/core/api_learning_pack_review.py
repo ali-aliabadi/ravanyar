@@ -37,6 +37,7 @@ class ReviewableDraft(DraftRow):
     outline: str
     objectives: list[str]
     lesson_text: str
+    worksheet_text: str = ""
     review_revision: str
 
 

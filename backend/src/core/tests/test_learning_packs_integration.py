@@ -74,6 +74,7 @@ def test_free_learning_pack_access_is_account_bound(sign_in: Callable[..., str])
         "instructor": "مدرس نمونه",
         "outline": "تمرین اول",
         "lesson_text": "متن کامل تمرین نمونه",
+        "worksheet_text": "جای پاسخ برای تمرین ساختگی",
     }
     preview = post(ADMIN, admin, fields).json()["id"]
     assert post(f"{ADMIN}/{preview}/publish", admin).status_code == 204
@@ -86,7 +87,7 @@ def test_free_learning_pack_access_is_account_bound(sign_in: Callable[..., str])
     assert app.get(access).status_code == 401
     assert post(access, learner).status_code == 404
     assert post(publish, admin).status_code == 204
-    assert get(access, learner).json()["lesson_text"] is None
+    assert "worksheet_text" not in get(access, learner).json()
     for _ in range(2):
         assert post(access, learner).status_code == 204
     grant = LearningPackAccess.objects.get()
@@ -94,14 +95,15 @@ def test_free_learning_pack_access_is_account_bound(sign_in: Callable[..., str])
     item = get(access, learner)
     assert item["Cache-Control"] == "no-store"
     assert item.json()["lesson_text"] == fields["lesson_text"]
-    assert get(access, other).json()["lesson_text"] is None
+    assert item.json()["worksheet_text"] == fields["worksheet_text"]
+    assert "worksheet_text" not in get(access, other).json()
     assert app.delete(access, **bearer(other)).status_code == 204
     assert LearningPackAccess.objects.filter(pk=grant.pk).exists()
     assert app.delete(publish, **bearer(admin)).status_code == 204
     assert get(access, learner).status_code == 404
     assert post(publish, admin).status_code == 204
     assert app.delete(access, **bearer(learner)).status_code == 204
-    assert get(access, learner).json()["lesson_text"] is None
+    assert "worksheet_text" not in get(access, learner).json()
     assert post(access, learner).status_code == 204
     assert app.delete("/api/me", **bearer(learner)).status_code == 204
     assert not LearningPackAccess.objects.exists()
