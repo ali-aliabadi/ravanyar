@@ -173,9 +173,12 @@ def remove_cart_item(request: HttpRequest, response: HttpResponse, identity: UUI
 @router.get("/marketplace", response=list[ProductOut])
 @paginate(PageNumberPagination, page_size=20)
 def browse(
-    request: HttpRequest, kind: ProductKind | None = None, seller: UUID | None = None
+    request: HttpRequest,
+    kind: ProductKind | None = None,
+    seller: UUID | None = None,
+    sponsored: bool | None = None,
 ) -> QuerySet[CatalogProduct]:
-    rows = marketplace.browse(kind).select_related("seller_profile")
+    rows = marketplace.browse(kind, sponsored=sponsored).select_related("seller_profile")
     if seller is not None:
         rows = rows.filter(seller_profile_id=seller, seller_profile__published_at__isnull=False)
     return rows

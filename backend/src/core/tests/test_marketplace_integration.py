@@ -36,6 +36,7 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     identity = response.json()["id"]
     publish = f"{ADMIN}/{identity}/publish"
     assert get(PUBLIC, client).json()["count"] == 0
+    assert get(f"{PUBLIC}?sponsored=true", client).json()["items"] == []
     assert post(publish, client).status_code == 403
     assert post(publish, admin).status_code == 204
     (default,) = get(PUBLIC, client).json()["items"]
@@ -46,6 +47,9 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     }
     assert get(f"{PUBLIC}?kind=course", client).json()["items"] == []
     assert get(f"{PUBLIC}?kind=book", client).json()["count"] == 1
+    assert get(f"{PUBLIC}?sponsored=false", client).json()["items"] == []
+    assert get(f"{PUBLIC}?kind=book&sponsored=true", client).json()["items"] == [default]
+    assert get(f"{PUBLIC}?kind=course&sponsored=true", client).json()["items"] == []
     app = Client()
     assert app.delete(publish, **bearer(admin)).status_code == 204
     assert get(PUBLIC, client).json()["items"] == []
@@ -57,6 +61,8 @@ def test_marketplace_catalog_requires_publication_and_labels_sponsorship(
     )
     assert post(publish, admin).status_code == 204
     assert get(PUBLIC, client).json()["items"][0]["sponsored"] is False
+    assert get(f"{PUBLIC}?sponsored=true", client).json()["items"] == []
+    assert get(f"{PUBLIC}?sponsored=false", client).json()["count"] == 1
 
 
 def test_quality_review_is_independent_of_sponsorship_and_bound_to_details(
