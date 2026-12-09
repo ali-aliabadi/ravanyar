@@ -62,6 +62,7 @@ class Lesson:
     edition: int
     completed_at: datetime | None = None
     worksheet_text: str | None = None
+    audio_id: str | None = None
 
 
 def _location(row: LearningPackPurchase, field: str) -> bytes:
@@ -318,7 +319,7 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     offer = _offer(row)
     edition = (
         LearningPackEdition.objects.filter(pack_id=offer.pack_id, number=offer.edition)
-        .only("lesson_title", "lesson_snapshot", "worksheet_snapshot")
+        .only("lesson_title", "lesson_snapshot", "worksheet_snapshot", "audio_id")
         .first()
     )
     if edition is None or not edition.lesson_snapshot:
@@ -329,4 +330,5 @@ def lesson(client: Account, identity: UUID) -> Lesson:
         offer.edition,
         row.completed_at,
         edition.worksheet_snapshot or None,
+        edition.audio_id or None,
     )

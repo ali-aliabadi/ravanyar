@@ -13,6 +13,12 @@ class PackReviewStatus(models.TextChoices):
     STALE = "stale"
 
 
+class PackAudio(models.TextChoices):
+    NONE = ""
+    LISTENING_CUES = "listening-cues-v1"
+    LISTENING_PAUSES = "listening-pauses-v1"
+
+
 class LearningPack(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     title = models.CharField(max_length=120)
@@ -22,6 +28,7 @@ class LearningPack(models.Model):
     objectives = models.JSONField(default=list, blank=True)
     lesson_text = models.TextField(max_length=12000)
     worksheet_text = models.TextField(max_length=6000, blank=True, default="")
+    audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
     free_access_days = models.PositiveSmallIntegerField(null=True)
@@ -91,6 +98,7 @@ class LearningPackEdition(models.Model):
     lesson_title = models.CharField(max_length=120, blank=True, default="")
     lesson_snapshot = models.TextField(max_length=12000, blank=True, default="")
     worksheet_snapshot = models.TextField(max_length=6000, blank=True, default="")
+    audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

@@ -176,3 +176,93 @@ def test_review_date_follows_the_published_edition(sign_in: Callable[..., str]) 
     second, first = app.get(f"{path}/editions", **admin).json()["items"]
     assert "reviewed_at" not in second and first["reviewed_at"] == approved_at
     assert "reviewer_id" not in first
+
+
+@pytest.mark.parametrize("paid", [False, True])
+def test_reviewed_pack_audio_follows_access_and_edition(
+    sign_in: Callable[..., str], paid: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin_phone = make_phone(1810)
+    admin = bearer(sign_in(admin_phone))
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    reviewer_phone = make_phone(1811)
+    reviewer = bearer(sign_in(reviewer_phone, role="therapist"))
+    reviewer_id = Account.objects.get(phone_index=blind_index(reviewer_phone)).pk
+    TherapistProfile.objects.create(account_id=reviewer_id, status=Review.APPROVED)
+    learner_phone = make_phone(1812)
+    learner = bearer(sign_in(learner_phone))
+    other = bearer(sign_in(make_phone(1813)))
+    monkeypatch.setattr("django.conf.settings.PRELAUNCH", True)
+    monkeypatch.setattr("django.conf.settings.TEST_PHONES", {learner_phone})
+
+    http = Client()
+    draft: dict[str, object] = {
+        "title": "Original percussion exercise",
+        "description": "Private teaching material",
+        "instructor": "Ravanyar",
+        "outline": "Listening",
+        "lesson_text": "An original exercise with a short cue.",
+        "rights_basis": "original",
+        "audio_id": "listening-cues-v1",
+        "free_access": not paid,
+    }
+    if paid:
+        draft |= {"price_rial": 250000, "paid_access_days": 4}
+    identity = http.post(ADMIN, draft, JSON, **admin).json()["id"]
+    pack = f"{ADMIN}/{identity}"
+    review = f"{pack}/review"
+    reviewer_draft = f"{INBOX}/{identity}"
+    publish = f"{pack}/publish"
+    access = f"/api/learning-packs/{identity}/access"
+
+    def approve() -> None:
+        revision = http.get(review, **admin).json()["revision"]
+        assignment = {"reviewer_id": str(reviewer_id), "revision": revision}
+        assert http.put(review, assignment, JSON, **admin).status_code == 204
+        audio = http.get(f"{reviewer_draft}/audio", **reviewer)
+        assert audio.status_code == 200 and audio.content.startswith(b"RIFF")
+        assert http.get(f"{reviewer_draft}/audio", **learner).status_code == 403
+        verdict = {"revision": revision, "approved": True}
+        assert http.put(reviewer_draft, verdict, JSON, **reviewer).status_code == 204
+
+    assert http.post(publish, **admin).status_code == 409
+    approve()
+    assert http.post(publish, **admin).status_code == 204
+    assert http.get(f"{reviewer_draft}/audio", **reviewer).status_code == 404
+    assert "audio_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
+    if paid:
+        purchases = "/api/me/learning-pack-purchases"
+        offer = {"pack_id": identity, "edition": 1, "expected_amount": 250000}
+        receipt = http.post(f"{purchases}/test-order", offer, JSON, **learner)
+        assert receipt.status_code == 201
+        lesson = f"{purchases}/{receipt.json()['id']}/lesson"
+        url = f"{lesson}/audio"
+        assert http.get(url, **other).status_code == 404
+    else:
+        lesson = access
+        url = f"{access}/audio?edition=1"
+        assert "audio_id" not in http.get(lesson, **learner).json()
+        assert http.get(url, **learner).status_code == 404
+        assert http.post(access, **learner).status_code == 204
+
+    assert http.get(url).status_code == 401
+    assert http.get(lesson, **learner).json()["audio_id"] == "listening-cues-v1"
+    played = http.get(url, **learner)
+    assert played.status_code == 200 and played.content.startswith(b"RIFF")
+    assert played["Content-Type"] == "audio/wav"
+    assert "no-store" in played["Cache-Control"]
+
+    assert http.delete(publish, **admin).status_code == 204
+    update = draft | {"audio_id": "listening-pauses-v1"}
+    assert http.put(pack, update, JSON, **admin).status_code == 204
+    assert http.post(publish, **admin).status_code == 409
+    approve()
+    assert http.post(publish, **admin).status_code == 204
+    if paid:
+        assert http.get(url, **learner).content == played.content
+    else:
+        assert http.get(url, **learner).status_code == 404
+        current = http.get(f"{access}/audio?edition=2", **learner)
+        assert current.status_code == 200 and current.content != played.content
+        assert http.delete(access, **learner).status_code == 204
+        assert http.get(f"{access}/audio?edition=2", **learner).status_code == 404

@@ -9,6 +9,7 @@ from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StrictBool
 
 from core import (
+    learning_pack_audio,
     learning_pack_checkout,
     learning_pack_payment_review,
     learning_pack_progress,
@@ -67,6 +68,7 @@ class Lesson(Schema):
     edition: int
     completed_at: datetime | None
     worksheet_text: str | None = None
+    audio_id: str | None = None
 
 
 class CompletionIn(Schema):
@@ -165,6 +167,12 @@ def lesson(
 ) -> learning_pack_checkout.Lesson:
     response["Cache-Control"] = "no-store"
     return learning_pack_checkout.lesson(current(request).account, identity)
+
+
+@router.get("/me/learning-pack-purchases/{identity}/lesson/audio")
+def lesson_audio(request: HttpRequest, identity: UUID) -> HttpResponse:
+    lesson = learning_pack_checkout.lesson(current(request).account, identity)
+    return learning_pack_audio.response(lesson.audio_id)
 
 
 @router.put("/me/learning-pack-purchases/{identity}/completion", response=Completion)
