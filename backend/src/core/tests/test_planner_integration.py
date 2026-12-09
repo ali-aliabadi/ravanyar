@@ -88,11 +88,21 @@ def test_weekly_occurrences_keep_individual_completion_and_stop_safely(
     assert app.get(progress, **other).status_code == 404
     assert app.put(completion, {"complete": True}, JSON, **owner).status_code == 204
     assert app.get(progress, **owner).json() == {"completed": 1, "total": 3}
+    edit = {"title": "برنامهٔ نمونهٔ بازبینی‌شده", "priority": "high"}
+    assert app.put(stop, edit, JSON, **other).status_code == 404
+    updated = app.put(stop, edit, JSON, **owner)
+    assert updated.status_code == 204 and updated["Cache-Control"] == "no-store"
+    edited = sorted(app.get(PATH, **owner).json()["items"], key=lambda item: item["due_on"])
+    assert [entry["id"] for entry in edited] == [entry["id"] for entry in occurrences]
+    assert edited[1] == occurrences[1] | {"complete": True}
+    assert edited[0] == occurrences[0] | edit and edited[2] == occurrences[2] | edit
+    assert app.get(progress, **owner).json() == {"completed": 1, "total": 3}
     assert app.delete(stop, **other).status_code == 404
     assert app.delete(stop, **owner).status_code == 204
     remaining = app.get(PATH, **owner).json()["items"]
     assert [(row["id"], row["complete"]) for row in remaining] == [(occurrences[1]["id"], True)]
     assert app.get(progress, **owner).json() == {"completed": 1, "total": 1}
+    assert app.put(stop, edit, JSON, **owner).status_code == 409
     assert app.delete(f"{PATH}/{occurrences[1]['id']}", **owner).status_code == 204
     assert app.get(progress, **owner).status_code == 404
 
@@ -195,5 +205,19 @@ def test_series_calendar_exports_only_incomplete_future_occurrences(
         utc = local.astimezone(UTC)
         assert f"UID:{entry['id']}@planner.invalid\r\n" in ics
         assert f"DTSTART:{utc:%Y%m%dT%H%M%SZ}\r\n" in ics
+    monkeypatch.setattr(
+        timezone,
+        "now",
+        lambda: datetime.combine(today + timedelta(days=1), time(12), tzinfo=tehran),
+    )
+    changes = {"title": "نسخهٔ تازهٔ برنامه", "priority": "high"}
+    assert app.put(series, changes, JSON, **owner).status_code == 204
+    updated = sorted(app.get(PATH, **owner).json()["items"], key=lambda item: item["due_on"])
+    assert updated == [
+        entries[0],
+        entries[1] | complete,
+        entries[2] | changes,
+        entries[3] | changes,
+    ]
     assert app.delete(series, **owner).status_code == 204
     assert app.post(export, payload, JSON, **owner).status_code == 409

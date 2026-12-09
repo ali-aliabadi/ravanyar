@@ -3,13 +3,33 @@
 from datetime import date, time
 from uuid import UUID
 
+from django.db import transaction
 from django.utils import timezone
 
 from core import planner
-from core.calendar_files import CalendarSlot, private_schedule
+from core.calendar_files import CalendarSlot, private_event, private_schedule
 from core.errors import WrongStateError
 from core.models import Account
 from core.planner_dates import at_tehran_time
+
+
+@transaction.atomic
+def task_calendar(owner: Account, task_id: UUID, at: time, minutes_before: int) -> str:
+    task, payload = planner.lock_task(owner, task_id)
+    if payload["due_on"] is None or payload["complete"]:
+        raise WrongStateError
+    start = at_tehran_time(date.fromisoformat(payload["due_on"]), at)
+    now = timezone.now()
+    if start <= now:
+        raise WrongStateError
+    return private_event(
+        uid=f"{task.pk}@planner.invalid",
+        summary="Planner reminder",
+        product="Planner Calendar",
+        created=now,
+        start=start,
+        reminder_minutes=minutes_before,
+    )
 
 
 def series_calendar(owner: Account, series_id: UUID, at: time, minutes_before: int) -> str:

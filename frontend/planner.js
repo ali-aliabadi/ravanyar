@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, download, fa, faDay, faTime, field, h, tehranDay } from "./lib.js";
+import { api, busy, chip, confirmAction, download, fa, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
 
@@ -35,6 +35,28 @@ function calendarReminder(path, { title = "یادآور تقویم", filename = 
     }));
   });
   return h("details", {}, h("summary", {}, title), form);
+}
+
+function seriesEditor(item, reload) {
+  const title = h("input", { type: "text", dir: "auto", required: true, maxlength: 200, value: item.title });
+  const high = h("input", { type: "checkbox", checked: item.priority === "high" });
+  const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ تغییر برنامه");
+  const form = h("form", { class: "stack" }, field("نام کار", title),
+    h("div", { class: "checks" }, h("label", {}, high, "اولویت بالا")),
+    h("p", { class: "muted" }, "تغییرات برای کارهای انجام‌نشدهٔ این برنامه از امروز به بعد اعمال می‌شوند."),
+    h("div", {}, save));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    busy(save, async () => {
+      await api("PUT", `/me/planner/series/${encodeURIComponent(item.series_id)}`, {
+        title: title.value.trim(), priority: high.checked ? "high" : "normal",
+      });
+      if (!form.isConnected) return;
+      toast("برنامهٔ تکراری به‌روز شد.", true);
+      await reload();
+    });
+  });
+  return h("details", {}, h("summary", {}, "ویرایش برنامهٔ تکراری"), form);
 }
 
 function timedAgendaRow(start_at, path, label) {
@@ -226,6 +248,7 @@ async function renderPlanner(view) {
       item.due_on && h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
       h("div", { class: "row" }, status, edit, remove, stop),
       showSeries && seriesProgress(item.series_id),
+      showSeries && seriesEditor(item, () => load(page)),
       showSeries && calendarReminder(`/me/planner/series/${encodeURIComponent(item.series_id)}`, {
         title: "یادآورهای برنامهٔ تکراری", filename: "plan-reminders.ics",
       }),
