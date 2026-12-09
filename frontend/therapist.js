@@ -31,6 +31,12 @@ export const REASONS = {
 };
 const STEPS = ["ثبت‌نام", "ارسال مدارک", "بررسی ناظر", "فعال‌سازی پروفایل"];
 const STEP_OF = { draft: 1, rejected: 1, submitted: 2, approved: 4 };
+const REVIEW_REQUIREMENTS = {
+  display_name: "ذخیرهٔ نام نمایشی",
+  title: "ذخیرهٔ عنوان حرفه‌ای",
+  fee: "ذخیرهٔ هزینهٔ هر جلسه",
+  license: "بارگذاری پروانهٔ نظام روان‌شناسی",
+};
 
 function steps(status) {
   const at = STEP_OF[status];
@@ -114,11 +120,39 @@ async function renderProfile(view, ctx) {
     });
   });
 
-  const submit = h("button", { class: "btn primary block", onclick: (e) => busy(e.currentTarget, async () => {
-    await api("POST", "/therapist/submit");
-    await ctx.rerender();
-    toast("برای بررسی ارسال شد.", true);
-  }) }, "ارسال برای بررسی");
+  const missing = p.missing_for_review;
+  const reviewStatus = h("p", { class: "muted", id: "review-readiness", role: "status" });
+  const formValues = () => new URLSearchParams(new FormData(form)).toString();
+  const savedValues = formValues();
+  const submit = h("button", { class: "btn primary", type: "button", "aria-describedby": reviewStatus.id,
+    onclick: async (event) => {
+      await busy(event.currentTarget, async () => {
+        try {
+          await api("POST", "/therapist/submit");
+        } catch (error) {
+          if (![409, 422].includes(error.status) || !review.isConnected) throw error;
+          await ctx.rerender();
+          return toast("وضعیت پروفایل تغییر کرده است. موارد لازم را دوباره بررسی کنید.");
+        }
+        if (!review.isConnected) return;
+        await ctx.rerender();
+        toast("برای بررسی ارسال شد.", true);
+      });
+      if (review.isConnected) updateReadiness();
+    } }, "ارسال برای بررسی");
+  const review = h("section", { class: "card stack", "aria-label": "آمادگی برای بررسی" },
+    h("h2", {}, "آمادگی برای بررسی"), reviewStatus,
+    Boolean(missing?.length) && h("ul", { class: "docs" }, missing.map((key) => h("li", {}, REVIEW_REQUIREMENTS[key]))),
+    h("div", {}, submit));
+  function updateReadiness() {
+    const unsaved = formValues() !== savedValues;
+    submit.disabled = !missing || Boolean(missing.length || unsaved || submit.hasAttribute("aria-busy"));
+    reviewStatus.textContent = !missing ? "وضعیت آمادگی بارگذاری نشد. صفحه را دوباره بارگذاری کنید."
+      : unsaved ? "ابتدا تغییرات پروفایل را ذخیره کنید."
+        : missing.length ? "برای ارسال پروفایل، موارد زیر را تکمیل کنید." : "پروفایل و پروانه آمادهٔ ارسال هستند.";
+  }
+  for (const event of ["input", "change"]) form.addEventListener(event, updateReadiness);
+  updateReadiness();
 
   view.replaceChildren(
     h("div", { class: "hero" }, h("h1", {}, "پروفایل حرفه‌ای"),
@@ -134,7 +168,7 @@ async function renderProfile(view, ctx) {
     h("div", { class: "card" }, h("h2", {}, "مدارک"),
       h("p", { class: "muted" }, "فایل‌ها پیش از ذخیره با کلید مخصوص شما رمزنگاری می‌شوند و فقط ناظر آن‌ها را می‌بیند. پروانه الزامی است."),
       docs, docsEditable && upload),
-    docsEditable && submit,
+    docsEditable && review,
   );
 }
 

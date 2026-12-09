@@ -1,5 +1,6 @@
 """Therapist signup, credential upload, admin review and activation (SPEC-0003). Services."""
 
+from enum import StrEnum
 from uuid import UUID
 
 from django.db import transaction
@@ -35,6 +36,13 @@ PUBLIC_FIELDS = ("display_name", "title", "bio", "specialties", "experience_year
 EDITABLE = (Review.DRAFT, Review.REJECTED, Review.APPROVED)
 
 
+class ReviewRequirement(StrEnum):
+    DISPLAY_NAME = "display_name"
+    TITLE = "title"
+    FEE = "fee"
+    LICENSE = "license"
+
+
 def require_role(account: Account, role: Role) -> None:
     if account.role != role:
         raise AccessDeniedError
@@ -53,12 +61,30 @@ def credentials(account: Account) -> QuerySet[Credential]:
     return Credential.objects.filter(therapist=account).order_by("uploaded_at").defer("content_ct")
 
 
+def missing_requirements(
+    profile: TherapistProfile, *, has_license: bool
+) -> list[ReviewRequirement]:
+    required = (
+        (ReviewRequirement.DISPLAY_NAME, bool(profile.display_name.strip())),
+        (ReviewRequirement.TITLE, bool(profile.title.strip())),
+        (ReviewRequirement.FEE, bool(profile.fee_rial)),
+        (ReviewRequirement.LICENSE, has_license),
+    )
+    return [requirement for requirement, met in required if not met]
+
+
+def _lock_therapist(account: Account) -> Account:
+    require_role(account, Role.THERAPIST)
+    locked = Account.objects.select_for_update().filter(pk=account.pk, is_active=True).first()
+    if locked is None:
+        raise AccessDeniedError
+    return locked
+
+
 @transaction.atomic
 def update_profile(account: Account, changes: dict[str, object]) -> TherapistProfile:
     """Changing what clients read on an approved profile sends it back for review."""
-    if not Account.objects.select_for_update().filter(pk=account.pk, is_active=True).first():
-        raise AccessDeniedError
-    profile = own_profile(account)
+    profile = own_profile(_lock_therapist(account))
     if profile.status not in EDITABLE:
         raise WrongStateError
     public_changed = any(
@@ -73,7 +99,9 @@ def update_profile(account: Account, changes: dict[str, object]) -> TherapistPro
     return profile
 
 
+@transaction.atomic
 def add_credential(account: Account, kind: CredentialKind, data: bytes) -> Credential:
+    account = _lock_therapist(account)
     profile = own_profile(account)
     if profile.status not in (Review.DRAFT, Review.REJECTED):
         raise WrongStateError
@@ -86,20 +114,22 @@ def add_credential(account: Account, kind: CredentialKind, data: bytes) -> Crede
     return credential
 
 
+@transaction.atomic
 def delete_credential(account: Account, credential_id: UUID) -> None:
-    profile = own_profile(account)
+    profile = own_profile(_lock_therapist(account))
     if profile.status not in (Review.DRAFT, Review.REJECTED):
         raise WrongStateError
     if not Credential.objects.filter(pk=credential_id, therapist=account).delete()[0]:
         raise NotFoundError
 
 
+@transaction.atomic
 def submit(account: Account) -> TherapistProfile:
-    profile = own_profile(account)
+    profile = own_profile(_lock_therapist(account))
     if profile.status not in (Review.DRAFT, Review.REJECTED):
         raise WrongStateError
     has_license = credentials(account).filter(kind=CredentialKind.LICENSE).exists()
-    if not (profile.display_name and profile.title and profile.fee_rial and has_license):
+    if missing_requirements(profile, has_license=has_license):
         raise IncompleteError
     profile.status, profile.submitted_at = Review.SUBMITTED, timezone.now()
     profile.reject_reason = ""

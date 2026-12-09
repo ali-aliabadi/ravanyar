@@ -67,15 +67,29 @@ def test_upload_is_encrypted_and_type_comes_from_content(sign_in: Callable[..., 
 def test_submit_needs_profile_and_licence(sign_in: Callable[..., str]) -> None:
     client = Client()
     token = sign_in(make_phone(303), role="therapist")
+    headers = bearer(token)
+    profile = "/api/therapist/profile"
+    draft = client.get(profile, **headers)
+    assert draft["Cache-Control"] == "no-store"
+    assert draft.json()["missing_for_review"] == ["display_name", "title", "fee", "license"]
     assert client.post("/api/therapist/submit", **bearer(token)).status_code == 422
-    client.put("/api/therapist/profile", PROFILE, JSON, **bearer(token))
+    saved = client.put(profile, PROFILE, JSON, **headers)
+    assert saved.json()["missing_for_review"] == ["license"]
     upload(client, token, kind="degree")
     assert client.post("/api/therapist/submit", **bearer(token)).status_code == 422
-    upload(client, token)
-    assert client.post("/api/therapist/submit", **bearer(token)).json()["status"] == "submitted"
+    license_id = upload(client, token).json()["id"]
+    assert client.get(profile, **headers).json()["missing_for_review"] == []
+    assert client.delete(f"/api/therapist/credentials/{license_id}", **headers).status_code == 204
+    assert client.get(profile, **headers).json()["missing_for_review"] == ["license"]
+    assert client.post("/api/therapist/submit", **headers).status_code == 422
+    license_id = upload(client, token).json()["id"]
+    submitted = client.post("/api/therapist/submit", **headers)
+    assert submitted.json()["status"] == "submitted"
+    assert submitted.json()["missing_for_review"] == []
     # Under review: nothing moves until an admin decides.
-    assert client.put("/api/therapist/profile", PROFILE, JSON, **bearer(token)).status_code == 409
+    assert client.put(profile, PROFILE, JSON, **headers).status_code == 409
     assert upload(client, token).status_code == 409
+    assert client.delete(f"/api/therapist/credentials/{license_id}", **headers).status_code == 409
 
 
 def test_admin_reviews_reads_credential_and_approves(sign_in: Callable[..., str]) -> None:
