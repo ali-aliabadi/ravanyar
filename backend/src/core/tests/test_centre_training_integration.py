@@ -76,6 +76,14 @@ def test_staff_record_requires_both_current_editions_and_is_owner_only(
     app = Client()
     record = f"{PATH}/record"
     assert app.get(record, **learner).status_code == 404
+    optional = f"{PATH}/inclusive-play"
+    ready = {"edition": "inclusive-play-1", "answers": ["b", "c"]}
+    failed = app.post(optional, ready | {"answers": ["a", "c"]}, JSON, **learner)
+    assert failed.json() == {"score": 1, "total": 2, "completed_at": None}
+    assert app.post(optional, ready, JSON, **learner).json()["completed_at"]
+    assert app.get(PATH, **learner).json()[0]["module"] == "inclusive-play"
+    assert app.get(PATH, **other).json() == []
+    assert app.get(record, **learner).status_code == 404
     communication = {"edition": "communication-1", "answers": ["a", "b"]}
     privacy = {"edition": "privacy-1", "answers": ["b", "a"]}
     first = app.post(f"{PATH}/communication", communication, JSON, **learner).json()
@@ -87,6 +95,8 @@ def test_staff_record_requires_both_current_editions_and_is_owner_only(
     assert set(proof) == {"modules", "completed_at"}
     assert proof["completed_at"] == max(first["completed_at"], second["completed_at"])
     assert [row["edition"] for row in proof["modules"]] == ["communication-1", "privacy-1"]
+    assert app.delete(optional, **learner).status_code == 204
+    assert app.get(record, **learner).json() == proof
     assert app.get(record, **other).status_code == 404
     assert app.delete(f"{PATH}/privacy", **learner).status_code == 204
     assert app.get(record, **learner).status_code == 404

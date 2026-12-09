@@ -18,6 +18,7 @@ from core.models import Account, Purpose, Role
 class Module(StrEnum):
     COMMUNICATION = "communication"
     PRIVACY = "privacy"
+    INCLUSIVE_PLAY = "inclusive-play"
 
 
 type Answer = Literal["a", "b", "c"]
@@ -26,7 +27,9 @@ type Answers = tuple[Answer, Answer]
 KEYS: dict[Module, tuple[str, Answers]] = {
     Module.COMMUNICATION: ("communication-1", ("a", "b")),
     Module.PRIVACY: ("privacy-1", ("b", "a")),
+    Module.INCLUSIVE_PLAY: ("inclusive-play-1", ("b", "c")),
 }
+CORE_MODULES = (Module.COMMUNICATION, Module.PRIVACY)
 
 
 class Saved(TypedDict):
@@ -95,8 +98,8 @@ def completions(account: Account) -> list[Completion]:
 
 
 def completion_record(account: Account) -> Record:
-    modules = completions(account)
-    if len(modules) != len(KEYS):
+    modules = [item for item in completions(account) if item.module in CORE_MODULES]
+    if len(modules) != len(CORE_MODULES):
         raise NotFoundError
     return Record(modules, max(item.completed_at for item in modules))
 
