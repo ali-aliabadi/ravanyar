@@ -1,7 +1,7 @@
 """SPEC-0002: allowlisted staging numbers sign in with a fixed code and send no SMS."""
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from django.test import Client
@@ -111,3 +111,27 @@ def test_mock_challenge_and_session_end_when_mode_is_disabled() -> None:
 
     assert client.get("/api/me", **bearer(token)).status_code == 401
     assert verify(client, unverified, unverified[-6:]) == 400
+
+
+def test_appointment_checkout_demo_requires_the_allowlisted_staging_client(
+    sign_in: Callable[..., str],
+) -> None:
+    client = sign_in(TEST_PHONE)
+    other = sign_in(make_phone(901))
+    therapist_phone = make_phone(902)
+    therapist = sign_in(therapist_phone, role="therapist")
+    app = Client()
+    with override_settings(TEST_PHONES=frozenset({TEST_PHONE, therapist_phone})):
+        with override_settings(PRELAUNCH=False):
+            assert "demo_appointment_checkout" not in app.get("/api/me", **bearer(client)).json()
+        with override_settings(PRELAUNCH=True):
+            response = app.get("/api/me", **bearer(client))
+            assert response["Cache-Control"] == "no-store"
+            assert response.json()["demo_appointment_checkout"] is True
+            assert "demo_appointment_checkout" not in app.get("/api/me", **bearer(other)).json()
+            assert "demo_appointment_checkout" not in app.get("/api/me", **bearer(therapist)).json()
+            with override_settings(
+                ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL="https://example.test/"
+            ):
+                configured = app.get("/api/me", **bearer(client)).json()
+                assert "demo_appointment_checkout" not in configured

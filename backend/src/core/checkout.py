@@ -33,6 +33,15 @@ from core.verification import require_role
 HOLD = timedelta(minutes=10)
 
 
+def demo_available(client: Account) -> bool:
+    return (
+        settings.PRELAUNCH
+        and client.role == Role.CLIENT
+        and not (zarinpal.enabled() or zarinpal.live_enabled())
+        and any(client.phone_index == blind_index(phone) for phone in settings.TEST_PHONES)
+    )
+
+
 def _read_gateway_value(intent: Checkout, field: str, encrypted: bytes) -> str:
     owner = intent.client
     grant = authorize(owner, owner, Purpose.BOOKING)
