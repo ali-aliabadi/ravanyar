@@ -13,10 +13,10 @@ def at_tehran_time(day: date, local_time: time) -> datetime:
     return datetime.combine(day, local_time, tzinfo=_TEHRAN)
 
 
-def agenda_bounds(start: date) -> tuple[datetime, datetime, datetime]:
+def agenda_bounds(start: date, *, days: int = 7) -> tuple[datetime, datetime, datetime]:
     if not 2 <= start.year <= 9998:
         raise BadDeadlineError
-    end = start + timedelta(days=7)
+    end = start + timedelta(days=days)
     return (
         at_tehran_time(start - _HORIZON, time.min),
         at_tehran_time(start, time.min),

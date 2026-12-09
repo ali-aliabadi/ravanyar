@@ -128,9 +128,19 @@ def overdue_exercises(request: HttpRequest, response: HttpResponse) -> list[Dead
 
 
 @router.get("/me/planner/today-reminder", response=TodayReminder)
-def today_reminder(request: HttpRequest, response: HttpResponse) -> TodayReminder:
+def today_reminder(
+    request: HttpRequest, response: HttpResponse, include_exercises: bool = False
+) -> TodayReminder:
     response["Cache-Control"] = "no-store"
-    return TodayReminder(due=planner.has_tasks_due_today(current(request).account))
+    due = planner.has_tasks_due_today(current(request).account, include_exercises=include_exercises)
+    return TodayReminder(due=due)
+
+
+@router.get("/me/planner/exercises/today", response=list[DeadlineOut])
+def today_exercises(request: HttpRequest, response: HttpResponse) -> list[DeadlineOut]:
+    response["Cache-Control"] = "no-store"
+    items = planner.today_exercises(current(request).account)
+    return [DeadlineOut.model_validate(item) for item in items]
 
 
 @router.post("/me/planner/tasks/{task_id}/calendar")

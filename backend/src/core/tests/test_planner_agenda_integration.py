@@ -20,7 +20,7 @@ from core.models import (
 )
 from core.planner_dates import at_tehran_time, tehran_today
 from core.tests.conftest import bearer, make_phone
-from core.tests.test_call_integration import post, session
+from core.tests.test_call_integration import get, post, session
 from core.tests.test_workshop_registration_integration import ACKNOWLEDGEMENT, published
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -110,6 +110,49 @@ def test_recent_overdue_exercises_are_private_and_exclude_completed_assignments(
     )
     assert completion.status_code == 204
     assert [row["id"] for row in app.get(path, **bearer(client)).json()] == [ids[-7]]
+
+
+def test_today_exercise_reminder_uses_the_tehran_date_and_requires_opt_in(
+    sign_in: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    today = tehran_today()
+    now = at_tehran_time(today, time(0, 15))
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    therapist, client, booking_id = session(sign_in, 570, timedelta(hours=-2))
+    other = sign_in(make_phone(572))
+    assignment = f"/api/therapist/exercises/{booking_id}"
+    due = post(assignment, therapist, {"text": "تمرین ساختگی", "due_on": today.isoformat()})
+    later = post(
+        assignment, therapist, {"text": "فردا", "due_on": (today + timedelta(days=1)).isoformat()}
+    )
+    assert due.status_code == later.status_code == 201
+    assert post(assignment, therapist, {"text": "بدون مهلت"}).status_code == 201
+    identity = due.json()["id"]
+    path = "/api/me/planner/exercises/today"
+    reminder = "/api/me/planner/today-reminder"
+    opt_in = f"{reminder}?include_exercises=true"
+    response = get(path, client)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json() == [
+        {"id": identity, "due_on": today.isoformat(), "complete": False, "label": "تمرین ساختگی"}
+    ]
+    assert get(reminder, client).json() == {"due": False}
+    state = get(opt_in, client)
+    assert state["Cache-Control"] == "no-store"
+    assert state.json() == {"due": True}
+    assert get(path, other).json() == []
+    assert get(opt_in, other).json() == {"due": False}
+    assert get(path, therapist).status_code == get(opt_in, therapist).status_code == 403
+    completion = Client().put(
+        f"/api/me/exercises/{identity}", {"complete": True}, "application/json", **bearer(client)
+    )
+    assert completion.status_code == 204
+    assert get(path, client).json()[0]["complete"] is True
+    assert get(opt_in, client).json() == {"due": False}
+    now += timedelta(days=1)
+    assert get(opt_in, client).json() == {"due": True}
+    assert get(path, client).json()[0]["id"] == later.json()["id"]
 
 
 def test_agenda_only_includes_owned_confirmed_academic_sessions(

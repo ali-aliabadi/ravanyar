@@ -6,6 +6,10 @@ import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
+const EXERCISE_SECTIONS = {
+  today: { title: "تمرین‌های امروز", empty: "تمرینی با مهلت امروز ندارید." },
+  overdue: { title: "تمرین‌های عقب‌افتاده", empty: "تمرین انجام‌نشده‌ای از ۷ روز گذشته باقی نمانده است." },
+};
 const STUDY_TEMPLATES = {
   read: { title: "خواندن یک بخش از منبع آموزشی", cadence: "daily", count: 3 },
   questions: { title: "آماده‌کردن پرسش‌ها برای جلسهٔ آموزشی", cadence: "once", count: "" },
@@ -85,20 +89,21 @@ function agendaList(week, { appointments, exercises, academic_sessions = [], wor
         "learning-week.ics", "در زمان رویداد")));
 }
 
-function overdueExerciseList(items, reload) {
+function assignedExerciseList(items, { title, empty }, reload) {
   const rows = items.map((item) => {
     const done = h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, async () => {
-        await api("PUT", `/me/exercises/${encodeURIComponent(item.id)}`, { complete: true });
+        await api("PUT", `/me/exercises/${encodeURIComponent(item.id)}`, { complete: !item.complete });
         await reload();
       }),
-    }, "انجام شد");
+    }, item.complete ? "بازگرداندن به انجام‌نشده" : "انجام شد");
     return h("li", {}, h("div", { class: "stack" }, h("strong", { dir: "auto" }, item.label),
+      item.complete && chip("انجام‌شده", "ok"),
       h("time", { datetime: item.due_on }, dayLabel(item.due_on)), h("div", {}, done)));
   });
-  return h("section", { class: "stack", "aria-label": "تمرین‌های عقب‌افتاده" },
-    h("h2", {}, "تمرین‌های عقب‌افتاده"), rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, "تمرین انجام‌نشده‌ای از ۷ روز گذشته باقی نمانده است."));
+  return h("section", { class: "stack", "aria-label": title },
+    h("h2", {}, title), rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, empty));
 }
 
 async function renderPlanner(view) {
@@ -132,6 +137,7 @@ async function renderPlanner(view) {
   let editing = null;
   const today = location.hash === "#planner/today";
   const overdue = location.hash === "#planner/overdue";
+  const exerciseScope = today ? "today" : overdue ? "overdue" : "";
   let week = location.hash === "#planner/week" ? currentWeek() : "";
   let page = 1;
   let latest = 0;
@@ -285,10 +291,10 @@ async function renderPlanner(view) {
     const query = new URLSearchParams({ page: String(number) });
     if (today) query.set("day", tehranDay(Date.now()));
     if (week) query.set("week", week);
-    const [{ items, count }, agenda, overdueExercises] = await Promise.all([
+    const [{ items, count }, agenda, assigned] = await Promise.all([
       api("GET", `${overdue ? `${PATH}/overdue` : PATH}?${query}`),
       week ? api("GET", `/me/planner/agenda?week=${encodeURIComponent(week)}`) : null,
-      overdue ? api("GET", "/me/planner/exercises/overdue") : null,
+      exerciseScope ? api("GET", `/me/planner/exercises/${exerciseScope}`) : null,
     ]);
     if (request !== latest || !panel.isConnected) return;
     if (number > 1 && (number - 1) * PAGE_SIZE >= count) return load(number - 1);
@@ -302,14 +308,15 @@ async function renderPlanner(view) {
       return taskRow(item, firstOccurrence);
     });
     listing.replaceChildren(...(agenda ? [agendaList(week, agenda)] : []),
-      overdue && h("h2", {}, "کارهای شخصی عقب‌افتاده"),
+      exerciseScope && h("h2", {}, today ? "کارهای شخصی امروز" : "کارهای شخصی عقب‌افتاده"),
       rows.length ? h("ul", { class: "docs" }, rows)
       : h("p", { class: "muted" }, overdue ? "کار انجام‌نشده‌ای از ۷ روز گذشته باقی نمانده است."
         : today ? "کاری با مهلت امروز ثبت نشده است."
         : week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
     h("div", { class: "row" }, number > 1 && go(number - 1, "صفحهٔ قبل"),
       number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")),
-    overdueExercises && overdueExerciseList(overdueExercises, () => panel.isConnected && load(page)));
+    assigned && assignedExerciseList(assigned, EXERCISE_SECTIONS[exerciseScope],
+      () => panel.isConnected && load(page)));
   }
 
   zoneControls();
