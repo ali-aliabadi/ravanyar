@@ -31,6 +31,8 @@ class Receipt:
     reference: str | None
     expires_at: datetime
     reviewed_at: datetime | None
+    dispatched_at: datetime | None = None
+    delivered_at: datetime | None = None
 
 
 def _location(payment: CatalogOrderSandboxPayment, field: str) -> bytes:
@@ -184,6 +186,8 @@ def receipt(client: Account, identity: UUID, *, verify: bool = False) -> Receipt
         reference,
         row.expires_at,
         row.reviewed_at,
+        row.dispatched_at,
+        row.delivered_at,
     )
 
 

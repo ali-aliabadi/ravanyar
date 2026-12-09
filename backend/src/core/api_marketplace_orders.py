@@ -8,7 +8,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import StringConstraints
 
-from core import marketplace_orders, marketplace_sandbox, zarinpal
+from core import marketplace_delivery, marketplace_orders, marketplace_sandbox, zarinpal
 from core.api_marketplace import CartQuoteLine
 from core.auth import current
 from core.models import CatalogOrderDraft, CatalogOrderSandboxPayment, OrderPaymentStatus
@@ -50,6 +50,19 @@ class SandboxReceipt(Schema):
     reference: str | None
     expires_at: datetime
     reviewed_at: datetime | None
+    dispatched_at: datetime | None = None
+    delivered_at: datetime | None = None
+
+
+class DeliveryOut(Schema):
+    id: UUID
+    verified_at: datetime
+    dispatched_at: datetime | None
+    delivered_at: datetime | None
+
+
+class DeliveryIn(Schema):
+    stage: marketplace_delivery.Stage
 
 
 class MarketplacePaymentReview(Schema):
@@ -98,7 +111,9 @@ def start_sandbox(
     )
 
 
-@router.get("/me/marketplace-sandbox-payments/{identity}", response=SandboxReceipt)
+@router.get(
+    "/me/marketplace-sandbox-payments/{identity}", response=SandboxReceipt, exclude_defaults=True
+)
 def payment_receipt(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> marketplace_sandbox.Receipt:
@@ -106,7 +121,11 @@ def payment_receipt(
     return marketplace_sandbox.receipt(current(request).account, identity)
 
 
-@router.post("/me/marketplace-sandbox-payments/{identity}/verify", response=SandboxReceipt)
+@router.post(
+    "/me/marketplace-sandbox-payments/{identity}/verify",
+    response=SandboxReceipt,
+    exclude_defaults=True,
+)
 def verify_sandbox(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> marketplace_sandbox.Receipt:
@@ -129,4 +148,22 @@ def acknowledge_payment(
 ) -> Status[None]:
     response["Cache-Control"] = "no-store"
     marketplace_sandbox.acknowledge(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.get("/admin/marketplace-delivery", response=list[DeliveryOut])
+@paginate(PageNumberPagination, page_size=20)
+def delivery_queue(
+    request: HttpRequest, response: HttpResponse
+) -> QuerySet[CatalogOrderSandboxPayment]:
+    response["Cache-Control"] = "no-store"
+    return marketplace_delivery.queue(current(request).account)
+
+
+@router.put("/admin/marketplace-delivery/{identity}", response={204: None})
+def advance_delivery(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: DeliveryIn
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_delivery.advance(current(request).account, identity, payload.stage)
     return Status(204, None)

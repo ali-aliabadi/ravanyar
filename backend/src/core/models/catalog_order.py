@@ -40,10 +40,23 @@ class CatalogOrderSandboxPayment(models.Model):
     expires_at = models.DateTimeField()
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
+    dispatched_at = models.DateTimeField(null=True)
+    delivered_at = models.DateTimeField(null=True)
     authority_ct = models.BinaryField(null=True)
     authority_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     reference_ct = models.BinaryField(null=True)
     reference_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
+
+    class Meta:
+        constraints = (
+            models.CheckConstraint(
+                condition=models.Q(delivered_at__isnull=True)
+                | models.Q(
+                    dispatched_at__isnull=False, delivered_at__gte=models.F("dispatched_at")
+                ),
+                name="marketplace_delivery_follows_dispatch",
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)

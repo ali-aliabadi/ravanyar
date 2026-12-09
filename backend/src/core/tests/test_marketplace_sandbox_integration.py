@@ -100,6 +100,56 @@ def test_marketplace_sandbox_checks_current_offer_and_stores_private_verified_re
 @override_settings(
     PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=CALLBACK
 )
+def test_marketplace_delivery_is_scoped_and_preserves_progress(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, other = (sign_in(make_phone(phone)) for phone in (978, 979))
+    admin_phone = make_phone(980)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    product = CatalogProduct.objects.create(
+        title="کتاب ساختگی", kind="book", price_rial=PRICE, published_at=timezone.now()
+    )
+    draft = draft_for(buyer, product)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *_: AUTHORITY)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *_: REFERENCE)
+    identity = post(f"{DRAFTS}/{draft}/sandbox", buyer).json()["id"]
+    receipt = f"{PAYMENTS}/{identity}"
+    queue = "/api/admin/marketplace-delivery"
+    action = f"{queue}/{identity}"
+    app = Client()
+
+    def advance(actor: str, stage: str) -> int:
+        return app.put(action, {"stage": stage}, "application/json", **bearer(actor)).status_code
+
+    assert get(queue, buyer).status_code == 403
+    assert get(queue, admin).json()["items"] == []
+    assert advance(admin, "dispatched") == 404
+    assert post(f"{receipt}/verify", buyer).json()["status"] == "verified"
+    listing = get(queue, admin)
+    assert listing["Cache-Control"] == "no-store"
+    (item,) = listing.json()["items"]
+    assert set(item) == {"id", "verified_at", "dispatched_at", "delivered_at"}
+    assert item["id"] == identity and item["dispatched_at"] is None
+    assert advance(other, "dispatched") == 403
+    assert advance(admin, "delivered") == 409
+    assert advance(admin, "dispatched") == 204
+    dispatched = get(receipt, buyer).json()
+    assert dispatched["dispatched_at"] and "delivered_at" not in dispatched
+    assert advance(admin, "dispatched") == 204
+    assert advance(admin, "delivered") == 204
+    delivered = get(receipt, buyer).json()
+    assert delivered["dispatched_at"] == dispatched["dispatched_at"]
+    assert delivered["delivered_at"] >= dispatched["dispatched_at"]
+    assert delivered["status"] == "verified" and delivered["reference"] == REFERENCE
+    assert advance(admin, "dispatched") == advance(admin, "delivered") == 204
+    assert get(receipt, buyer).json() == delivered
+    assert get(receipt, other).status_code == 404
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=CALLBACK
+)
 @pytest.mark.parametrize("late", [True, False])
 def test_marketplace_sandbox_retries_failed_issuance_and_reviews_invalid_offer(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch, late: bool

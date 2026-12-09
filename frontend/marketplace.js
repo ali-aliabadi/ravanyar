@@ -1,6 +1,7 @@
 import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
 import { renderLearningPacks } from "./learning-packs.js";
 import { addToCart, renderMarketplaceCart } from "./marketplace-cart.js";
+import { DELIVERY, renderMarketplaceDelivery } from "./marketplace-delivery.js";
 import { listingPanel } from "./catalog-listing.js";
 import { renderCatalogSellers, sellerAssignment } from "./catalog-sellers.js";
 import { CONTACT_MODES, KINDS, SERVICE_KINDS, SERVICE_MODES, product } from "./catalog-product.js";
@@ -142,7 +143,7 @@ async function renderAdministration(view) {
   const editor = h("details", { class: "card" }, caption, form);
   const reportsOnly = h("input", { type: "checkbox" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مدیریت فروشگاه"), learningLink(true),
-    sellerLink(true)), editor,
+    sellerLink(true), h("a", { class: "btn ghost small", href: DELIVERY }, "پیگیری تحویل آزمایشی")), editor,
     h("div", { class: "checks" }, h("label", {}, reportsOnly, "فقط موارد گزارش‌شده")), list);
   let editing = "";
 
@@ -232,6 +233,7 @@ export const marketplaceTab = { id: "marketplace", label: "فروشگاه", rend
   const admin = me.role === "admin";
   const client = me.role === "client";
   const [, page, identity, payment, source] = location.hash.split("/");
+  if (admin && page === "delivery") return renderMarketplaceDelivery(view);
   if (page === "learning-packs") return renderLearningPacks(view, {
     admin, client, therapist: me.role === "therapist",
     sandbox: paymentSandbox, liveVerification: paymentLiveVerification,
