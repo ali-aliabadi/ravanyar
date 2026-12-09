@@ -13,6 +13,13 @@ class PackReviewStatus(models.TextChoices):
     STALE = "stale"
 
 
+class PackReviewIssue(models.TextChoices):
+    SOURCES = "sources"
+    OBJECTIVES = "objectives"
+    WORDING = "wording"
+    RIGHTS = "rights"
+
+
 class PackAudio(models.TextChoices):
     NONE = ""
     LISTENING_CUES = "listening-cues-v1"
@@ -60,6 +67,9 @@ class LearningPack(models.Model):
     review_revision = models.CharField(max_length=64, blank=True, default="")
     review_status = models.CharField(
         max_length=8, choices=PackReviewStatus.choices, blank=True, default=""
+    )
+    review_issue = models.CharField(
+        max_length=10, choices=PackReviewIssue.choices, blank=True, default=""
     )
     reviewed_at = models.DateTimeField(null=True)
 

@@ -164,6 +164,7 @@ def save(
     if pack.review_revision and any(getattr(pack, name) != value for name, value in fields.items()):
         fields["review_status"] = PackReviewStatus.STALE
         fields["reviewed_at"] = None
+        fields["review_issue"] = ""
     LearningPack.objects.filter(pk=identity).update(**fields)
     return pack.pk
 
@@ -203,7 +204,10 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
         pack.reviewed_at = None
-    pack.save(update_fields=["published_at", "edition", "review_status", "reviewed_at"])
+        pack.review_issue = ""
+    pack.save(
+        update_fields=["published_at", "edition", "review_status", "reviewed_at", "review_issue"]
+    )
 
 
 def editions(account: Account, identity: UUID) -> QuerySet[LearningPackEdition]:
@@ -313,5 +317,5 @@ def forget(account: Account) -> None:
     LearningPackAccess.objects.filter(account=account).delete()
     LearningPackPurchase.objects.filter(client=account).delete()
     LearningPack.objects.filter(reviewer=account).update(
-        reviewer=None, review_status=PackReviewStatus.STALE, reviewed_at=None
+        reviewer=None, review_status=PackReviewStatus.STALE, reviewed_at=None, review_issue=""
     )
