@@ -6,7 +6,6 @@ from uuid import UUID
 
 from django.db import transaction
 from django.db.models import QuerySet
-from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core import workshop_registration, workshops, zarinpal
@@ -228,20 +227,3 @@ def verify(client: Account, identity: UUID) -> Receipt:
         if reference is not None:
             row = _finalize(row, amount, reference)
     return _receipt(row, amount)
-
-
-def review_queue(admin: Account) -> QuerySet[WorkshopCheckout]:
-    require_role(admin, Role.ADMIN)
-    return (
-        WorkshopCheckout.objects.filter(status=CheckoutStatus.REVIEW, reviewed_at=None)
-        .only("id", "verified_at")
-        .order_by("verified_at", "id")
-    )
-
-
-def acknowledge(admin: Account, identity: UUID) -> None:
-    require_role(admin, Role.ADMIN)
-    if not WorkshopCheckout.objects.filter(pk=identity, status=CheckoutStatus.REVIEW).update(
-        reviewed_at=Coalesce("reviewed_at", timezone.now())
-    ):
-        raise NotFoundError

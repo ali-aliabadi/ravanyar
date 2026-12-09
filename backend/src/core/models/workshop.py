@@ -147,6 +147,7 @@ class WorkshopCheckout(models.Model):
     )
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="+", null=True)
     amount_ct = models.BinaryField()
     authority_ct = models.BinaryField(null=True)
     reference_ct = models.BinaryField(null=True)
