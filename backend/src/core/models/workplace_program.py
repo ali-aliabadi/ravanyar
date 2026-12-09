@@ -10,6 +10,7 @@ class WorkplaceProgram(models.Model):
     overview = models.TextField(max_length=1600)
     offers_private_consultation = models.BooleanField(default=False)
     invite_index = models.CharField(max_length=64, unique=True)
+    invite_ends_on = models.DateField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     retired_at = models.DateTimeField(null=True)
     feedback_key_ct = models.BinaryField(null=True)

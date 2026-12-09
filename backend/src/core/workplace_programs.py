@@ -1,7 +1,7 @@
 """Invited access to educational workplace program information, without enrollment."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from secrets import token_urlsafe
 from uuid import UUID
 
@@ -13,8 +13,15 @@ from django.utils import timezone
 from core import workplace_feedback, workplace_needs
 from core.calendar_files import CalendarSlot, private_schedule
 from core.crypto import blind_index
-from core.errors import BadTimeError, NotFoundError, OutdatedVersionError, WrongStateError
+from core.errors import (
+    BadDeadlineError,
+    BadTimeError,
+    NotFoundError,
+    OutdatedVersionError,
+    WrongStateError,
+)
 from core.models import Account, Role, WorkplaceActivity, WorkplaceFeedbackReceipt, WorkplaceProgram
+from core.planner_dates import tehran_today
 from core.verification import require_role
 
 
@@ -34,10 +41,15 @@ class OpenProgram:
     feedback_submitted: bool | None = None
     needs_version: str | None = None
     needs_submitted: bool | None = None
+    invite_ends_on: date | None = None
 
 
 def _index(code: str) -> str:
     return blind_index(f"workplace-program-invite:{code}")
+
+
+def _expired(ends_on: date | None) -> bool:
+    return ends_on is not None and ends_on < tehran_today()
 
 
 @transaction.atomic
@@ -49,13 +61,17 @@ def issue(
     collect_feedback: bool = False,
     collect_needs: bool = False,
     offers_private_consultation: bool = False,
+    invite_ends_on: date | None = None,
 ) -> IssuedInvite:
     require_role(admin, Role.ADMIN)
+    if _expired(invite_ends_on):
+        raise BadDeadlineError
     code = token_urlsafe(24)
     program = WorkplaceProgram.objects.create(
         title=title,
         overview=overview,
         invite_index=_index(code),
+        invite_ends_on=invite_ends_on,
         offers_private_consultation=offers_private_consultation,
     )
     if collect_feedback:
@@ -82,21 +98,28 @@ def retire(admin: Account, identity: UUID) -> None:
     WorkplaceFeedbackReceipt.objects.filter(program_id=identity).delete()
 
 
-def _invited(client: Account, code: str) -> QuerySet[WorkplaceProgram]:
+def _invited(client: Account, code: str, *, lock: bool = False) -> WorkplaceProgram:
     require_role(client, Role.CLIENT)
-    return WorkplaceProgram.objects.filter(invite_index=_index(code), retired_at__isnull=True)
+    rows = WorkplaceProgram.objects.filter(invite_index=_index(code), retired_at__isnull=True)
+    if lock:
+        rows = rows.select_for_update()
+    else:
+        rows = rows.only(
+            "title",
+            "overview",
+            "invite_ends_on",
+            "feedback_version",
+            "needs_version",
+            "offers_private_consultation",
+        )
+    program = rows.first()
+    if program is None or _expired(program.invite_ends_on):
+        raise NotFoundError
+    return program
 
 
 def open_program(client: Account, code: str) -> OpenProgram:
-    program = (
-        _invited(client, code)
-        .only(
-            "title", "overview", "feedback_version", "needs_version", "offers_private_consultation"
-        )
-        .first()
-    )
-    if program is None:
-        raise NotFoundError
+    program = _invited(client, code)
     schedule = list(_future(program.pk))
     feedback = program.feedback_version == workplace_feedback.VERSION
     needs = program.needs_version == workplace_needs.VERSION
@@ -109,14 +132,13 @@ def open_program(client: Account, code: str) -> OpenProgram:
         feedback_submitted=workplace_feedback.submitted(program, client) if feedback else None,
         needs_version=program.needs_version if needs else None,
         needs_submitted=workplace_needs.submitted(program, client) if needs else None,
+        invite_ends_on=program.invite_ends_on,
     )
 
 
 @transaction.atomic
 def record_feedback(client: Account, code: str, version: str, helpful: bool) -> None:
-    program = _invited(client, code).select_for_update().first()
-    if program is None:
-        raise NotFoundError
+    program = _invited(client, code, lock=True)
     if not program.feedback_version:
         raise WrongStateError
     if version != workplace_feedback.VERSION or version != program.feedback_version:
@@ -136,9 +158,7 @@ def feedback_report(admin: Account, identity: UUID) -> workplace_feedback.Band:
 
 @transaction.atomic
 def record_need(client: Account, code: str, version: str, topic: workplace_needs.Topic) -> None:
-    program = _invited(client, code).select_for_update().first()
-    if program is None:
-        raise NotFoundError
+    program = _invited(client, code, lock=True)
     if not program.needs_version:
         raise WrongStateError
     if version != workplace_needs.VERSION or version != program.needs_version:
@@ -199,7 +219,7 @@ def _editable(admin: Account, identity: UUID) -> WorkplaceProgram:
     program = WorkplaceProgram.objects.select_for_update().filter(pk=identity).first()
     if program is None:
         raise NotFoundError
-    if program.retired_at is not None:
+    if program.retired_at is not None or _expired(program.invite_ends_on):
         raise WrongStateError
     return program
 
