@@ -20,7 +20,7 @@ function seriesProgress(seriesId) {
   return h("div", { class: "row" }, show, output);
 }
 
-function calendarReminder(path) {
+function calendarReminder(path, { title = "یادآور تقویم", filename = "reminder.ics" } = {}) {
   const at = h("input", { type: "time", required: true });
   const offset = h("select", {}, h("option", { value: 0 }, "در زمان انتخاب‌شده"),
     h("option", { value: 15 }, "۱۵ دقیقه قبل"), h("option", { value: 30 }, "۳۰ دقیقه قبل"),
@@ -30,11 +30,11 @@ function calendarReminder(path) {
     field("زمان اعلان تقویم", offset), h("div", {}, save));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    busy(save, () => download(`${path}/calendar`, "reminder.ics", {
+    busy(save, () => download(`${path}/calendar`, filename, {
       method: "POST", body: { at: at.value, minutes_before: Number(offset.value) },
     }));
   });
-  return h("details", {}, h("summary", {}, "یادآور تقویم"), form);
+  return h("details", {}, h("summary", {}, title), form);
 }
 
 function timedAgendaRow(start_at, path, label) {
@@ -226,6 +226,9 @@ async function renderPlanner(view) {
       item.due_on && h("time", { datetime: item.due_on }, dayLabel(item.due_on)),
       h("div", { class: "row" }, status, edit, remove, stop),
       showSeries && seriesProgress(item.series_id),
+      showSeries && calendarReminder(`/me/planner/series/${encodeURIComponent(item.series_id)}`, {
+        title: "یادآورهای برنامهٔ تکراری", filename: "plan-reminders.ics",
+      }),
       !item.complete && item.due_on && item.due_on >= tehranDay(Date.now()) && calendarReminder(path)));
   }
 

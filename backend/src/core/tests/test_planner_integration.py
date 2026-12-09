@@ -160,3 +160,40 @@ def test_planner_calendar_exports_only_a_private_reminder(sign_in: Callable[...,
     assert app.post(access, data, JSON, **owner).status_code == 409
     undated = app.post(PATH, {"title": TITLE}, JSON, **owner).json()["id"]
     assert app.post(f"{PATH}/{undated}/calendar", data, JSON, **owner).status_code == 409
+
+
+def test_series_calendar_exports_only_incomplete_future_occurrences(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Client()
+    owner, other = [bearer(sign_in(make_phone(number))) for number in (726, 727)]
+    tehran = ZoneInfo("Asia/Tehran")
+    today = timezone.localdate(timezone=tehran)
+    monkeypatch.setattr(timezone, "now", lambda: datetime.combine(today, time(12), tzinfo=tehran))
+    content = {"title": TITLE, "days": 4, "due_on": today.isoformat()}
+    assert app.post(PATH, content, JSON, **owner).status_code == 201
+    entries = sorted(app.get(PATH, **owner).json()["items"], key=lambda item: item["due_on"])
+    complete = {"complete": True}
+    assert (
+        app.put(f"{PATH}/{entries[1]['id']}/completion", complete, JSON, **owner).status_code == 204
+    )
+    series = f"/api/me/planner/series/{entries[0]['series_id']}"
+    export = f"{series}/calendar"
+    payload = {"at": "09:30", "minutes_before": 15}
+    assert app.post(export, payload, JSON, **other).status_code == 404
+    result = app.post(export, payload, JSON, **owner)
+    assert result.status_code == 200 and result["Cache-Control"] == "no-store"
+    assert result["Content-Disposition"] == 'attachment; filename="plan-reminders.ics"'
+    ics = result.content.decode()
+    assert ics.count("BEGIN:VCALENDAR\r\n") == 1
+    assert ics.count("BEGIN:VEVENT\r\n") == 2
+    assert ics.count("TRIGGER:-PT15M\r\n") == 2
+    assert TITLE not in ics
+    assert all(entry["id"] not in ics for entry in entries[:2])
+    for entry in entries[2:]:
+        local = datetime.fromisoformat(f"{entry['due_on']}T09:30").replace(tzinfo=tehran)
+        utc = local.astimezone(UTC)
+        assert f"UID:{entry['id']}@planner.invalid\r\n" in ics
+        assert f"DTSTART:{utc:%Y%m%dT%H%M%SZ}\r\n" in ics
+    assert app.delete(series, **owner).status_code == 204
+    assert app.post(export, payload, JSON, **owner).status_code == 409

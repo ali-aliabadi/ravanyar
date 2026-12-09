@@ -6,7 +6,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import planner, workshop_agenda
+from core import planner, planner_calendar, workshop_agenda
 from core.auth import current
 from core.planner import Cadence, Priority
 
@@ -103,9 +103,13 @@ def calendar(request: HttpRequest, task_id: UUID, payload: ReminderIn) -> HttpRe
     event = planner.calendar(
         current(request).account, task_id, time.fromisoformat(payload.at), payload.minutes_before
     )
-    response = HttpResponse(event, content_type="text/calendar; charset=utf-8")
+    return _calendar_file(event, "reminder.ics")
+
+
+def _calendar_file(contents: str, filename: str) -> HttpResponse:
+    response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
     response["Cache-Control"] = "no-store"
-    response["Content-Disposition"] = 'attachment; filename="reminder.ics"'
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
 
@@ -155,6 +159,16 @@ def series_progress(
     response["Cache-Control"] = "no-store"
     completed, total = planner.series_progress(current(request).account, series_id)
     return SeriesProgress(completed=completed, total=total)
+
+
+@router.post("/me/planner/series/{series_id}/calendar")
+def export_series_calendar(
+    request: HttpRequest, series_id: UUID, payload: ReminderIn
+) -> HttpResponse:
+    calendar = planner_calendar.series_calendar(
+        current(request).account, series_id, time.fromisoformat(payload.at), payload.minutes_before
+    )
+    return _calendar_file(calendar, "plan-reminders.ics")
 
 
 @router.delete("/me/planner/series/{series_id}", response={204: None})
