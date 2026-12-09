@@ -6,7 +6,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import StringConstraints
 
-from core import workshop_discussion, workshop_turn_queue
+from core import workshop_discussion, workshop_turn_queue, workshops
 from core.auth import current
 
 router = Router()
@@ -52,6 +52,28 @@ def withdraw(request: HttpRequest, identity: UUID) -> Status[None]:
 def topics(request: HttpRequest, response: HttpResponse, identity: UUID) -> Topics:
     response["Cache-Control"] = "no-store"
     return Topics(topics=workshop_discussion.topics(current(request).account, identity))
+
+
+class Recap(Schema):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+@router.get("/workshops/{identity}/discussion-recap", response=Recap)
+def attendee_recap(request: HttpRequest, response: HttpResponse, identity: UUID) -> Recap:
+    response["Cache-Control"] = "no-store"
+    return Recap(text=workshops.attendee_recap(current(request).account, identity))
+
+
+@router.get("/therapist/workshops/{identity}/discussion-recap", response=Recap)
+def own_recap(request: HttpRequest, response: HttpResponse, identity: UUID) -> Recap:
+    response["Cache-Control"] = "no-store"
+    return Recap(text=workshops.own_recap(current(request).account, identity))
+
+
+@router.put("/therapist/workshops/{identity}/discussion-recap", response={204: None})
+def write_recap(request: HttpRequest, identity: UUID, payload: Recap) -> Status[None]:
+    workshops.write_recap(current(request).account, identity, payload.text)
+    return Status(204, None)
 
 
 class TurnIn(Schema):

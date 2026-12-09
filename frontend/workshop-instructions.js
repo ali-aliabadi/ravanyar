@@ -29,6 +29,14 @@ export function workshopFollowUp(path) {
   return workshopText(path, { label: "تمرین پس از کارگاه", empty: "هنوز تمرینی ثبت نشده است.", followUp: true });
 }
 
+export function workshopRecap(path, edit = false) {
+  return workshopText(path, {
+    edit, label: "مرور آموزشی گفت‌وگو", fieldLabel: "نکته‌های آموزشی", limit: 2000,
+    hint: "با ذخیره، این نکته‌ها به افراد دارای رزرو و حضور ثبت‌شده نمایش داده می‌شوند. نام، نقل‌قول یا اطلاعات پروندهٔ واقعی را وارد نکنید. برای حذف، متن را خالی کنید و ذخیره بزنید.",
+    empty: "هنوز مروری ثبت نشده است.", saveLabel: "ذخیره و اشتراک مرور", saved: "مرور آموزشی ذخیره شد.",
+  });
+}
+
 function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved, followUp }) {
   const summary = h("summary", {}, label);
   const content = h("div", { class: "stack" });

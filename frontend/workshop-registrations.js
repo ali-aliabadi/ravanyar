@@ -1,6 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDateTime, faDay, faTime, h } from "./lib.js";
 import { calendarReminderDownload } from "./calendar-reminder-download.js";
-import { workshopBreakoutExercise, workshopFollowUp, workshopHandout, workshopInstructions } from "./workshop-instructions.js";
+import { workshopBreakoutExercise, workshopFollowUp, workshopHandout, workshopInstructions, workshopRecap } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
 import { WORKSHOP_CHECKOUTS, workshopCheckoutButton } from "./workshop-checkout.js";
 import { workshopRosterChoice } from "./workshop-roster.js";
@@ -87,6 +87,8 @@ export async function renderWorkshopRegistrations(view) {
         item.status === "reserved" && !ended && item.group_number && workshopRound(item.workshop_id),
         item.status === "reserved" && workshopBroadcastLink(item),
         item.status === "reserved" && ended && attended && workshopFollowUp(`/workshops/${id}/handout/follow-up`),
+        item.status === "reserved" && ended && attended && (item.study_case || item.research_reading)
+          && workshopRecap(`/workshops/${id}/discussion-recap`),
         attended ? chip("حضور ثبت شد", "ok")
           : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id),
         attended && ended && h("div", { class: "row" },
