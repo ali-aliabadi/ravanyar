@@ -128,6 +128,17 @@ class WorkshopRegistration(models.Model):
         return str(self.pk)
 
 
+class WorkshopTurn(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    registration = models.OneToOneField(WorkshopRegistration, on_delete=models.CASCADE)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    called_at = models.DateTimeField(null=True)
+    version = models.CharField(max_length=32)
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class WorkshopCheckout(models.Model):
     REFUND_REVIEW_VERSION = "workshop-refund-review-1"
 

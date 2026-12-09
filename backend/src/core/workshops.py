@@ -27,7 +27,7 @@ from core.models import (
     WorkshopCheckout,
     WorkshopRegistration,
 )
-from core.models.workshop import DISCUSSION_CLEARED
+from core.models.workshop import DISCUSSION_CLEARED, WorkshopTurn
 from core.verification import require_role
 
 
@@ -220,6 +220,7 @@ def withdraw(owner: Account, identity: UUID) -> None:
         workshop.registrations.update(
             roster_name_ct=None, roster_version="", roster_shared_at=None, **DISCUSSION_CLEARED
         )
+        WorkshopTurn.objects.filter(registration__workshop=workshop).delete()
 
 
 def _instructions_location(workshop: Workshop) -> bytes:
@@ -358,6 +359,7 @@ def write_handout(owner: Account, identity: UUID, text: str) -> None:
 def forget(owner: Account) -> None:
     workshop_broadcast.forget(owner)
     WorkshopCheckout.objects.filter(client=owner).delete()
+    WorkshopTurn.objects.filter(registration__workshop__organizer=owner).delete()
     WorkshopRegistration.objects.filter(workshop__organizer=owner).update(
         roster_name_ct=None, roster_version="", roster_shared_at=None, **DISCUSSION_CLEARED
     )
