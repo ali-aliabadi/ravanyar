@@ -155,6 +155,11 @@ async function renderPlanner(view) {
     if (item) title.focus();
   }
   setEditor(null);
+  if (location.hash === "#planner/new/study") {
+    title.value = "مرور منبع آموزشی";
+    editor.open = true;
+    title.focus();
+  }
   template.addEventListener("change", () => { apply.disabled = !template.value; });
   apply.addEventListener("click", () => {
     const preset = STUDY_TEMPLATES[template.value];
