@@ -1,5 +1,5 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
-import { calendarReminder } from "./calendar-reminder-download.js";
+import { calendarReminder, calendarReminderDownload } from "./calendar-reminder-download.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 import { plannerReminderControl } from "./planner-reminder.js";
 import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
@@ -53,7 +53,7 @@ function timedAgendaRow(start_at, path, label) {
   };
 }
 
-function agendaList({ appointments, exercises, academic_sessions = [], workshops = [], goal_reviews = [], workshop_stages = [] }) {
+function agendaList(week, { appointments, exercises, academic_sessions = [], workshops = [], goal_reviews = [], workshop_stages = [] }) {
   const rows = [
     ...appointments.map(({ start_at }) => timedAgendaRow(start_at, "#bookings", "جلسه")),
     ...academic_sessions.map(({ start_at }) => timedAgendaRow(start_at, "#guide/mentoring-requests", "جلسهٔ آموزشی")),
@@ -73,9 +73,16 @@ function agendaList({ appointments, exercises, academic_sessions = [], workshops
       h("time", { datetime: day }, dayLabel(day))),
   })));
   rows.sort((first, second) => first.day.localeCompare(second.day));
+  const now = Date.now();
+  const learningDue = [...academic_sessions, ...workshops, ...workshop_stages]
+    .some(({ start_at }) => Date.parse(start_at) > now);
   return h("section", { class: "stack" }, h("h2", {}, "رویدادها و یادآوری‌های این هفته"),
     rows.length ? h("ul", { class: "docs" }, rows.map(({ node }) => node))
-      : h("p", { class: "muted" }, "جلسه، کارگاه یا مهلت تمرینی در این هفته نیست."));
+      : h("p", { class: "muted" }, "جلسه، کارگاه یا مهلت تمرینی در این هفته نیست."),
+    learningDue && h("details", { class: "card" }, h("summary", {}, "فایل تقویم رویدادهای آموزشی"),
+      h("p", { class: "muted" }, "فایل فقط زمان‌های آموزشی پیش رو را با عنوان عمومی دارد. می‌توانید آن را به تقویم خود وارد کنید."),
+      calendarReminderDownload(`/me/planner/agenda/${encodeURIComponent(week)}/learning-calendar`,
+        "learning-week.ics", "در زمان رویداد")));
 }
 
 async function renderPlanner(view) {
@@ -269,7 +276,7 @@ async function renderPlanner(view) {
       if (firstOccurrence) seenSeries.add(item.series_id);
       return taskRow(item, firstOccurrence);
     });
-    listing.replaceChildren(...(agenda ? [agendaList(agenda)] : []),
+    listing.replaceChildren(...(agenda ? [agendaList(week, agenda)] : []),
       rows.length ? h("ul", { class: "docs" }, rows)
       : h("p", { class: "muted" }, today ? "کاری با مهلت امروز ثبت نشده است."
         : week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),

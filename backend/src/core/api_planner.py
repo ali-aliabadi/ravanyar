@@ -92,6 +92,14 @@ def agenda(request: HttpRequest, response: HttpResponse, week: date) -> AgendaOu
     return AgendaOut.model_validate(planner.agenda(current(request).account, week))
 
 
+@router.get("/me/planner/agenda/{week}/learning-calendar")
+def export_learning_week(
+    request: HttpRequest, week: date, minutes_before: Annotated[int, Field(ge=0, le=120)] = 30
+) -> HttpResponse:
+    calendar = planner_calendar.learning_week(current(request).account, week, minutes_before)
+    return calendar_attachment(calendar, "learning-week.ics")
+
+
 @router.get("/me/planner/tasks", response=TaskPage)
 def tasks(
     request: HttpRequest,
