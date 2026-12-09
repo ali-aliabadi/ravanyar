@@ -8,7 +8,14 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints
 
-from core import appointment_support, calls, notes, session_consent, session_preparation
+from core import (
+    appointment_support,
+    calls,
+    notes,
+    session_consent,
+    session_preparation,
+    session_themes,
+)
 from core.auth import current
 from core.models import Role
 
@@ -76,6 +83,15 @@ class TechnicalReviewPage(Schema):
     count: int
 
 
+class Themes(Schema):
+    themes: Annotated[list[session_themes.Theme], Field(max_length=len(session_themes.Theme))]
+
+
+class RecurringTheme(Schema):
+    theme: session_themes.Theme
+    sessions: int
+
+
 class ConsentState(Schema):
     version: str
     active: bool
@@ -137,6 +153,14 @@ def previous_follow_up(
 ) -> session_preparation.PreviousFollowUp:
     response["Cache-Control"] = "no-store"
     return session_preparation.previous_follow_up(current(request).account, booking_id)
+
+
+@router.get("/therapist/bookings/{booking_id}/recurring-themes", response=list[RecurringTheme])
+def recurring_themes(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> list[session_themes.Recurrence]:
+    response["Cache-Control"] = "no-store"
+    return session_themes.recurring(current(request).account, booking_id)
 
 
 @router.get("/bookings/{booking_id}/technical-report", response=TechnicalReportOut)
@@ -201,6 +225,18 @@ def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) ->
     if account.role == Role.THERAPIST:
         return notes.for_therapist(account, booking_id)
     return notes.for_client(account, booking_id)
+
+
+@router.get("/bookings/{booking_id}/note/themes", response=Themes)
+def note_themes(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> Themes:
+    response["Cache-Control"] = "no-store"
+    return Themes(themes=session_themes.read(current(request).account, booking_id))
+
+
+@router.put("/bookings/{booking_id}/note/themes", response={204: None})
+def save_note_themes(request: HttpRequest, booking_id: UUID, payload: Themes) -> Status[None]:
+    session_themes.write(current(request).account, booking_id, payload.themes)
+    return Status(204, None)
 
 
 @router.put("/bookings/{booking_id}/note", response={204: None})

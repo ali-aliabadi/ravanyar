@@ -9,6 +9,7 @@ import { callOpen, renderCall } from "./call.js";
 import { renderTechnicalReport, technicalReportLink } from "./appointment-support.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { previousFollowUpPanel } from "./session-preparation.js";
+import { recurringThemesPanel, sessionThemesPanel } from "./session-themes.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
 import { renderSessionAttendance } from "./session-attendance.js";
@@ -177,7 +178,7 @@ async function renderSlots(view, ctx) {
   if (sub === "prepare" && bookingId) {
     view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "آمادگی برای جلسه"),
       h("a", { class: "btn ghost small", href: "#slots" }, "بازگشت به زمان‌ها")),
-      previousFollowUpPanel(bookingId), careGoalsPanel({ bookingId }));
+      previousFollowUpPanel(bookingId), recurringThemesPanel(bookingId), careGoalsPanel({ bookingId }));
     return;
   }
   const p = await api("GET", "/therapist/profile");
@@ -265,6 +266,7 @@ async function openNote(item, n, ctx) {
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
     field("موضوع پیگیری جلسهٔ بعد (اختیاری)", followUp, "مراجع این متن را همراه خلاصهٔ تأییدشده می‌بیند."),
+    note.status === "confirmed" && sessionThemesPanel(n.booking_id, true),
     note.transcript && h("details", {}, h("summary", {}, "متن کامل گفت‌وگو"),
       h("p", { class: "transcript" }, note.transcript)),
     h("div", { class: "row" }, save, discard, referral)));

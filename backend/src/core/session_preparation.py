@@ -37,7 +37,7 @@ def previous_follow_up(therapist: Account, booking_id: UUID) -> PreviousFollowUp
     )
     note = (
         SessionNote.objects.select_related("booking__client", "booking__slot")
-        .defer("summary_ct", "transcript_ct")
+        .defer("summary_ct", "transcript_ct", "themes_ct")
         .filter(
             pk=Subquery(previous),
             status=NoteStatus.CONFIRMED,

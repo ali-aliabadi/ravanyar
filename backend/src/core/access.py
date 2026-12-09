@@ -26,6 +26,7 @@ from core.models import (
     Exercise,
     JournalShare,
     MentorRequest,
+    NoteStatus,
     Purpose,
     Referral,
     ReferralStatus,
@@ -330,12 +331,18 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
             .exists()
         )
     if purpose == Purpose.SESSION_NOTE:  # SPEC-0005: notes of sessions on their own slots
-        return (
-            actor.role == Role.THERAPIST
-            and SessionNote.objects.filter(
-                booking__client=subject, booking__slot__therapist=actor
-            ).exists()
+        records = SessionNote.objects.filter(
+            booking__client=subject, booking__slot__therapist=actor
         )
+        if resource is not None:
+            records = records.filter(
+                pk=resource,
+                status=NoteStatus.CONFIRMED,
+                booking__client__is_active=True,
+                booking__slot__therapist__is_active=True,
+                booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+            )
+        return actor.role == Role.THERAPIST and records.exists()
     if purpose == Purpose.EXERCISE:
         return (
             actor.role == Role.THERAPIST

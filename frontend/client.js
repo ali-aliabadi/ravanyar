@@ -15,6 +15,7 @@ import { renderRecordTimeline } from "./record-timeline.js";
 import { careGoalsPanel } from "./care-goals.js";
 import { renderClientAssessments } from "./assessment-results.js";
 import { renderFeedbackShare, renderSessionFeedback } from "./session-feedback.js";
+import { sessionThemesPanel } from "./session-themes.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -120,17 +121,18 @@ function nameCard(me) {
     form);
 }
 
-const confirmedSummary = (note) => h("div", { class: "note stack" },
+const confirmedSummary = (note, bookingId) => h("div", { class: "note stack" },
   h("strong", {}, "خلاصهٔ جلسه"), h("p", {}, note.summary),
   note.follow_up && h("div", {}, h("strong", {}, "پیگیری جلسهٔ بعد"),
-    h("p", { class: "exercise-text", dir: "auto" }, note.follow_up)));
+    h("p", { class: "exercise-text", dir: "auto" }, note.follow_up)),
+  sessionThemesPanel(bookingId));
 
 // SPEC-0005: the therapist's confirmed summary, opened in place.
 const summaryButton = (b) => h("button", { class: "btn ghost small", onclick: (e) => {
   const btn = e.currentTarget;
   busy(btn, async () => {
     const note = await api("GET", `/bookings/${b.id}/note`);
-    btn.replaceWith(confirmedSummary(note));
+    btn.replaceWith(confirmedSummary(note, b.id));
   });
 } }, "خلاصهٔ جلسه");
 
@@ -147,7 +149,7 @@ async function renderRecord(view) {
     view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "یادداشت تأییدشده"),
       h("a", { class: "btn ghost small", href: "#record/timeline" }, "بازگشت به رویدادها")), panel);
     const note = await api("GET", `/bookings/${encodeURIComponent(id)}/note`);
-    if (panel.isConnected) panel.replaceChildren(confirmedSummary(note));
+    if (panel.isConnected) panel.replaceChildren(confirmedSummary(note, id));
     return;
   }
   const summaries = h("section", { class: "card" }, h("p", { role: "status" }, "در حال بارگذاری…"));

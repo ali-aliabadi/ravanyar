@@ -158,7 +158,7 @@ def list_for_therapist(therapist: Account) -> QuerySet[SessionNote]:
     return (
         _therapists(therapist)
         .filter(status__in=VISIBLE_NOTES)
-        .defer("transcript_ct", "summary_ct", "follow_up_ct")
+        .defer("transcript_ct", "summary_ct", "follow_up_ct", "themes_ct")
         .order_by("-booking__slot__start_at")
     )
 
@@ -280,7 +280,7 @@ def for_client(client: Account, booking_id: UUID) -> NoteContents:
 def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:
     note = (
         _therapists(therapist)
-        .defer("transcript_ct", "follow_up_ct")
+        .defer("transcript_ct", "follow_up_ct", "themes_ct")
         .filter(pk=booking_id, status=NoteStatus.CONFIRMED)
         .first()
     )
