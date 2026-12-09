@@ -1,4 +1,5 @@
 import { api, busy, field, h, toast } from "./lib.js";
+import { dayLabel } from "./planner-dates.js";
 
 export function workshopInstructions(path, { edit = false, hybrid = false } = {}) {
   const hint = hybrid ? "نشانی حضوری و راه ورود آنلاین را جداگانه بنویسید. این متن فقط برای افراد دارای رزرو فعال نمایش داده می‌شود."
@@ -11,7 +12,7 @@ export function workshopInstructions(path, { edit = false, hybrid = false } = {}
 
 export function workshopHandout(path, edit = false) {
   return workshopText(path, {
-    edit, label: "برگهٔ تمرین کارگاه", fieldLabel: "متن آموزشی", limit: 4000,
+    edit, deadline: edit, label: "برگهٔ تمرین کارگاه", fieldLabel: "متن آموزشی", limit: 4000,
     hint: "این برگه برای شرکت‌کنندگان است. از اطلاعات مراجعان یا پروندهٔ واقعی استفاده نکنید.",
     empty: "هنوز برگهٔ تمرین ثبت نشده است.", saveLabel: "ذخیرهٔ برگه", saved: "برگهٔ تمرین ذخیره شد.",
   });
@@ -38,7 +39,7 @@ export function workshopRecap(path, edit = false) {
   });
 }
 
-function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved, followUp, studyDraft }) {
+function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved, followUp, studyDraft, deadline }) {
   const summary = h("summary", {}, label);
   const content = h("div", { class: "stack" });
   const details = h("details", {}, summary, content);
@@ -48,10 +49,12 @@ function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveL
     content.replaceChildren();
     if (!details.open) return;
     busy(summary, async () => {
-      const { text, revision, completed } = await api("GET", path);
+      const { text, revision, completed, due_on: dueOn } = await api("GET", path);
       if (request !== latest || !details.isConnected || !details.open) return;
       if (!edit) {
         content.append(h("p", { class: "workshop-text", dir: "auto" }, text || empty));
+        if (followUp && dueOn) content.append(h("p", { class: "muted" }, "مهلت تمرین ",
+          h("time", { datetime: dueOn }, dayLabel(dueOn))));
         if (followUp && revision) content.append(handoutCompletion(path, revision, completed));
         if (studyDraft && text) content.append(h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: "#planner/new/study" }, "برنامه‌ریزی مرور کارگاه")));
@@ -59,14 +62,17 @@ function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveL
       }
       const input = h("textarea", { rows: 3, dir: "auto", maxlength: limit });
       input.value = text;
+      const due = deadline && h("input", { type: "date", name: "due_on" });
+      if (due) due.value = dueOn || "";
       const save = h("button", { type: "submit", class: "btn ghost small" }, saveLabel);
       const form = h("form", { class: "stack" },
         field(fieldLabel, input, hint),
+        due && field("مهلت تمرین به وقت تهران (اختیاری)", due, "روز پایان کارگاه یا بعد از آن را انتخاب کنید."),
         h("div", {}, save));
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         busy(save, async () => {
-          await api("PUT", path, { text: input.value.trim() });
+          await api("PUT", path, { text: input.value.trim(), ...(due && { due_on: due.value || null }) });
           if (form.isConnected) toast(saved, true);
         });
       });

@@ -1,7 +1,7 @@
 """Public educational workshop listings owned by verified therapists."""
 
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -28,6 +28,7 @@ from core.models import (
     WorkshopRegistration,
 )
 from core.models.workshop import DISCUSSION_CLEARED, WorkshopTurn
+from core.planner_dates import tehran_date
 from core.verification import require_role
 
 
@@ -46,10 +47,17 @@ class Details:
 
 
 @dataclass(frozen=True)
+class Handout:
+    text: str
+    due_on: date | None
+
+
+@dataclass(frozen=True)
 class HandoutFollowUp:
     text: str
     revision: str | None
     completed: bool
+    due_on: date | None
 
 
 def published() -> QuerySet[Workshop]:
@@ -171,6 +179,9 @@ def save(
         values.pop("objectives")
     if details.audience is None:
         values.pop("audience")
+    end_on = tehran_date(details.end_at)
+    if workshop.handout_due_on is not None and workshop.handout_due_on < end_on:
+        values["handout_due_on"] = None
     Workshop.objects.filter(pk=identity).update(**values)
     return identity
 
@@ -293,8 +304,9 @@ def _open_handout(actor: Account, workshop: Workshop) -> str:
     return unseal(grant, owner, _handout_location(workshop), bytes(workshop.handout_ct)).decode()
 
 
-def own_handout(owner: Account, identity: UUID) -> str:
-    return _open_handout(owner, _own_approved(owner, identity))
+def own_handout(owner: Account, identity: UUID) -> Handout:
+    workshop = _own_approved(owner, identity)
+    return Handout(_open_handout(owner, workshop), workshop.handout_due_on)
 
 
 def attendee_handout(client: Account, identity: UUID) -> str:
@@ -334,7 +346,10 @@ def attendee_follow_up(client: Account, identity: UUID) -> HandoutFollowUp:
         raise NotFoundError
     version = _handout_revision(seat)
     return HandoutFollowUp(
-        _open_handout(client, seat.workshop), version, version == seat.completed_handout
+        _open_handout(client, seat.workshop),
+        version,
+        version == seat.completed_handout,
+        seat.workshop.handout_due_on,
     )
 
 
@@ -350,13 +365,22 @@ def complete_handout(client: Account, identity: UUID, revision: str, completed: 
 
 
 @transaction.atomic
-def write_handout(owner: Account, identity: UUID, text: str) -> None:
+def write_handout(
+    owner: Account, identity: UUID, text: str, *, due_on: date | None, update_due: bool
+) -> None:
     _approved(owner)
     workshop = _one(owner, identity)
-    workshop.handout_ct = (
-        seal(workshop.organizer, _handout_location(workshop), text.encode()) if text else None
-    )
-    workshop.save(update_fields=["handout_ct"])
+    if not text:
+        workshop.handout_due_on = None
+    elif update_due:
+        if due_on is not None and due_on < tehran_date(workshop.end_at):
+            raise WrongStateError
+        workshop.handout_due_on = due_on
+    if text != _open_handout(owner, workshop):
+        workshop.handout_ct = (
+            seal(workshop.organizer, _handout_location(workshop), text.encode()) if text else None
+        )
+    workshop.save(update_fields=["handout_ct", "handout_due_on"])
 
 
 def _require_recap_workshop(workshop: Workshop) -> None:
@@ -420,6 +444,7 @@ def forget(owner: Account) -> None:
         published_at=None,
         instructions_ct=None,
         handout_ct=None,
+        handout_due_on=None,
         discussion_recap_ct=None,
         breakout_ct=None,
         breakout_round_ends_at=None,

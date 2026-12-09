@@ -28,6 +28,10 @@ def tehran_today() -> date:
     return timezone.localdate(timezone=_TEHRAN)
 
 
+def tehran_date(instant: datetime) -> date:
+    return timezone.localdate(instant, _TEHRAN)
+
+
 def validate_deadline(due_on: date | None) -> None:
     if due_on is not None:
         today = tehran_today()
