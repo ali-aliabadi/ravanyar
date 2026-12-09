@@ -1,12 +1,12 @@
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from django.test import Client
 from django.utils import timezone
 
 from core.models import AccessLog, Booking, BookingStatus, Exercise, Purpose, Slot
-from core.planner_dates import tehran_today
+from core.planner_dates import at_tehran_time, tehran_today
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
@@ -102,6 +102,41 @@ def test_exercise_privacy_and_deletion(sign_in: Callable[..., str]) -> None:
     assert Client().delete("/api/me", **bearer(therapist)).status_code == 204
     assert not Exercise.objects.filter(pk=exercise_id).exists()
     assert get("/api/me/exercises", client).json()["items"] == []
+
+
+def test_exercise_calendar_uses_a_generic_owner_only_event(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, booking = session(sign_in, 1760, timedelta(hours=-2))
+    other = sign_in(make_phone(1762))
+    assign = f"/api/therapist/exercises/{booking}"
+    tomorrow = tehran_today() + timedelta(days=1)
+    date = tomorrow.isoformat()
+    entry = post(assign, therapist, {"text": TEXT, "due_on": date}).json()["id"]
+    undated = post(assign, therapist, {"text": TEXT}).json()["id"]
+    payload = {"at": "10:30", "minutes_before": 30}
+    access = f"/api/me/exercises/{entry}"
+    endpoint = f"{access}/calendar"
+    assert post(endpoint, other, payload).status_code == 404
+    assert post(endpoint, therapist, payload).status_code == 403
+    assert post(f"/api/me/exercises/{undated}/calendar", client, payload).status_code == 409
+    assert post(endpoint, client, payload | {"at": "25:30"}).status_code == 422
+    response = post(endpoint, client, payload)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert response["Content-Type"].startswith("text/calendar")
+    assert response["Content-Disposition"] == 'attachment; filename="exercise-reminder.ics"'
+    event = response.content.decode()
+    start = at_tehran_time(tomorrow, time(10, 30)).astimezone(UTC)
+    assert f"DTSTART:{start:%Y%m%dT%H%M%SZ}\r\n" in event
+    assert "SUMMARY:Exercise reminder\r\n" in event and "TRIGGER:-PT30M\r\n" in event
+    assert all(value not in event for value in (booking, entry, TEXT))
+    uid = next(line for line in event.splitlines() if line.startswith("UID:"))
+    assert uid in post(endpoint, client, payload | {"at": "09:30"}).content.decode()
+    assert Client().put(access, {"complete": True}, JSON, **bearer(client)).status_code == 204
+    assert post(endpoint, client, payload).status_code == 409
+    assert Client().put(access, {"complete": False}, JSON, **bearer(client)).status_code == 204
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(minutes=1))
+    assert post(endpoint, client, payload).status_code == 409
 
 
 def test_therapist_can_only_assign_catalog_resources_to_own_client(

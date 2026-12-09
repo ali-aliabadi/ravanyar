@@ -1,4 +1,5 @@
 import { api, busy, chip, faDay, faTime, field, h } from "./lib.js";
+import { calendarReminder } from "./calendar-reminder-download.js";
 import { resourceLink } from "./explore.js";
 import { dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES } from "./planner-dates.js";
 
@@ -37,7 +38,9 @@ async function renderExercises(view, { me }) {
         item.resource && h("div", {},
           resourceLink(item.resource, item.resource.title),
           h("small", { class: "muted" }, ` ${item.resource.publisher}، ${item.resource.language}`)),
-        toggle && h("div", {}, toggle)));
+        toggle && h("div", {}, toggle),
+        !therapist && item.due_on && !item.complete && !item.overdue
+          && calendarReminder(`${MINE}/${encodeURIComponent(item.id)}`, { filename: "exercise-reminder.ics" })));
     });
     const nav = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => loadPage(target)) }, label);
