@@ -72,12 +72,18 @@ function calendarReminder() {
   return h("details", { class: "card" }, h("summary", {}, "یادآور نوشتن در تقویم"), form);
 }
 
-function voiceTextEditor(path, initial) {
+function voiceTextEditor(path, initial, prepareSummary) {
   const text = h("textarea", { rows: 4, maxlength: 4000, dir: "auto" });
   text.value = initial;
   const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ متن صوت");
+  const prepare = h("button", { type: "button", class: "btn ghost small", disabled: !initial.trim() },
+    "آماده‌کردن یادداشت متنی جداگانه");
+  text.addEventListener("input", () => { prepare.disabled = !text.value.trim(); });
+  prepare.addEventListener("click", () => {
+    if (text.value.trim()) prepareSummary(text.value.trim());
+  });
   const form = h("form", { class: "stack" }, field("متن خصوصی همراه یادداشت صوتی", text),
-    h("div", {}, save));
+    h("div", { class: "row" }, save, prepare));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const body = text.value.trim();
@@ -134,6 +140,16 @@ async function renderJournal(view) {
     detail.replaceChildren();
   }
 
+  function prepareSummary(body) {
+    if (text.value.trim()) {
+      toast("ابتدا پیش‌نویس یادداشت تازه را ذخیره یا پاک کنید.");
+    } else {
+      text.value = body;
+      toast("متن آماده است. می‌توانید آن را ویرایش و به‌صورت یک یادداشت خصوصی ذخیره کنید.", true);
+    }
+    text.focus();
+  }
+
   async function openEntry(entry) {
     closeEntry();
     const request = selection;
@@ -171,7 +187,7 @@ async function renderJournal(view) {
     }
     detail.replaceChildren(h("article", { class: "note stack" },
       h("h3", {}, faDateTime(opened.created_at)), content,
-      opened.audio_format && voiceTextEditor(path, opened.body),
+      opened.audio_format && voiceTextEditor(path, opened.body, prepareSummary),
       relabel,
       !opened.audio_format && journalShareButton(path),
       h("div", { class: "row" }, close, remove)));
