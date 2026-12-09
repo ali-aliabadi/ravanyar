@@ -307,8 +307,16 @@ async function renderNotes(view, ctx) {
   const [notes, manual] = await Promise.all([api("GET", "/therapist/notes"), api("GET", "/therapist/notes/manual")]);
   if (!panel.isConnected) return;
   const list = [...notes, ...manual].sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
+  if (!list.length) {
+    panel.replaceChildren(h("p", { class: "muted" }, "هنوز خلاصه یا جلسهٔ پایان‌یافته‌ای برای ثبت خلاصه ندارید."));
+    return;
+  }
+  const status = h("select", {}, h("option", { value: "" }, "همهٔ وضعیت‌ها"),
+    h("option", { value: "drafted" }, "در انتظار تأیید"),
+    h("option", { value: "confirmed" }, "تأییدشده"),
+    h("option", { value: "manual" }, "بدون خلاصه"));
   const items = list.map((n) => {
-    const item = h("li", { class: "wide" });
+    const item = h("li", { class: "wide", "data-note-status": n.status });
     const open = h("button", { class: "btn ghost small", type: "button",
       onclick: () => busy(open, async () => { await openNote(item, n, ctx); open.remove(); }) },
     n.status === "manual" ? "نوشتن خلاصه" : "باز کردن");
@@ -334,8 +342,14 @@ async function renderNotes(view, ctx) {
       closed && technicalReportLink(n.booking_id, "notes"));
     return item;
   });
-  panel.replaceChildren(items.length ? h("ul", { class: "docs" }, items)
-    : h("p", { class: "muted" }, "هنوز خلاصه یا جلسهٔ پایان‌یافته‌ای برای ثبت خلاصه ندارید."));
+  const results = h("ul", { class: "docs" }, items);
+  const empty = h("p", { class: "muted", role: "status", hidden: true }, "خلاصه‌ای با این وضعیت پیدا نشد.");
+  status.addEventListener("change", () => {
+    for (const row of items) row.hidden = Boolean(status.value && row.dataset.noteStatus !== status.value);
+    results.hidden = items.every((row) => row.hidden);
+    empty.hidden = !results.hidden;
+  });
+  panel.replaceChildren(field("وضعیت خلاصه", status), results, empty);
 }
 
 export const tabs = [
