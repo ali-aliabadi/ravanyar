@@ -19,6 +19,9 @@ def test_therapist_assigns_and_client_tracks_exercise(sign_in: Callable[..., str
     therapist, client, booking_id = session(sign_in, 960, timedelta(hours=-2))
     sessions = get("/api/therapist/exercises/sessions", therapist)
     assert [s["booking_id"] for s in sessions.json()] == [booking_id]
+    selected = get(f"/api/therapist/exercises/sessions?booking_id={booking_id}", therapist)
+    assert selected["Cache-Control"] == "no-store"
+    assert selected.json() == sessions.json()
     path = f"/api/therapist/exercises/{booking_id}"
     new = post(path, therapist, {"text": TEXT})
     assert new.status_code == 201
@@ -38,14 +41,19 @@ def test_exercises_reject_future_cancelled_and_unrelated_appointments(
 ) -> None:
     therapist, client, booking_id = session(sign_in, 963, timedelta(hours=2))
     path = f"/api/therapist/exercises/{booking_id}"
+    selection = f"/api/therapist/exercises/sessions?booking_id={booking_id}"
     assert get("/api/therapist/exercises/sessions", therapist).json() == []
+    assert get(selection, therapist).status_code == 409
     assert post(path, therapist, {"text": TEXT}).status_code == 409
     stranger = sign_in(make_phone(965), role="therapist")
+    assert get(selection, stranger).status_code == 404
+    assert get(selection, client).status_code == 403
     assert post(path, stranger, {"text": TEXT}).status_code == 404
     assert post(path, client, {"text": TEXT}).status_code == 403
     booking = Booking.objects.get(pk=booking_id)
     Slot.objects.filter(pk=booking.slot_id).update(start_at=timezone.now() - timedelta(days=1))
     Booking.objects.filter(pk=booking_id).update(status=BookingStatus.CANCELLED)
+    assert get(selection, therapist).status_code == 409
     assert post(path, therapist, {"text": TEXT}).status_code == 409
 
 
