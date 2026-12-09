@@ -4,6 +4,7 @@ from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import F, Q
 
+from core import zarinpal
 from core.models.accounts import Account
 from core.models.checkout import CheckoutStatus
 
@@ -135,6 +136,12 @@ class WorkshopCheckout(models.Model):
     participation_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
+    gateway_mode = models.CharField(
+        max_length=8,
+        choices=[(mode.value, mode.name.title()) for mode in zarinpal.Mode],
+        default=zarinpal.Mode.SANDBOX,
+    )
+    gateway_account_index = models.CharField(max_length=64, blank=True, default="")
     status = models.CharField(
         max_length=12, choices=CheckoutStatus.choices, default=CheckoutStatus.PENDING
     )
@@ -147,6 +154,13 @@ class WorkshopCheckout(models.Model):
 
     class Meta:
         indexes = (models.Index(fields=["workshop", "publication", "status", "expires_at"]),)
+        constraints = (
+            models.CheckConstraint(
+                condition=Q(gateway_mode=zarinpal.Mode.SANDBOX, gateway_account_index="")
+                | (Q(gateway_mode=zarinpal.Mode.LIVE) & ~Q(gateway_account_index="")),
+                name="workshop_environment_requires_gateway_account",
+            ),
+        )
 
     def __str__(self) -> str:
         return str(self.pk)

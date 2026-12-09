@@ -17,7 +17,9 @@ def _checkout_return_query(raw: bytes) -> bytes:
         return b""
     try:
         query = parse_qs(raw.decode("ascii"), max_num_fields=16, keep_blank_values=True)
-        keys = [key for key in ("checkout", "learning_checkout") if key in query]
+        keys = [
+            key for key in ("checkout", "learning_checkout", "workshop_checkout") if key in query
+        ]
         if len(keys) != 1 or len(query[keys[0]]) != 1:
             return b""
         key = keys[0]

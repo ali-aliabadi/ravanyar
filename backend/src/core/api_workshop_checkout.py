@@ -33,6 +33,7 @@ class Summary(Schema):
     status: CheckoutStatus
     created_at: datetime
     expires_at: datetime
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class WorkshopPaymentReceipt(Schema):
@@ -42,6 +43,7 @@ class WorkshopPaymentReceipt(Schema):
     reference: str | None
     expires_at: datetime
     reviewed_at: datetime | None
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
 
 
 class WorkshopPaymentReview(Schema):
@@ -52,25 +54,32 @@ class WorkshopPaymentReview(Schema):
 @router.post("/me/workshop-checkouts", response={201: Intent})
 def start(request: HttpRequest, response: HttpResponse, payload: QuoteIn) -> Status[Intent]:
     response["Cache-Control"] = "no-store"
-    identity, amount, authority = workshop_checkout.start(
+    row, authority = workshop_checkout.start(
         current(request).account,
         workshop_checkout.Quote(**payload.model_dump()),
     )
     return Status(
-        201, Intent(id=identity, amount=amount, payment_url=zarinpal.payment_url(authority))
+        201,
+        Intent(
+            id=row.pk,
+            amount=payload.amount,
+            payment_url=zarinpal.payment_url(authority, mode=zarinpal.Mode(row.gateway_mode)),
+        ),
     )
 
 
-@router.get("/me/workshop-checkouts", response=list[Summary])
+@router.get("/me/workshop-checkouts", response=list[Summary], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def history(request: HttpRequest, response: HttpResponse) -> QuerySet[WorkshopCheckout]:
     response["Cache-Control"] = "no-store"
     return workshop_checkout.history(current(request).account).only(
-        "id", "status", "created_at", "expires_at"
+        "id", "status", "created_at", "expires_at", "gateway_mode"
     )
 
 
-@router.get("/me/workshop-checkouts/{identity}", response=WorkshopPaymentReceipt)
+@router.get(
+    "/me/workshop-checkouts/{identity}", response=WorkshopPaymentReceipt, exclude_defaults=True
+)
 def receipt(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> workshop_checkout.Receipt:
@@ -78,7 +87,11 @@ def receipt(
     return workshop_checkout.receipt(current(request).account, identity)
 
 
-@router.post("/me/workshop-checkouts/{identity}/verify", response=WorkshopPaymentReceipt)
+@router.post(
+    "/me/workshop-checkouts/{identity}/verify",
+    response=WorkshopPaymentReceipt,
+    exclude_defaults=True,
+)
 def verify(
     request: HttpRequest, response: HttpResponse, identity: UUID
 ) -> workshop_checkout.Receipt:
