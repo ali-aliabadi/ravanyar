@@ -130,6 +130,26 @@ def test_logout_revokes(sign_in: Callable[..., str]) -> None:
     assert client.get("/api/me", **bearer(token)).status_code == 401
 
 
+def test_logout_others_preserves_the_requesting_session_and_other_accounts(
+    sign_in: Callable[..., str],
+) -> None:
+    app = Client()
+    phone = make_phone(1777)
+    current = sign_in(phone)
+    SignInCode.objects.all().delete()
+    other_session = sign_in(phone)
+    stranger = sign_in(make_phone(1778))
+    endpoint = "/api/auth/logout-others"
+    assert app.get("/api/me", **bearer(other_session)).status_code == 200
+    assert app.post(endpoint).status_code == 401
+    assert app.post(endpoint, **bearer(current)).status_code == 204
+    assert app.get("/api/me", **bearer(other_session)).status_code == 401
+    assert app.post(endpoint, **bearer(other_session)).status_code == 401
+    assert app.post(endpoint, **bearer(current)).status_code == 204
+    assert app.get("/api/me", **bearer(current)).status_code == 200
+    assert app.get("/api/me", **bearer(stranger)).status_code == 200
+
+
 def test_expired_session_401(sign_in: Callable[..., str]) -> None:
     client, token = Client(), sign_in(make_phone(11))
     AuthSession.objects.update(expires_at=timezone.now())

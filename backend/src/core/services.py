@@ -161,6 +161,20 @@ def logout(session: AuthSession) -> None:
     session.save(update_fields=["revoked_at"])
 
 
+@transaction.atomic
+def logout_other_sessions(session: AuthSession) -> None:
+    owner = Account.objects.select_for_update().filter(pk=session.account_id, is_active=True)
+    if not owner.exists():
+        raise AccessDeniedError
+    now = timezone.now()
+    active = AuthSession.objects.filter(
+        account_id=session.account_id, revoked_at=None, expires_at__gt=now
+    )
+    if not active.select_for_update().filter(pk=session.pk).exists():
+        raise AccessDeniedError
+    active.exclude(pk=session.pk).update(revoked_at=now)
+
+
 def profile_phone(account: Account) -> str:
     return read_phone(authorize(account, account, Purpose.PROFILE), account)
 

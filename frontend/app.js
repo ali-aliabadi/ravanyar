@@ -445,6 +445,15 @@ document.addEventListener("DOMContentLoaded", () => {
     signedOut();
   }));
 
+  $("logout-others").addEventListener("click", (event) => busy(event.currentTarget, async () => {
+    const actor = me;
+    const confirmed = await confirmAction("خروج از نشست‌های دیگر",
+      "ورودهای دیگر این حساب لغو می‌شوند. همین نشست فعال می‌ماند.", "خروج از نشست‌های دیگر");
+    if (!confirmed || !actor || me !== actor) return;
+    await api("POST", "/auth/logout-others");
+    if (me === actor) toast("ورودهای دیگر این حساب لغو شدند.", true);
+  }));
+
   $("delete").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const ok = await confirmAction(
