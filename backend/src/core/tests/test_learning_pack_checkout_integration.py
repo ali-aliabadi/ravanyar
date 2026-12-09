@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from core import zarinpal
 from core.crypto import blind_index
-from core.models import Account, LearningPackPurchase, Role
+from core.models import AccessLog, Account, Decision, LearningPackPurchase, Purpose, Role
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -229,6 +229,7 @@ def test_checkout_keeps_the_reference_when_the_published_offer_is_withdrawn(
     (item,) = queued.json()["items"]
     assert item["id"] == identity and item["verified_at"]
     assert set(item) == {"id", "verified_at"}
+    assert get(f"{REVIEW}/{identity}/reference", admin).status_code == 404
     assert get(path, client).json()["reviewed_at"] is None
     with override_settings(ZARINPAL_SANDBOX_MERCHANT_ID=""):
         assert post(f"{REVIEW}/{identity}", admin).status_code == 204
@@ -309,3 +310,53 @@ def test_live_pack_pins_merchant_and_accepted_price(
         )
     assert checks == [live_authority]
     assert get(PURCHASES, client).json()["items"][0]["gateway_mode"] == "live"
+
+
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID=MERCHANT,
+    ZARINPAL_LIVE_RETURN_URL=f"{RETURN}api/payments/zarinpal/return",
+    ZARINPAL_LIVE_LEARNING_CHECKOUT=True,
+)
+def test_review_discloses_only_an_open_live_payment_to_staff(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, buyer, other, pack, _ = offer(sign_in)
+    monkeypatch.setattr(zarinpal, "request_payment", lambda amount, url, *, mode: "A" + "r" * 35)
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda amount, authority, *, mode: REFERENCE)
+    identity = post(
+        PURCHASES, buyer, {"pack_id": pack, "edition": 1, "expected_amount": PRICE}
+    ).json()["id"]
+    reference_path = f"{REVIEW}/{identity}/reference"
+    assert get(reference_path, admin).status_code == 404
+    assert Client().delete(f"{ADMIN}/{pack}/publish", **bearer(admin)).status_code == 204
+    assert post(f"{PURCHASES}/{identity}/verify", buyer).json()["status"] == "review"
+    (summary,) = get(REVIEW, admin).json()["items"]
+    assert summary["id"] == identity and summary["gateway_mode"] == "live"
+    assert summary["can_reconcile"] is True
+    assert "reference" not in summary and "amount" not in summary and "client" not in summary
+    assert get(reference_path, buyer).status_code == 403
+    assert post(f"{REVIEW}/{identity}", other).status_code == 403
+    detail = get(reference_path, admin)
+    assert detail.status_code == 200 and detail["Cache-Control"] == "no-store"
+    assert detail.json() == {
+        "id": identity,
+        "amount": PRICE,
+        "reference": REFERENCE,
+        "verified_at": summary["verified_at"],
+    }
+    purchase = LearningPackPurchase.objects.get(pk=identity)
+    audit = AccessLog.objects.get(
+        purpose=Purpose.LEARNING_PAYMENT_RECONCILIATION, decision=Decision.ALLOWED
+    )
+    assert audit.subject_id == purchase.client_id and audit.actor.role == Role.ADMIN
+    assert post(f"{REVIEW}/{identity}", admin).status_code == 204
+    purchase.refresh_from_db()
+    assert purchase.reviewed_at and purchase.reviewed_by_id == audit.actor_id
+    assert post(f"{REVIEW}/{identity}", admin).status_code == 204
+    assert get(reference_path, admin).status_code == 404
+    assert get(REVIEW, admin).json()["items"] == []
+    buyer_receipt = get(f"{PURCHASES}/{identity}", buyer).json()
+    assert buyer_receipt["reference"] == REFERENCE and buyer_receipt["reviewed_at"]
+    assert buyer_receipt["status"] == "review" and buyer_receipt["access_until"] is None

@@ -94,6 +94,7 @@ class Purpose(models.TextChoices):
     APPOINTMENT_SUPPORT = "appointment_support"
     MENTOR_FEEDBACK = "mentor_feedback"
     LEARNING_PURCHASE = "learning_purchase"
+    LEARNING_PAYMENT_RECONCILIATION = "learning_payment_reconciliation"
     MARKETPLACE_CART = "marketplace_cart"
     MARKETPLACE_ORDER = "marketplace_order"
     CENTRE_TRAINING = "centre_training"

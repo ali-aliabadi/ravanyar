@@ -25,8 +25,10 @@ from core.models import (
     Decision,
     Exercise,
     JournalShare,
+    LearningPackPurchase,
     MentorRequest,
     NoteStatus,
+    PackPurchaseStatus,
     Purpose,
     Referral,
     ReferralStatus,
@@ -213,6 +215,18 @@ def live_reconciliation_cases() -> QuerySet[Checkout]:
     )
 
 
+def live_pack_reconciliation_cases() -> QuerySet[LearningPackPurchase]:
+    return LearningPackPurchase.objects.filter(
+        gateway_mode=zarinpal.Mode.LIVE,
+        status=PackPurchaseStatus.REVIEW,
+        reference_ct__isnull=False,
+        verified_at__isnull=False,
+        reviewed_at__isnull=True,
+        client__is_active=True,
+        client__wrapped_key__isnull=False,
+    )
+
+
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
     if purpose == Purpose.PAYMENT_RECONCILIATION:
         return (
@@ -220,6 +234,13 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
             and actor.is_active
             and resource is not None
             and live_reconciliation_cases().filter(pk=resource, client=subject).exists()
+        )
+    if purpose == Purpose.LEARNING_PAYMENT_RECONCILIATION:
+        return (
+            actor.role == Role.ADMIN
+            and actor.is_active
+            and resource is not None
+            and live_pack_reconciliation_cases().filter(pk=resource, client=subject).exists()
         )
     if purpose == Purpose.APPOINTMENT_SUPPORT and actor.pk != subject.pk:
         return (

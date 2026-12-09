@@ -71,6 +71,15 @@ class Completion(Schema):
 class LearningPackPaymentReview(Schema):
     id: UUID
     verified_at: datetime
+    gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    can_reconcile: bool = False
+
+
+class LearningPackReconciliation(Schema):
+    id: UUID
+    amount: int
+    verified_at: datetime
+    reference: str
 
 
 @router.post("/me/learning-pack-purchases", response={201: LearningPackCheckoutStarted})
@@ -143,11 +152,26 @@ def completion(
     return Completion(completed_at=completed)
 
 
-@router.get("/admin/learning-pack-payment-reviews", response=list[LearningPackPaymentReview])
+@router.get(
+    "/admin/learning-pack-payment-reviews",
+    response=list[LearningPackPaymentReview],
+    exclude_defaults=True,
+)
 @paginate(PageNumberPagination, page_size=20)
 def review_queue(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
     response["Cache-Control"] = "no-store"
     return learning_pack_payment_review.review_queue(current(request).account)
+
+
+@router.get(
+    "/admin/learning-pack-payment-reviews/{identity}/reference",
+    response=LearningPackReconciliation,
+)
+def reconciliation(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> learning_pack_payment_review.Reconciliation:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_payment_review.reconciliation_reference(current(request).account, identity)
 
 
 @router.post("/admin/learning-pack-payment-reviews/{identity}", response={204: None})

@@ -1,24 +1,28 @@
 import { api, busy, confirmAction, fa, faDateTime, h } from "./lib.js";
 
 const APPOINTMENTS = "/admin/payment-reviews";
-const RECONCILIATION = "#payment-reviews/appointments/";
+const PACKS = "/admin/learning-pack-payment-reviews";
+const RECONCILIATION = {
+  appointments: { endpoint: APPOINTMENTS, back: "#payment-reviews", title: "مطابقت پرداخت نوبت" },
+  packs: { endpoint: PACKS, back: "#payment-reviews/packs", title: "مطابقت پرداخت بستهٔ آموزشی" },
+};
 const SECTIONS = [
   ["", "نوبت‌ها", APPOINTMENTS],
-  ["/packs", "بسته‌های آموزشی", "/admin/learning-pack-payment-reviews"],
+  ["/packs", "بسته‌های آموزشی", PACKS],
   ["/workshops", "کارگاه‌ها", "/admin/workshop-payment-reviews"],
   ["/marketplace", "فروشگاه", "/admin/marketplace-payment-reviews"],
 ];
 const PAGE_SIZE = 20;
 
 async function renderReviews(view) {
-  if (location.hash.startsWith(RECONCILIATION)) {
-    const identity = location.hash.slice(RECONCILIATION.length);
-    if (/^[0-9a-f-]{36}$/i.test(identity)) return renderReconciliation(view, identity);
-  }
+  const detail = /^#payment-reviews\/(appointments|packs)\/([0-9a-f-]{36})$/i.exec(location.hash);
+  if (detail && RECONCILIATION[detail[1]]) return renderReconciliation(view, detail[2], RECONCILIATION[detail[1]]);
   const section = SECTIONS.find(([suffix]) => location.hash === `#payment-reviews${suffix}`) ?? SECTIONS[0];
   const path = section[2];
   const body = h("section", { class: "card stack", "aria-live": "polite" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, path === APPOINTMENTS ? "بررسی پرداخت نوبت" : "بررسی پرداخت آزمایشی"),
+  const title = path === APPOINTMENTS ? "بررسی پرداخت نوبت"
+    : path === PACKS ? "بررسی پرداخت بسته‌های آموزشی" : "بررسی پرداخت آزمایشی";
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
     h("div", { class: "row" }, SECTIONS.map(([suffix, label, endpoint]) => h("a", {
       class: `btn ${path === endpoint ? "primary" : "ghost"} small`, href: `#payment-reviews${suffix}`,
       "aria-current": path === endpoint ? "page" : undefined,
@@ -30,7 +34,8 @@ async function renderReviews(view) {
     if (request !== latest || !body.isConnected) return;
     if (page > 1 && !items.length) return load(page - 1);
     const rows = items.map((item) => {
-      const live = path === APPOINTMENTS && item.gateway_mode === "live";
+      const live = item.gateway_mode === "live";
+      const detailPath = path === APPOINTMENTS ? "appointments" : "packs";
       const button = h("button", { type: "button", class: "btn ghost small" }, "ثبت بررسی");
       button.addEventListener("click", () => busy(button, async () => {
         await api("POST", `${path}/${encodeURIComponent(item.id)}`);
@@ -38,12 +43,12 @@ async function renderReviews(view) {
       }));
       return h("li", {}, h("div", { class: "meta" },
         path === APPOINTMENTS && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
-        path === APPOINTMENTS && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
+        (path === APPOINTMENTS || path === PACKS) && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
         item.refund_requested_at && h("small", {}, "درخواست بررسی بازپرداخت نوبت لغوشده"),
         item.verified_at && h("small", {}, faDateTime(item.verified_at)),
         h("code", { dir: "ltr" }, item.id)),
       !live ? button : item.can_reconcile
-        ? h("a", { class: "btn ghost small", href: `${RECONCILIATION}${encodeURIComponent(item.id)}` }, "شمارهٔ پیگیری")
+        ? h("a", { class: "btn ghost small", href: `#payment-reviews/${detailPath}/${encodeURIComponent(item.id)}` }, "شمارهٔ پیگیری")
         : h("small", { class: "muted" }, "شمارهٔ پیگیری در دسترس نیست."));
     });
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
@@ -56,11 +61,11 @@ async function renderReviews(view) {
   await load(1);
 }
 
-async function renderReconciliation(view, identity) {
-  const path = `${APPOINTMENTS}/${encodeURIComponent(identity)}`;
+async function renderReconciliation(view, identity, { endpoint, back, title }) {
+  const path = `${endpoint}/${encodeURIComponent(identity)}`;
   const body = h("section", { class: "card stack", "aria-live": "polite" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطابقت پرداخت نوبت"),
-    h("a", { class: "btn ghost small", href: "#payment-reviews" }, "بازگشت به فهرست بررسی")), body);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
+    h("a", { class: "btn ghost small", href: back }, "بازگشت به فهرست بررسی")), body);
   const item = await api("GET", `${path}/reference`);
   if (!body.isConnected) return;
   const done = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
@@ -68,7 +73,7 @@ async function renderReconciliation(view, identity) {
       "ثبت بررسی") || !done.isConnected) return;
     await busy(done, async () => {
       await api("POST", path);
-      if (done.isConnected) location.hash = "payment-reviews";
+      if (done.isConnected) location.hash = back;
     });
   } }, "ثبت بررسی");
   body.append(h("dl", { class: "rows" },
