@@ -1,12 +1,12 @@
 import { api, busy, faDateTime, h } from "./lib.js";
-import { TECHNICAL_CATEGORIES } from "./appointment-support.js";
+import { REPORT_CATEGORIES } from "./appointment-support.js";
 
 const PATH = "/admin/appointment-support-reviews";
 const PAGE_SIZE = 20;
 
 async function renderTechnicalReviews(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "بررسی گزارش‌های فنی")), panel);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "بررسی گزارش‌های نوبت")), panel);
   let latest = 0;
 
   async function load(page) {
@@ -16,7 +16,7 @@ async function renderTechnicalReviews(view) {
     if (page > 1 && count <= (page - 1) * PAGE_SIZE) return load(page - 1);
     const rows = items.map((item) => h("li", {},
       h("div", { class: "meta" },
-        h("strong", {}, TECHNICAL_CATEGORIES[item.category]),
+        h("strong", {}, REPORT_CATEGORIES[item.category]),
         h("time", { datetime: item.shared_at }, faDateTime(item.shared_at))),
       h("button", { type: "button", class: "btn ghost small",
         onclick: (event) => busy(event.currentTarget, async () => {
@@ -35,4 +35,4 @@ async function renderTechnicalReviews(view) {
   await load(1);
 }
 
-export const technicalReviewsTab = { id: "technical-reviews", label: "گزارش‌های فنی", render: renderTechnicalReviews };
+export const technicalReviewsTab = { id: "technical-reviews", label: "گزارش‌های نوبت", render: renderTechnicalReviews };
