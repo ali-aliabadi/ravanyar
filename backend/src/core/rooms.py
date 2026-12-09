@@ -10,13 +10,15 @@ import hmac
 import json
 import logging
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime
-from typing import Any
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from typing import Any, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.conf import settings
+
+from core.errors import RoomUnavailableError
 
 log = logging.getLogger(__name__)
 
@@ -54,23 +56,50 @@ def token(identity: str, room: UUID, expires: datetime) -> str:
     return _sign(claims)
 
 
-def end_room(room: UUID) -> None:
-    """Close a cancelled or moved session's room. Best effort: tokens expire anyway."""
+def _control(operation: Literal["CreateRoom", "DeleteRoom"], payload: dict[str, str]) -> int:
+    target = urlsplit(settings.LIVEKIT_HOST)
+    if target.hostname is None or target.scheme not in ("http", "https"):
+        raise ValueError("Invalid LiveKit host")
+    connector = HTTPSConnection if target.scheme == "https" else HTTPConnection
+    connection = connector(target.hostname, target.port, timeout=3)
     claims = {
         "iss": settings.LIVEKIT_API_KEY,
         "exp": int(time.time()) + 60,
-        "video": {"roomCreate": True},  # DeleteRoom's permission
+        "video": {"roomCreate": True},
     }
-    request = urllib.request.Request(  # noqa: S310  # the host is our own setting
-        f"{settings.LIVEKIT_HOST}/twirp/livekit.RoomService/DeleteRoom",
-        data=json.dumps({"room": str(room)}).encode(),
-        headers={"Authorization": f"Bearer {_sign(claims)}", "Content-Type": "application/json"},
-    )
     try:
-        with urllib.request.urlopen(request, timeout=3):  # noqa: S310
-            pass
-    except urllib.error.HTTPError as error:
-        if error.code != 404:  # no room: nobody had joined
-            log.warning("livekit delete room failed booking=%s status=%s", room, error.code)
-    except OSError:
-        log.warning("livekit unreachable booking=%s", room)
+        connection.request(
+            "POST",
+            f"{target.path.rstrip('/')}/twirp/livekit.RoomService/{operation}",
+            json.dumps(payload),
+            headers={
+                "Authorization": f"Bearer {_sign(claims)}",
+                "Content-Type": "application/json",
+            },
+        )
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
+def ensure_room(room: UUID) -> None:
+    """Create a room, or reuse LiveKit's existing room with this name."""
+    try:
+        status = _control("CreateRoom", {"name": str(room)})
+    except (OSError, HTTPException, ValueError) as error:
+        raise RoomUnavailableError from error
+    if status != 200:
+        raise RoomUnavailableError
+
+
+def end_room(room: UUID) -> bool:
+    """Disconnect a room. Return whether LiveKit confirmed it is absent."""
+    try:
+        status = _control("DeleteRoom", {"room": str(room)})
+    except (OSError, HTTPException, ValueError):
+        log.warning("livekit unreachable room=%s", room)
+        return False
+    if status in (200, 404):
+        return True
+    log.warning("livekit delete room failed room=%s status=%s", room, status)
+    return False

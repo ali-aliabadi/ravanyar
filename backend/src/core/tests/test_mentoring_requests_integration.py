@@ -14,7 +14,11 @@ from core.tests.conftest import bearer, make_phone
 from core.tests.test_booking_extras_integration import therapist
 from core.tests.test_call_integration import get, post
 
-pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.django_db,
+    pytest.mark.usefixtures("livekit_rooms"),
+]
 LEARNER = "/api/me/mentoring-requests"
 MENTOR = "/api/therapist/mentoring-requests"
 

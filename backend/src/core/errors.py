@@ -51,6 +51,11 @@ class PaymentAmountChangedError(ServiceError):
     code = "payment_amount_changed"
 
 
+class RoomUnavailableError(ServiceError):
+    status = 503
+    code = "room_unavailable"
+
+
 class NotFoundError(ServiceError):
     status = 404
     code = "not_found"

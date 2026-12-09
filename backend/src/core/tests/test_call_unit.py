@@ -7,6 +7,7 @@ import io
 import json
 import wave
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -14,6 +15,7 @@ import pytest
 from django.conf import settings
 
 from core import assistant, gemini, rooms
+from core.errors import RoomUnavailableError
 
 pytestmark = pytest.mark.unit
 
@@ -37,8 +39,45 @@ def test_livekit_token() -> None:
         int(expires.timestamp()),
     )
     assert claims["video"]["canPublish"] and set(claims) == {"iss", "sub", "nbf", "exp", "video"}
+    assert "roomCreate" not in claims["video"]
     listener = json.loads(_unb64(rooms.token("assistant", room, expires).split(".")[1]))
     assert not listener["video"]["canPublish"]  # the assistant never speaks
+
+
+def test_livekit_room_control_uses_an_opaque_id_and_fixed_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "LIVEKIT_HOST", "http://media.example:7880")
+    calls: list[tuple[str, dict[str, str]]] = []
+    statuses = iter((200, 404, 302))
+
+    class Connection:
+        def __init__(self, host: str, port: int, timeout: int) -> None:
+            assert (host, port, timeout) == ("media.example", 7880, 3)
+
+        def request(self, method: str, path: str, body: str, headers: dict[str, str]) -> None:
+            assert method == "POST"
+            claims = json.loads(_unb64(headers["Authorization"].split(".")[1]))
+            assert claims["video"] == {"roomCreate": True} and "sub" not in claims
+            calls.append((path, json.loads(body)))
+
+        def getresponse(self) -> SimpleNamespace:
+            return SimpleNamespace(status=next(statuses))
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(rooms, "HTTPConnection", Connection)
+    room = uuid4()
+    rooms.ensure_room(room)
+    assert rooms.end_room(room)
+    with pytest.raises(RoomUnavailableError):
+        rooms.ensure_room(room)
+    assert calls == [
+        ("/twirp/livekit.RoomService/CreateRoom", {"name": str(room)}),
+        ("/twirp/livekit.RoomService/DeleteRoom", {"room": str(room)}),
+        ("/twirp/livekit.RoomService/CreateRoom", {"name": str(room)}),
+    ]
 
 
 def test_transcribe_request(monkeypatch: pytest.MonkeyPatch) -> None:

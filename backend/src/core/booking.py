@@ -50,8 +50,10 @@ MAX_WEEKS = 8
 WEEK = timedelta(days=7)  # Iran has had no daylight saving since 2022: a week is 168 hours
 
 
-def participant(account: Account, booking_id: UUID) -> tuple[Booking, Party]:
+def participant(account: Account, booking_id: UUID, *, lock: bool = False) -> tuple[Booking, Party]:
     own = Booking.objects.select_related("client", "slot__therapist").filter(pk=booking_id)
+    if lock:
+        own = own.select_for_update(of=("self",))
     if account.role == Role.CLIENT:
         found, party = own.filter(client=account).first(), Party.CLIENT
     elif account.role == Role.THERAPIST:
