@@ -108,7 +108,7 @@ def public_rows(
             - Coalesce(Subquery(held_count), 0),
         )
         .select_related("organizer__therapist_profile")
-        .defer("instructions_ct", "handout_ct", "breakout_ct")
+        .defer("instructions_ct", "handout_ct", "breakout_ct", "discussion_recap_ct")
         .order_by("start_at", "id")
     )
 
@@ -121,7 +121,7 @@ def _mine(owner: Account) -> QuerySet[Workshop]:
 def owner_rows(owner: Account) -> QuerySet[Workshop]:
     return (
         _mine(owner)
-        .defer("instructions_ct", "handout_ct", "breakout_ct")
+        .defer("instructions_ct", "handout_ct", "breakout_ct", "discussion_recap_ct")
         .order_by("-start_at", "-id")
     )
 
@@ -216,7 +216,10 @@ def withdraw(owner: Account, identity: UUID) -> None:
             workshop_payment_cancellations.record_locked(workshop, now)
         workshop.published_at = None
         workshop.breakout_round_ends_at = None
-        workshop.save(update_fields=["published_at", "breakout_round_ends_at"])
+        workshop.discussion_recap_ct = None
+        workshop.save(
+            update_fields=["published_at", "breakout_round_ends_at", "discussion_recap_ct"]
+        )
         workshop.registrations.update(
             roster_name_ct=None, roster_version="", roster_shared_at=None, **DISCUSSION_CLEARED
         )
@@ -356,6 +359,53 @@ def write_handout(owner: Account, identity: UUID, text: str) -> None:
     workshop.save(update_fields=["handout_ct"])
 
 
+def _require_recap_workshop(workshop: Workshop) -> None:
+    if (
+        workshop.published_at is None
+        or workshop.end_at > timezone.now()
+        or not (workshop.study_case or workshop.research_reading)
+    ):
+        raise NotFoundError
+
+
+def _recap_location(workshop: Workshop) -> bytes:
+    return aad("core_workshop", "discussion_recap", workshop.pk)
+
+
+def _open_recap(actor: Account, workshop: Workshop) -> str:
+    _require_recap_workshop(workshop)
+    owner = workshop.organizer
+    grant = authorize(actor, owner, Purpose.WORKSHOP_HANDOUT, resource=workshop.pk)
+    encrypted = workshop.discussion_recap_ct
+    return (
+        unseal(grant, owner, _recap_location(workshop), bytes(encrypted)).decode()
+        if encrypted
+        else ""
+    )
+
+
+def own_recap(owner: Account, identity: UUID) -> str:
+    return _open_recap(owner, _own_approved(owner, identity))
+
+
+def attendee_recap(client: Account, identity: UUID) -> str:
+    seat = _follow_up_seats(client, identity).first()
+    if seat is None:
+        raise NotFoundError
+    return _open_recap(client, seat.workshop)
+
+
+@transaction.atomic
+def write_recap(owner: Account, identity: UUID, text: str) -> None:
+    _approved(owner)
+    workshop = _one(owner, identity)
+    _require_recap_workshop(workshop)
+    workshop.discussion_recap_ct = (
+        seal(workshop.organizer, _recap_location(workshop), text.encode()) if text else None
+    )
+    workshop.save(update_fields=["discussion_recap_ct"])
+
+
 def forget(owner: Account) -> None:
     workshop_broadcast.forget(owner)
     WorkshopCheckout.objects.filter(client=owner).delete()
@@ -370,6 +420,7 @@ def forget(owner: Account) -> None:
         published_at=None,
         instructions_ct=None,
         handout_ct=None,
+        discussion_recap_ct=None,
         breakout_ct=None,
         breakout_round_ends_at=None,
     )

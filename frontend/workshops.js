@@ -1,6 +1,6 @@
 import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, tehranIso } from "./lib.js";
 import { DELIVERY, registrationControls, renderWorkshopRegistrations } from "./workshop-registrations.js";
-import { workshopBreakoutExercise, workshopHandout, workshopInstructions } from "./workshop-instructions.js";
+import { workshopBreakoutExercise, workshopHandout, workshopInstructions, workshopRecap } from "./workshop-instructions.js";
 import { attendanceForm, workshopRunning } from "./workshop-attendance.js";
 import { workshopCertificate } from "./workshop-certificate.js";
 import { privateRating } from "./private-rating.js";
@@ -205,6 +205,8 @@ async function renderWorkshops(view, ctx) {
           edit: true, hybrid: item.delivery === "hybrid",
         }),
       own && approved && workshopHandout(`${OWN}/${encodeURIComponent(item.id)}/handout`, true),
+      own && approved && item.published_at && Date.parse(item.end_at) <= Date.now()
+        && (item.study_case || item.research_reading) && workshopRecap(`${OWN}/${encodeURIComponent(item.id)}/discussion-recap`, true),
       own && approved && item.group_size && Date.parse(item.end_at) > Date.now()
         && workshopBreakoutExercise(`${OWN}/${encodeURIComponent(item.id)}/breakout-exercise`, true),
       own && approved && item.group_size && item.published_at && workshopRunning(item)
