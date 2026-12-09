@@ -1,6 +1,7 @@
 import { renderAcademicMentors } from "./academic-mentors.js";
 import { renderChildCentreReview } from "./child-centre-review.js";
 import { renderChildCentreRecord, renderChildCentreTraining } from "./child-centre-training.js";
+import { deviceChecks } from "./device-check.js";
 import { renderEmotionsActivity } from "./emotions-activity.js";
 import { renderFamilyStory } from "./family-story-activity.js";
 import { h } from "./lib.js";
@@ -19,6 +20,7 @@ const GUIDES = {
       ["ورود و پذیرش اسناد", "با شمارهٔ همراه و کد ورود وارد شوید. شرایط استفاده و سیاست حریم خصوصی را در بخش حساب مرور کنید.", "account"],
       ["درمانگر خود را پیدا کنید", "تخصص، هزینه و زمان‌های آزاد درمانگران تأییدشده را بررسی کنید.", "find"],
       ["نوبت خود را مدیریت کنید", "پس از رزرو، زمان جلسه و گزینه‌های لغو یا جابه‌جایی را در نوبت‌های من ببینید.", "bookings"],
+      ["دوربین و میکروفون را بررسی کنید", "حتی پیش از رزرو می‌توانید دسترسی مرورگر به دستگاه‌ها را بررسی کنید.", "guide/devices"],
       ["آمادهٔ جلسه شوید", "از ۱۰ دقیقه پیش از شروع می‌توانید وارد شوید و پیش از اتصال دسترسی دوربین و میکروفون را بررسی کنید.", "bookings"],
       ["رضایت‌ها را مرور کنید", "در بخش حساب، متن رضایت‌ها و گزینهٔ خلاصهٔ هوشمند جلسه را ببینید.", "account"],
     ],
@@ -29,6 +31,7 @@ const GUIDES = {
       ["پروفایل حرفه‌ای را کامل کنید", "نام نمایشی، عنوان حرفه‌ای، تخصص و هزینهٔ جلسه را وارد کنید.", "profile"],
       ["مدارک را برای بررسی بفرستید", "پروانهٔ خود را بارگذاری کنید، درخواست بررسی را بفرستید و وضعیت آن را در پروفایل ببینید.", "profile"],
       ["زمان‌های آزاد را اعلام کنید", "پس از تأیید پروفایل، زمان آزاد اضافه کنید و از بخش زمان‌های من به نوبت رزروشده بپیوندید.", "slots"],
+      ["دوربین و میکروفون را بررسی کنید", "برای آمادگی جلسه اجازهٔ دسترسی مرورگر را بررسی کنید.", "guide/devices"],
       ["خلاصهٔ جلسه را بازبینی کنید", "اگر هر دو طرف خلاصهٔ هوشمند را فعال کرده باشند، پیش‌نویس پیش از نمایش به مراجع نیاز به تأیید شما دارد.", "notes"],
     ],
   },
@@ -53,6 +56,14 @@ export const guide = {
     const [, section, choice] = location.hash.split("/");
     if (section === "cases") return renderStudyCases(view, choice, me.role === "client");
     if (section === "research") return renderResearchReadings(view, choice, me.role === "client");
+    if (location.hash === "#guide/devices") {
+      view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تست دوربین و میکروفون"),
+        h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما")),
+      h("section", { class: "card stack" },
+        h("p", {}, "دسترسی هر دستگاه را جداگانه بررسی کنید. صدا و تصویر فقط برای لحظهٔ تست در مرورگر استفاده می‌شوند."),
+        deviceChecks()));
+      return;
+    }
     if (location.hash === "#guide/mentors") return renderAcademicMentors(view, me.role);
     if (location.hash === "#guide/mentoring-requests" || location.hash.startsWith("#guide/mentoring-requests/")) {
       return renderMentoringRequests(view, me.role);

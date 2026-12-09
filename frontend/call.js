@@ -1,6 +1,7 @@
 // SPEC-0005: a booked session's call, on our own LiveKit server. The LiveKit client is
 // vendored (ADR 0007) and loaded only here. Nothing about the call is logged or stored.
 import { api, busy, chip, h, toast } from "./lib.js";
+import { deviceChecks } from "./device-check.js";
 
 const LIB = "vendor/livekit-client-2.24.1.umd.js";
 const OPENS_MS = 10 * 60_000; // the call opens 10 minutes before the start
@@ -32,25 +33,6 @@ export function loadMediaClient() {
     script.addEventListener("error", reject);
     document.head.append(script);
   });
-}
-
-function deviceCheck(kind, label, signal) {
-  const result = h("small", { class: "muted", role: "status" });
-  const button = h("button", { class: "btn ghost", type: "button" }, `تست ${label}`);
-  button.addEventListener("click", async () => {
-    button.disabled = true;
-    result.textContent = "در حال بررسی دسترسی…";
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ [kind]: true });
-      stream.getTracks().forEach((track) => track.stop());
-      if (!signal.aborted) result.textContent = `دسترسی به ${label} برقرار شد.`;
-    } catch {
-      if (!signal.aborted) result.textContent = `دسترسی به ${label} ممکن نشد. اجازهٔ مرورگر و اتصال دستگاه را بررسی کنید.`;
-    } finally {
-      button.disabled = false;
-    }
-  });
-  return h("div", {}, button, result);
 }
 
 function sessionConsent(bookingId, signal) {
@@ -105,7 +87,7 @@ export function renderCall(view, identity, backHash, { academic = false } = {}) 
     h("section", { class: "card stack" },
       h("p", { class: "muted" },
         "می‌توانید پیش از ورود، دسترسی دوربین و میکروفون را بررسی کنید. این بررسی اختیاری است و صدا یا تصویر ارسال نمی‌شود."),
-      h("div", { class: "stack" }, deviceCheck("video", "دوربین", signal), deviceCheck("audio", "میکروفون", signal)),
+      deviceChecks(signal),
       h("div", { class: "checks" }, h("label", {}, microphone, "ورود با میکروفون روشن"),
         h("label", {}, camera, "ورود با دوربین روشن")),
       h("div", { class: "row" }, join, h("a", { class: "btn ghost", href: `#${backHash}` }, "بازگشت"))),
