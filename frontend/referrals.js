@@ -9,9 +9,11 @@ const states = {
   closed: ["بسته شده", "off"],
   declined: ["گیرنده نپذیرفت", "off"],
 };
-const statusChip = (item) => item.status === "shared" && item.accepted_at
-  ? chip("پذیرفته‌شده برای بررسی", "ok")
-  : chip(...states[item.status]);
+function statusChip(item) {
+  if (item.status === "shared" && item.review_completed_at) return chip("بررسی انجام شد", "ok");
+  if (item.status === "shared" && item.accepted_at) return chip("پذیرفته‌شده برای بررسی", "ok");
+  return chip(...states[item.status]);
+}
 const listLink = () => h("a", { class: "btn ghost small", href: "#referrals" }, "فهرست ارجاع‌ها");
 
 async function renderProposal(panel, ownId, submit, excluded = null) {
@@ -154,6 +156,8 @@ async function showDetail(panel, identity, ctx) {
     onclick: async (event) => {
       const button = event.currentTarget;
     if (decision === "decline" && !await confirmAction("رد ارجاع", `دسترسی شما به ${contents} بسته می‌شود.`, "رد ارجاع")) return;
+      if (decision === "complete" && !await confirmAction("ثبت پایان بررسی",
+        "مراجع و درمانگر فرستنده تاریخ پایان بررسی را می‌بینند. دسترسی به محتوای ارجاع همچنان تابع رضایت مراجع است.", "ثبت پایان بررسی")) return;
       if (!panel.isConnected) return;
       await busy(button, async () => {
         await api("PUT", `${path}/response`, { decision });
@@ -172,6 +176,7 @@ async function showDetail(panel, identity, ctx) {
   panel.replaceChildren(h("div", {}, statusChip(item)),
     h("dl", { class: "rows" }, part("درمانگر فرستنده", item.sender), part("درمانگر گیرنده", item.recipient),
       part("تاریخ جلسه", faDateTime(item.appointment_at)),
+      item.review_completed_at && part("پایان بررسی", faDateTime(item.review_completed_at)),
       open && part("مهلت", faDateTime(item.expires_at))),
     item.unanswered_expiry && h("p", { class: "muted" }, "مهلت دسترسی پیش از پذیرش ارجاع به پایان رسید."),
     item.summary && h("article", { class: "note stack" }, h("h2", {}, "خلاصهٔ انتخاب‌شده"),
@@ -186,7 +191,8 @@ async function showDetail(panel, identity, ctx) {
       client && item.status === "proposed" && approve,
       client && open && withdraw,
       canRespond && !item.accepted_at && respond("accept", "پذیرش برای بررسی"),
-      canRespond && respond("decline", "رد ارجاع"), alternative,
+      canRespond && item.accepted_at && !item.review_completed_at && respond("complete", "ثبت پایان بررسی"),
+      canRespond && !item.review_completed_at && respond("decline", "رد ارجاع"), alternative,
       !item.received && h("a", { class: "btn ghost small", href: `#referrals/${encodeURIComponent(identity)}/case` },
         "ارجاع‌های همین جلسه"), listLink()));
 }
@@ -201,8 +207,8 @@ async function renderReferrals(view, ctx) {
   const casePath = item && booking === "case" ? `${PATH}/${encodeURIComponent(item)}/case` : null;
   if (item && !casePath) return showDetail(panel, item, ctx);
   const status = h("select", {}, h("option", { value: "" }, "همهٔ وضعیت‌ها"),
-    ...["proposed", "shared", "accepted", "declined", "closed"].map((value) => h("option", { value },
-      value === "accepted" ? "پذیرفته‌شده برای بررسی" : states[value][0])));
+    ...["proposed", "shared", "accepted", "reviewed", "declined", "closed"].map((value) => h("option", { value },
+      { accepted: "پذیرفته‌شده", reviewed: "بررسی انجام‌شده" }[value] ?? states[value][0])));
   const direction = !casePath && ctx.me.role === "therapist" && h("select", {},
     h("option", { value: "" }, "همهٔ ارجاع‌ها"),
     h("option", { value: "sent" }, "ارجاع‌های فرستاده‌شده"),

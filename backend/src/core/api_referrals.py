@@ -38,6 +38,7 @@ class ReferralEntry(ReferralId):
     status: ReferralStatus
     received: bool
     accepted_at: datetime | None
+    review_completed_at: datetime | None = None
 
 
 class ReferralDetail(ReferralEntry):
@@ -95,7 +96,7 @@ class OpinionIn(Schema):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
-@router.get("/me/referrals", response=ReferralPage)
+@router.get("/me/referrals", response=ReferralPage, exclude_defaults=True)
 def entries(
     request: HttpRequest,
     response: HttpResponse,
@@ -120,7 +121,7 @@ def propose(request: HttpRequest, response: HttpResponse, payload: Proposal) -> 
     return Status(201, ReferralId(id=referral))
 
 
-@router.get("/me/referrals/{identity}/case", response=ReferralPage)
+@router.get("/me/referrals/{identity}/case", response=ReferralPage, exclude_defaults=True)
 def case_entries(
     request: HttpRequest,
     response: HttpResponse,
@@ -133,7 +134,7 @@ def case_entries(
     return ReferralPage(items=[ReferralEntry.model_validate(item) for item in items], count=count)
 
 
-@router.get("/me/referrals/{identity}", response=ReferralDetail)
+@router.get("/me/referrals/{identity}", response=ReferralDetail, exclude_defaults=True)
 def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> ReferralDetail:
     response["Cache-Control"] = "no-store"
     item = referrals.detail(current(request).account, identity)

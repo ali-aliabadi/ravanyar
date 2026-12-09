@@ -377,6 +377,40 @@ def test_recipient_decisions_keep_consent_boundaries(sign_in: Callable[..., str]
     assert post(PATH, sender, payload).status_code == 201
 
 
+def test_recipient_can_finish_a_review_without_altering_consent(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 1310)
+    identity = post(PATH, sender, payload).json()["id"]
+    endpoint = f"{PATH}/{identity}"
+    action = f"{endpoint}/response"
+    consent = f"{endpoint}/consent"
+    app = Client()
+    completed = {"decision": "complete"}
+    assert app.put(action, completed, JSON, **bearer(recipient)).status_code == 404
+    assert app.put(consent, {"version": REFERRAL_VERSION}, JSON, **bearer(owner)).status_code == 204
+    assert app.put(action, completed, JSON, **bearer(recipient)).status_code == 409
+    assert app.put(action, completed, JSON, **bearer(sender)).status_code == 404
+    assert app.put(action, completed, JSON, **bearer(owner)).status_code == 403
+    assert app.put(action, {"decision": "accept"}, JSON, **bearer(recipient)).status_code == 204
+    before = get(endpoint, recipient).json()
+    assert app.put(action, completed, JSON, **bearer(recipient)).status_code == 204
+    after = get(endpoint, recipient).json()
+    assert after["review_completed_at"] is not None
+    assert after["status"] == "shared" and after["summary"] == before["summary"]
+    assert after["expires_at"] == before["expires_at"]
+    assert app.put(action, completed, JSON, **bearer(recipient)).status_code == 204
+    for party in (owner, sender):
+        visible = get(f"{PATH}?status=reviewed", party).json()["items"]
+        assert [entry["id"] for entry in visible] == [identity]
+        assert visible[0]["review_completed_at"] == after["review_completed_at"]
+    assert app.put(action, {"decision": "decline"}, JSON, **bearer(recipient)).status_code == 409
+    assert app.delete(consent, **bearer(owner)).status_code == 204
+    assert get(endpoint, recipient).status_code == 404
+    assert get(endpoint, owner).json()["review_completed_at"] == after["review_completed_at"]
+    assert Referral.objects.get(pk=identity).snapshot_ct is None
+
+
 def test_referral_access_term_is_fixed_by_the_first_approval(
     sign_in: Callable[..., str],
     monkeypatch: pytest.MonkeyPatch,
