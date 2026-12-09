@@ -1,10 +1,12 @@
 from collections.abc import Callable
+from datetime import UTC, time, timedelta
 
 import pytest
 from django.test import Client
 
 from core.crypto import blind_index
 from core.models import AccessLog, Account, Purpose
+from core.planner_dates import at_tehran_time, tehran_today
 from core.tests.conftest import bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -104,3 +106,41 @@ def test_staff_record_requires_both_current_editions_and_is_owner_only(
     monkeypatch.setitem(KEYS, Module.PRIVACY, ("privacy-2", ("b", "a")))
     assert app.get(record, **learner).status_code == 404
     assert app.post(f"{PATH}/privacy", privacy, JSON, **learner).status_code == 422
+
+
+def test_private_training_refresher_download_requires_a_current_record(
+    sign_in: Callable[..., str],
+) -> None:
+    learner = bearer(sign_in(make_phone(1800)))
+    other = bearer(sign_in(make_phone(1801)))
+    app = Client()
+    path = f"{PATH}/record/reminder"
+    day = tehran_today() + timedelta(days=14)
+    request = {"day": day.isoformat(), "at": "10:30"}
+    assert app.post(path, request, JSON).status_code == 401
+    assert app.post(path, request, JSON, **learner).status_code == 404
+    for module, answers in (("communication", ["a", "b"]), ("privacy", ["b", "a"])):
+        result = app.post(
+            f"{PATH}/{module}", {"edition": f"{module}-1", "answers": answers}, JSON, **learner
+        )
+        assert result.status_code == 200 and result.json()["completed_at"]
+    assert app.post(path, request, JSON, **other).status_code == 404
+    assert app.post(path, request | {"at": "24:00"}, JSON, **learner).status_code == 422
+    for offset in (-1, 61):
+        value = (tehran_today() + timedelta(days=offset)).isoformat()
+        assert app.post(path, request | {"day": value}, JSON, **learner).status_code == 422
+    record = app.get(f"{PATH}/record", **learner).json()
+    response = app.post(path, request, JSON, **learner)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert response["Content-Type"] == "text/calendar; charset=utf-8"
+    assert response["Content-Disposition"] == 'attachment; filename="reminder.ics"'
+    instant = at_tehran_time(day, time(10, 30)).astimezone(UTC)
+    content = response.content.decode()
+    assert f"DTSTART:{instant:%Y%m%dT%H%M%SZ}" in content
+    assert "CLASS:PRIVATE" in content and "SUMMARY:Personal reminder" in content
+    assert "TRIGGER:PT0S" in content
+    for value in ("communication", "privacy", record["completed_at"]):
+        assert value not in content
+    assert app.get(f"{PATH}/record", **learner).json() == record
+    assert app.delete(f"{PATH}/privacy", **learner).status_code == 204
+    assert app.post(path, request, JSON, **learner).status_code == 404

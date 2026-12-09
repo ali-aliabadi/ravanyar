@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Annotated
 
 from django.http import HttpRequest, HttpResponse
@@ -6,6 +6,7 @@ from ninja import Router, Schema, Status
 from pydantic import StringConstraints
 
 from core import centre_training
+from core.api_calendar_files import calendar_attachment
 from core.auth import current
 
 router = Router()
@@ -33,6 +34,11 @@ class Record(Schema):
     completed_at: datetime
 
 
+class Refresher(Schema):
+    day: date
+    at: Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
 @router.get("/me/child-centre-training", response=list[Completion])
 def completions(request: HttpRequest, response: HttpResponse) -> list[centre_training.Completion]:
     response["Cache-Control"] = "no-store"
@@ -43,6 +49,14 @@ def completions(request: HttpRequest, response: HttpResponse) -> list[centre_tra
 def completion_record(request: HttpRequest, response: HttpResponse) -> centre_training.Record:
     response["Cache-Control"] = "no-store"
     return centre_training.completion_record(current(request).account)
+
+
+@router.post("/me/child-centre-training/record/reminder")
+def refresher_reminder(request: HttpRequest, payload: Refresher) -> HttpResponse:
+    contents = centre_training.refresher(
+        current(request).account, payload.day, time.fromisoformat(payload.at)
+    )
+    return calendar_attachment(contents, "reminder.ics")
 
 
 @router.post("/me/child-centre-training/{module}", response=Result)

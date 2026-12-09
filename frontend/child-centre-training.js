@@ -1,4 +1,5 @@
-import { api, busy, confirmAction, fa, faDateTime, field, h } from "./lib.js";
+import { api, busy, confirmAction, download, fa, faDateTime, field, h, tehranDay } from "./lib.js";
+import { shiftDay } from "./planner-dates.js";
 import { certificatePrintControls } from "./print-certificate.js";
 
 const PROGRESS = "/me/child-centre-training";
@@ -194,11 +195,28 @@ export async function renderChildCentreRecord(view) {
   const record = await api("GET", `${PROGRESS}/record`);
   if (!section.isConnected) return;
   const controls = certificatePrintControls();
-  toolbar.append(controls.toolbar);
+  toolbar.append(controls.toolbar, refresherReminder());
   section.replaceChildren(h("h2", {}, "تکمیل تمرین‌های کارکنان مراکز کودک"),
     h("p", { class: "muted" }, "روان‌یار"), controls.printedName,
     h("p", {}, "تاریخ تکمیل سنجش‌های آموزشی ", h("time", { datetime: record.completed_at }, faDateTime(record.completed_at))),
     h("ul", { class: "docs" }, record.modules.map((row) => h("li", {},
       h("span", {}, CHECKS.find((item) => item.module === row.module)?.title),
       h("small", {}, `ویرایش ${fa(row.edition.split("-").at(-1))}`)))));
+}
+
+function refresherReminder() {
+  const today = tehranDay(Date.now());
+  const day = h("input", { type: "date", min: today, max: shiftDay(today, 60), required: true });
+  day.value = shiftDay(today, 14);
+  const at = h("input", { type: "time", required: true });
+  const save = h("button", { class: "btn ghost small", type: "submit" }, "دریافت فایل تقویم");
+  const form = h("form", { class: "stack", onsubmit: (event) => {
+    event.preventDefault();
+    busy(save, () => download(`${PROGRESS}/record/reminder`, "reminder.ics", {
+      method: "POST", body: { day: day.value, at: at.value },
+    }));
+  } }, field("تاریخ مرور", day), field("ساعت به وقت تهران", at),
+  h("p", { class: "muted" }, "فایل را در تقویم خود باز کنید. عنوان اعلان «یادآور شخصی» است."),
+  h("div", {}, save));
+  return h("details", { class: "card" }, h("summary", {}, "یادآور مرور تمرین‌ها"), form);
 }
