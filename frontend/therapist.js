@@ -167,6 +167,16 @@ function slotItem(s, ctx) {
     s.state === "booked" && s.booking_id && sessionConsentReceiptLink(s.booking_id, "slots"),
     s.state === "booked" && s.booking_id && h("a", { class: "btn ghost small",
       href: `#slots/prepare/${encodeURIComponent(s.booking_id)}` }, "آمادگی برای جلسه"),
+    s.state === "booked" && s.booking_id && future && h("button", { class: "btn ghost small", type: "button",
+      onclick: async (event) => {
+        const button = event.currentTarget;
+        const confirmed = await confirmAction("یادآور تقویم",
+          "فایل تقویم یک یادآور با عنوان عمومی، ۱۵ دقیقه پیش از جلسه دارد. اگر نوبت تغییر کرد، ورودی تقویم را هم به‌روزرسانی کنید.",
+          "دریافت فایل");
+        if (confirmed && button.isConnected) await busy(button, () =>
+          download(`/therapist/bookings/${encodeURIComponent(s.booking_id)}/calendar`, "reminder.ics"));
+      },
+    }, "یادآور تقویم"),
     s.state === "open" && future && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
       "DELETE", `/therapist/slots/${s.id}`, "حذف شد."),
     s.state === "booked" && future && act("لغو جلسه", "این جلسه رزرو شده است. لغو شود؟ این زمان دوباره پیشنهاد نمی‌شود.",
