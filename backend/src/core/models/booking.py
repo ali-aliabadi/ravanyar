@@ -130,6 +130,7 @@ class SessionNote(models.Model):
     transcript_ct = ArrayField(models.BinaryField(), default=list)
     summary_ct = models.BinaryField(null=True)
     follow_up_ct = models.BinaryField(null=True)
+    treatment_plan_ct = models.BinaryField(null=True)
     themes_ct = models.BinaryField(null=True)
     demo = models.BooleanField(default=False)
     status = models.CharField(

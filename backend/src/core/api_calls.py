@@ -41,6 +41,7 @@ class NoteOut(Schema):
     summary: str
     transcript: str  # the therapist's only, and only until they confirm
     follow_up: str | None = None
+    treatment_plan: str | None = None
     demo: bool = False
 
 
@@ -49,6 +50,9 @@ class NoteIn(Schema):
     follow_up: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] | None = (
         None
     )
+    treatment_plan: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=2400)] | None
+    ) = None
 
 
 class ExerciseProgress(Schema):
@@ -260,13 +264,25 @@ def save_note_themes(request: HttpRequest, booking_id: UUID, payload: Themes) ->
 
 @router.put("/bookings/{booking_id}/note", response={204: None})
 def confirm_note(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
-    notes.confirm(current(request).account, booking_id, payload.summary, payload.follow_up)
+    notes.confirm(
+        current(request).account,
+        booking_id,
+        payload.summary,
+        payload.follow_up,
+        treatment_plan=payload.treatment_plan,
+    )
     return Status(204, None)
 
 
 @router.post("/bookings/{booking_id}/note/manual", response={204: None})
 def publish_manual(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
-    notes.publish_manual(current(request).account, booking_id, payload.summary, payload.follow_up)
+    notes.publish_manual(
+        current(request).account,
+        booking_id,
+        payload.summary,
+        payload.follow_up,
+        treatment_plan=payload.treatment_plan,
+    )
     return Status(204, None)
 
 

@@ -238,10 +238,12 @@ async function openNote(item, n, ctx) {
   text.value = note.summary;
   const followUp = h("textarea", { rows: 3, maxlength: 1200, dir: "auto" });
   followUp.value = note.follow_up ?? "";
+  const plan = h("textarea", { rows: 4, maxlength: 2400, dir: "auto" });
+  plan.value = note.treatment_plan ?? "";
   const save = h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
     if (!text.value.trim()) return toast("متن خلاصه خالی است.");
     await api(manual ? "POST" : "PUT", manual ? `${path}/manual` : path, {
-      summary: text.value.trim(), follow_up: followUp.value.trim(),
+      summary: text.value.trim(), follow_up: followUp.value.trim(), treatment_plan: plan.value.trim(),
     });
     if (!item.isConnected) return;
     await ctx.rerender();
@@ -267,6 +269,7 @@ async function openNote(item, n, ctx) {
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
     field("موضوع پیگیری جلسهٔ بعد (اختیاری)", followUp, "مراجع این متن را همراه خلاصهٔ تأییدشده می‌بیند."),
+    field("برنامهٔ درمان (اختیاری)", plan, "پس از تأیید، مراجع این بخش را در پروندهٔ خود می‌بیند."),
     note.status === "confirmed" && sessionThemesPanel(n.booking_id, true),
     note.transcript && h("details", {}, h("summary", {}, "متن کامل گفت‌وگو"),
       h("p", { class: "transcript" }, note.transcript)),

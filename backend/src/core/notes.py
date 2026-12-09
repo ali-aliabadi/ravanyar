@@ -44,6 +44,7 @@ class NoteContents:
     transcript: str = ""
     follow_up: str | None = None
     demo: bool = False
+    treatment_plan: str | None = None
 
 
 def _where(booking_id: UUID, column: str) -> bytes:
@@ -115,12 +116,18 @@ def _summary(note: SessionNote, grant_actor: Account) -> str:
     return unseal(grant, client, _where(note.pk, "summary"), bytes(note.summary_ct)).decode()
 
 
-def confirmed_follow_up(note: SessionNote, actor: Account) -> str | None:
-    if note.follow_up_ct is None or note.status != NoteStatus.CONFIRMED:
+def _confirmed_section(
+    note: SessionNote, actor: Account, column: str, ciphertext: bytes | memoryview | None
+) -> str | None:
+    if ciphertext is None or note.status != NoteStatus.CONFIRMED:
         return None
     client = note.booking.client
     grant = authorize(actor, client, Purpose.SESSION_NOTE)
-    return unseal(grant, client, _where(note.pk, "follow_up"), bytes(note.follow_up_ct)).decode()
+    return unseal(grant, client, _where(note.pk, column), bytes(ciphertext)).decode()
+
+
+def confirmed_follow_up(note: SessionNote, actor: Account) -> str | None:
+    return _confirmed_section(note, actor, "follow_up", note.follow_up_ct)
 
 
 def transcript_for_summary(booking_id: UUID) -> str:
@@ -161,7 +168,7 @@ def list_for_therapist(therapist: Account) -> QuerySet[SessionNote]:
     return (
         _therapists(therapist)
         .filter(status__in=VISIBLE_NOTES)
-        .defer("transcript_ct", "summary_ct", "follow_up_ct", "themes_ct")
+        .defer("transcript_ct", "summary_ct", "follow_up_ct", "treatment_plan_ct", "themes_ct")
         .order_by("-booking__slot__start_at")
     )
 
@@ -176,12 +183,20 @@ def for_therapist(therapist: Account, booking_id: UUID) -> NoteContents:
         _transcript(note, therapist),
         confirmed_follow_up(note, therapist),
         note.demo,
+        treatment_plan=_confirmed_section(
+            note, therapist, "treatment_plan", note.treatment_plan_ct
+        ),
     )
 
 
 @transaction.atomic
 def confirm(
-    therapist: Account, booking_id: UUID, summary: str, follow_up: str | None = None
+    therapist: Account,
+    booking_id: UUID,
+    summary: str,
+    follow_up: str | None = None,
+    *,
+    treatment_plan: str | None = None,
 ) -> None:
     """The therapist's text becomes the summary both see; the transcript is deleted."""
     note = _therapists(therapist).select_for_update(of=("self",)).filter(pk=booking_id).first()
@@ -189,11 +204,15 @@ def confirm(
         raise NotFoundError
     if note.status == NoteStatus.LISTENING:
         raise WrongStateError
-    _confirm_summary(note, note.booking.client, summary, follow_up)
+    _confirm_summary(note, note.booking.client, summary, follow_up, treatment_plan)
 
 
 def _confirm_summary(
-    note: SessionNote, client: Account, summary: str, follow_up: str | None
+    note: SessionNote,
+    client: Account,
+    summary: str,
+    follow_up: str | None,
+    treatment_plan: str | None,
 ) -> None:
     previous = note.confirmed_at if note.status == NoteStatus.CONFIRMED else None
     note.summary_ct = seal(client, _where(note.pk, "summary"), summary.encode())
@@ -205,6 +224,13 @@ def _confirm_summary(
             seal(client, _where(note.pk, "follow_up"), follow_up.encode()) if follow_up else None
         )
         fields.append("follow_up_ct")
+    if treatment_plan is not None:
+        note.treatment_plan_ct = (
+            seal(client, _where(note.pk, "treatment_plan"), treatment_plan.encode())
+            if treatment_plan
+            else None
+        )
+        fields.append("treatment_plan_ct")
     note.save(update_fields=fields)
     if previous is not None:
         SessionNoteChange.objects.create(
@@ -254,14 +280,19 @@ def lock_finished_note_booking(therapist: Account, booking_id: UUID) -> tuple[Bo
 
 @transaction.atomic
 def publish_manual(
-    therapist: Account, booking_id: UUID, summary: str, follow_up: str | None = None
+    therapist: Account,
+    booking_id: UUID,
+    summary: str,
+    follow_up: str | None = None,
+    *,
+    treatment_plan: str | None = None,
 ) -> None:
     booking, owner = lock_finished_note_booking(therapist, booking_id)
     note, _ = SessionNote.objects.select_for_update().get_or_create(booking=booking)
     if note.status in VISIBLE_NOTES:
         raise WrongStateError
     note.demo = False
-    _confirm_summary(note, owner, summary, follow_up)
+    _confirm_summary(note, owner, summary, follow_up, treatment_plan)
 
 
 def demo_eligible(booking: Booking) -> bool:
@@ -322,13 +353,14 @@ def for_client(client: Account, booking_id: UUID) -> NoteContents:
         _summary(note, client),
         follow_up=confirmed_follow_up(note, client),
         demo=note.demo,
+        treatment_plan=_confirmed_section(note, client, "treatment_plan", note.treatment_plan_ct),
     )
 
 
 def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:
     note = (
         _therapists(therapist)
-        .defer("transcript_ct", "follow_up_ct", "themes_ct")
+        .defer("transcript_ct", "follow_up_ct", "treatment_plan_ct", "themes_ct")
         .filter(pk=booking_id, status=NoteStatus.CONFIRMED, demo=False)
         .first()
     )

@@ -40,7 +40,7 @@ def previous_follow_up(therapist: Account, booking_id: UUID) -> PreviousFollowUp
     previous_id, start_at = previous
     note = (
         SessionNote.objects.select_related("booking__client", "booking__slot")
-        .defer("summary_ct", "transcript_ct", "themes_ct")
+        .defer("summary_ct", "transcript_ct", "treatment_plan_ct", "themes_ct")
         .filter(
             pk=previous_id,
             status=NoteStatus.CONFIRMED,

@@ -142,6 +142,8 @@ const confirmedSummary = (note, bookingId) => h("div", { class: "note stack" },
   note.demo && h("p", { class: "muted" }, "این خلاصه نمونه‌ای ساختگی برای نمایش است."),
   note.follow_up && h("div", {}, h("strong", {}, "پیگیری جلسهٔ بعد"),
     h("p", { class: "exercise-text", dir: "auto" }, note.follow_up)),
+  note.treatment_plan && h("div", {}, h("strong", {}, "برنامهٔ درمان تأییدشده"),
+    h("p", { class: "exercise-text", dir: "auto" }, note.treatment_plan)),
   sessionThemesPanel(bookingId));
 
 // SPEC-0005: the therapist's confirmed summary, opened in place.
