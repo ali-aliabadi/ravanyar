@@ -6,7 +6,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import StringConstraints
 
-from core import workshop_discussion
+from core import workshop_discussion, workshop_turn_queue
 from core.auth import current
 
 router = Router()
@@ -52,3 +52,54 @@ def withdraw(request: HttpRequest, identity: UUID) -> Status[None]:
 def topics(request: HttpRequest, response: HttpResponse, identity: UUID) -> Topics:
     response["Cache-Control"] = "no-store"
     return Topics(topics=workshop_discussion.topics(current(request).account, identity))
+
+
+class TurnIn(Schema):
+    version: Annotated[str, StringConstraints(max_length=32)]
+
+
+class OwnTurn(TurnIn):
+    state: workshop_turn_queue.TurnState
+
+
+class TurnQueue(Schema):
+    waiting: UUID | None
+    called: UUID | None
+
+
+@router.get("/workshops/{identity}/discussion-turn", response=OwnTurn)
+def turn(request: HttpRequest, response: HttpResponse, identity: UUID) -> OwnTurn:
+    response["Cache-Control"] = "no-store"
+    state = workshop_turn_queue.status(current(request).account, identity)
+    return OwnTurn(state=state, version=workshop_turn_queue.VERSION)
+
+
+@router.put("/workshops/{identity}/discussion-turn", response={204: None})
+def request_turn(request: HttpRequest, identity: UUID, payload: TurnIn) -> Status[None]:
+    workshop_turn_queue.request_turn(current(request).account, identity, payload.version)
+    return Status(204, None)
+
+
+@router.delete("/workshops/{identity}/discussion-turn", response={204: None})
+def withdraw_turn(request: HttpRequest, identity: UUID) -> Status[None]:
+    workshop_turn_queue.withdraw_turn(current(request).account, identity)
+    return Status(204, None)
+
+
+@router.get("/therapist/workshops/{identity}/discussion-turns", response=TurnQueue)
+def turns(request: HttpRequest, response: HttpResponse, identity: UUID) -> TurnQueue:
+    response["Cache-Control"] = "no-store"
+    queue = workshop_turn_queue.view(current(request).account, identity)
+    return TurnQueue.model_validate(queue)
+
+
+@router.put("/therapist/workshops/{identity}/discussion-turns/{ticket}", response={204: None})
+def call(request: HttpRequest, identity: UUID, ticket: UUID) -> Status[None]:
+    workshop_turn_queue.call(current(request).account, identity, ticket)
+    return Status(204, None)
+
+
+@router.delete("/therapist/workshops/{identity}/discussion-turns/{ticket}", response={204: None})
+def complete(request: HttpRequest, identity: UUID, ticket: UUID) -> Status[None]:
+    workshop_turn_queue.complete(current(request).account, identity, ticket)
+    return Status(204, None)

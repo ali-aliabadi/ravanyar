@@ -9,6 +9,7 @@ import { workshopAgenda } from "./workshop-agenda.js";
 import { studyCaseLink } from "./study-cases.js";
 import { researchReadingLink } from "./research-readings.js";
 import { workshopDiscussion } from "./workshop-discussion.js";
+import { hasAcademicTurns, workshopTurns } from "./workshop-turn-queue.js";
 import { workshopBroadcastLink } from "./workshop-broadcast.js";
 
 const PAGE_SIZE = 20;
@@ -72,6 +73,7 @@ export async function renderWorkshopRegistrations(view) {
           studyCaseLink(item.study_case), researchReadingLink(item.research_reading)),
         item.status === "reserved" && (item.study_case || item.research_reading)
           && workshopDiscussion(item.workshop_id),
+        item.status === "reserved" && hasAcademicTurns(item) && workshopTurns(item.workshop_id),
         item.participation_at && h("small", { class: "muted" }, "پذیرش قواعد در ",
           h("time", { datetime: item.participation_at }, faDateTime(item.participation_at))),
         item.status === "reserved" && workshopRosterChoice(item.workshop_id),
