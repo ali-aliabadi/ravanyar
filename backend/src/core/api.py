@@ -102,6 +102,14 @@ class AppointmentTimingOut(Schema):
     hours: int
 
 
+class AppointmentReminderOut(Schema):
+    booking_id: UUID
+    starts_at: datetime
+    reminds_at: datetime
+    joins_at: datetime
+    closes_at: datetime
+
+
 @router.get("/health", response=HealthOut, auth=None, exclude_defaults=True)
 def health(request: HttpRequest) -> HealthOut:
     """Liveness and the client-visible staging capabilities."""
@@ -171,6 +179,14 @@ def me(request: HttpRequest, response: HttpResponse) -> MeOut:
 def set_name(request: HttpRequest, payload: NameIn) -> Status[None]:
     services.set_name(current(request).account, payload.name)
     return Status(204, None)
+
+
+@router.get("/me/appointment-reminder", response=AppointmentReminderOut | None)
+def appointment_reminder(
+    request: HttpRequest, response: HttpResponse
+) -> reminders.AppointmentReminder | None:
+    response["Cache-Control"] = "no-store"
+    return reminders.next_in_app(current(request).account)
 
 
 @router.get("/me/appointment-sms-timing", response=AppointmentTimingOut)

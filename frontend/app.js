@@ -4,6 +4,7 @@ import {
   $, api, busy, confirmAction, fa, field, h, message, setSignedOutHandler, store, toast,
 } from "./lib.js";
 import { tabs as adminTabs } from "./admin.js";
+import { watchAppointmentReminder } from "./appointment-reminder.js";
 import { leaveCall } from "./call.js";
 import { tabs as clientTabs } from "./client.js";
 import { exercisesTab } from "./exercises.js";
@@ -86,6 +87,9 @@ function show(name) {
   const trustedContact = $("urgent-help-trusted-contact");
   if (trustedContact) trustedContact.hidden = !signedIn || name === "consent" || me?.role !== "client";
   $("tabs").hidden = !(name === "account" || name === "view");
+  const inRoom = ["#bookings/call/", "#workshops/live/", "#guide/mentoring-requests/call/"]
+    .some((prefix) => location.hash.startsWith(prefix));
+  watchAppointmentReminder(name === "view" && me?.role === "client" && !inRoom);
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
   if (focus) focus.focus({ preventScroll: true });
