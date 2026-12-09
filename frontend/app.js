@@ -11,7 +11,7 @@ import { leaveCall } from "./call.js";
 import { clearDirectorySearch, tabs as clientTabs } from "./client.js";
 import { exercisesTab } from "./exercises.js";
 import { exploreTab } from "./explore.js";
-import { guide } from "./guide.js";
+import { guide, INSTALL_GUIDANCE, introduction } from "./guide.js";
 import { journalTab, leaveJournal } from "./journal.js";
 import { journalSharesTab } from "./journal-sharing.js";
 import { leaveLearningPackMedia } from "./learning-pack-media.js";
@@ -82,6 +82,12 @@ let paymentLiveVerification = false;
 let resendTimer = 0;
 
 function show(name) {
+  if (name !== "phone") {
+    for (const details of $("signin-introductions").querySelectorAll("details[open]")) {
+      details.open = false;
+      details.querySelector("video")?.pause();
+    }
+  }
   $("auth-layout").hidden = name !== "phone" && name !== "verify";
   for (const sec of document.querySelectorAll("#app > section, .auth-content > section")) {
     sec.hidden = sec.id !== `screen-${name}`;
@@ -339,6 +345,11 @@ const privatePaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-p
   || hash.startsWith("#payment-reviews/appointments/");
 
 document.addEventListener("DOMContentLoaded", () => {
+  $("signin-introductions").replaceChildren(
+    introduction("client", "جست‌وجوی درمانگر، رزرو نوبت و ورود به جلسه را ببینید."),
+    introduction("therapist", "با ساخت پروفایل، ارسال مدارک و اعلام زمان‌های آزاد آشنا شوید."),
+    h("details", { class: "card" }, h("summary", {}, "نصب روان‌یار"), h("p", { class: "muted" }, INSTALL_GUIDANCE)),
+  );
   $("account-sessions").append(accountSessions.panel);
   window.addEventListener("pagehide", accountSessions.close);
   window.addEventListener("pagehide", leaveWorkshopBroadcast);
