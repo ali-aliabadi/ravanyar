@@ -6,6 +6,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core.models import AccessLog, Booking, BookingStatus, Exercise, Purpose, Slot
+from core.planner_dates import tehran_today
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 
@@ -46,6 +47,44 @@ def test_exercises_reject_future_cancelled_and_unrelated_appointments(
     Slot.objects.filter(pk=booking.slot_id).update(start_at=timezone.now() - timedelta(days=1))
     Booking.objects.filter(pk=booking_id).update(status=BookingStatus.CANCELLED)
     assert post(path, therapist, {"text": TEXT}).status_code == 409
+
+
+def test_daily_exercises_assign_all_dates_and_complete_independently(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking_id = session(sign_in, 1756, timedelta(hours=-2))
+    stranger = sign_in(make_phone(1758))
+    path = f"/api/therapist/exercises/{booking_id}"
+    today = tehran_today()
+    recurrence = {"text": TEXT, "repeat_days": 3}
+    assert post(path, therapist, recurrence).status_code == 422
+    assert (
+        post(
+            path, therapist, recurrence | {"due_on": today.isoformat(), "repeat_days": True}
+        ).status_code
+        == 422
+    )
+    beyond = (today + timedelta(days=59)).isoformat()
+    assert post(path, therapist, recurrence | {"due_on": beyond}).status_code == 422
+    assert not Exercise.objects.exists()
+
+    actual = post(path, therapist, recurrence | {"due_on": today.isoformat()})
+    assert actual.status_code == 201
+    periods = sorted(
+        get("/api/me/exercises", client).json()["items"], key=lambda item: item["due_on"]
+    )
+    assert [item["due_on"] for item in periods] == [
+        (today + timedelta(days=offset)).isoformat() for offset in range(3)
+    ]
+    assert periods[0]["id"] == actual.json()["id"]
+    assert len({item["id"] for item in periods}) == 3
+    assert get("/api/me/exercises", stranger).json()["count"] == 0
+    middle = periods[1]["id"]
+    result = Client().put(f"/api/me/exercises/{middle}", {"complete": True}, JSON, **bearer(client))
+    assert result.status_code == 204
+    assert [item["id"] for item in get(path, therapist).json()["items"] if item["complete"]] == [
+        middle
+    ]
 
 
 def test_exercise_privacy_and_deletion(sign_in: Callable[..., str]) -> None:
