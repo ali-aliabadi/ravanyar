@@ -22,6 +22,7 @@ class ResourceId(StrEnum):
     SLEEP_GUIDE = "sleep-guide"
     SLEEP_AUDIO = "sleep-audio"
     MENTAL_HEALTH = "mental-health"
+    LONELINESS_PODCAST = "loneliness-podcast"
     COMMUNITY_MENTAL_HEALTH = "community-mental-health"
     SELF_HELP_HANDBOOK = "self-help-handbook"
 
@@ -36,6 +37,7 @@ class Format(StrEnum):
     ARTICLE = "article"
     GUIDE = "guide"
     AUDIO = "audio"
+    PODCAST = "podcast"
     VIDEO = "video"
     BOOK = "book"
 
@@ -143,6 +145,21 @@ CATALOG: dict[str, Resource] = {
             format=Format.AUDIO,
             source_date=date(2024, 3, 2),
             date_kind="reviewed",
+        ),
+        Resource(
+            id=ResourceId.LONELINESS_PODCAST,
+            topic=Topic.WELLBEING,
+            title="پادکست تنهایی و سلامت",
+            publisher=_WHO,
+            language="انگلیسی",
+            description="گفت‌وگو دربارهٔ تنهایی و ارتباط اجتماعی در مجموعهٔ Off the Record.",
+            url=(
+                "https://www.who.int/podcasts/series/off-the-record/"
+                "episode-2-the-body-keeps-the-score-loneliness-and-your-health"
+            ),
+            format=Format.PODCAST,
+            source_date=date(2026, 8, 24),
+            date_kind="published",
         ),
         Resource(
             id=ResourceId.COMMUNITY_MENTAL_HEALTH,

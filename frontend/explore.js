@@ -2,9 +2,11 @@ import { api, busy, field, h, toast } from "./lib.js";
 import { renderArts } from "./arts.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
-const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت", video: "ویدئو", book: "کتاب" };
+const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت", podcast: "پادکست", video: "ویدئو", book: "کتاب" };
+const LISTENING_LABELS = ["گوش دادم", "لغو ثبت شنیدن"];
 const PROGRESS_LABELS = {
-  audio: ["گوش دادم", "لغو ثبت شنیدن"],
+  audio: LISTENING_LABELS,
+  podcast: LISTENING_LABELS,
   video: ["تماشا کردم", "لغو ثبت تماشا"],
 };
 const AUDIENCES = { general: "عمومی", professional: "متخصصان" };

@@ -38,3 +38,11 @@ def test_catalog_exposes_formats_and_publisher_dates(sign_in: Callable[..., str]
     assert book["format"] == "book" and book["audience"] == "professional"
     assert book["url"] == "https://www.who.int/publications/i/item/9789240120785"
     assert book["source_date"] == "2026-06-01" and book["date_kind"] == "published"
+    podcast = catalog["loneliness-podcast"]
+    assert podcast["format"] == "podcast" and podcast["topic"] == "wellbeing"
+    assert podcast["source_date"] == "2026-08-24" and podcast["date_kind"] == "published"
+    assert podcast["url"] == (
+        "https://www.who.int/podcasts/series/off-the-record/"
+        "episode-2-the-body-keeps-the-score-loneliness-and-your-health"
+    )
+    assert podcast["editorial_reviewed_at"] is None
