@@ -96,3 +96,47 @@ def test_catalog_filters_reviewed_references_without_retagging_legacy_editions(
     assert get(f"{CATALOG}?age_group=adolescents", therapist).json()["count"] == 0
     assert post(ADMIN, admin, tagged | {"purpose": "unspecified"}).json()["id"] == tagged_id
     assert get(f"{CATALOG}?purpose=interests", therapist).json()["count"] == 1
+
+
+def test_staff_can_update_edition_evidence_separately_from_the_source(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(1791)
+    admin = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    clinician_phone = make_phone(1792)
+    clinician = sign_in(clinician_phone, role="therapist")
+    profile = Account.objects.get(phone_index=blind_index(clinician_phone))
+    TherapistProfile.objects.create(account=profile, status=Review.APPROVED)
+
+    reference: dict[str, object] = {
+        "name": "Synthetic evidence reference",
+        "edition": "1",
+        "publisher": "Synthetic publisher",
+        "source_url": "https://example.test/manual",
+        "rights_reviewed": True,
+    }
+    evidence = {
+        "source_url": "https://example.test/evidence",
+        "population": "Synthetic validation population",
+        "interpretation": "Synthetic interpretation guidance",
+    }
+
+    def registered() -> dict[str, object]:
+        item: dict[str, object] = get(CATALOG, clinician).json()["items"][0]
+        return item
+
+    assert post(ADMIN, admin, reference).status_code == 201
+    assert registered()["evidence"] is None
+    invalid = evidence | {"source_url": "https://someone:invalid@example.test/evidence"}
+    assert post(ADMIN, admin, reference | {"evidence": invalid}).status_code == 422
+    invalid = evidence | {"source_url": "http://example.test/evidence"}
+    assert post(ADMIN, admin, reference | {"evidence": invalid}).status_code == 422
+    assert post(ADMIN, admin, reference | {"evidence": evidence}).status_code == 201
+    assert get(ADMIN, clinician).status_code == 403
+    assert registered()["evidence"] == evidence
+    assert registered()["source_url"] == reference["source_url"]
+    assert post(ADMIN, admin, reference).status_code == 201
+    assert registered()["evidence"] == evidence
+    assert post(ADMIN, admin, reference | {"evidence": None}).status_code == 201
+    assert registered()["evidence"] is None
