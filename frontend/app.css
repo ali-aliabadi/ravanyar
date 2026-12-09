@@ -399,6 +399,9 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
 .video.remote { aspect-ratio: 4 / 3; display: grid; place-items: center; }
 .video.remote .waiting { color: #c9d1de; margin: 0; }
 .video.remote audio { display: none; }
+.video.workshop-video { aspect-ratio: 16 / 9; }
+.video.workshop-video video { object-fit: contain; }
+.workshop-media-controls [aria-pressed="true"] { color: var(--primary); border-color: var(--primary); }
 .video.local {
   position: absolute; inset-block-end: 12px; inset-inline-start: 12px;
   width: 28%; max-width: 180px; aspect-ratio: 4 / 3; border: 2px solid var(--surface);

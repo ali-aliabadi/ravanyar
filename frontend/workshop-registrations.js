@@ -9,6 +9,7 @@ import { workshopAgenda } from "./workshop-agenda.js";
 import { studyCaseLink } from "./study-cases.js";
 import { researchReadingLink } from "./research-readings.js";
 import { workshopDiscussion } from "./workshop-discussion.js";
+import { workshopBroadcastLink } from "./workshop-broadcast.js";
 
 const PAGE_SIZE = 20;
 export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
@@ -81,6 +82,7 @@ export async function renderWorkshopRegistrations(view) {
           && workshopBreakoutExercise(`/workshops/${id}/breakout-exercise`),
         item.status === "reserved" && !ended && workshopAgenda(item.workshop_id),
         item.status === "reserved" && !ended && item.group_number && workshopRound(item.workshop_id),
+        item.status === "reserved" && workshopBroadcastLink(item),
         item.status === "reserved" && ended && attended && workshopFollowUp(`/workshops/${id}/handout/follow-up`),
         attended ? chip("حضور ثبت شد", "ok")
           : item.status === "reserved" && workshopRunning(item) && attendanceCode(item.workshop_id),

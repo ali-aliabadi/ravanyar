@@ -17,6 +17,7 @@ import { referralsTab } from "./referrals.js";
 import { resourceReviewsTab } from "./resource-reviews.js";
 import { tabs as therapistTabs } from "./therapist.js";
 import { workshopsTab } from "./workshops.js";
+import { leaveWorkshopBroadcast } from "./workshop-broadcast.js";
 import { marketplaceTab } from "./marketplace.js";
 import { workplaceAdminTab } from "./workplace-programs.js";
 
@@ -106,6 +107,7 @@ function renderTabs() {
 async function route() {
   if (!me) return;
   leaveCall(); // any navigation ends a call; the call screen starts its own again
+  leaveWorkshopBroadcast();
   leaveJournal();
   leaveRecordProfile();
   const tab = renderTabs();
@@ -130,6 +132,7 @@ async function route() {
 
 function signedOut() {
   leaveCall();
+  leaveWorkshopBroadcast();
   leaveJournal();
   leaveRecordProfile();
   $("screen-view").replaceChildren();
@@ -303,6 +306,7 @@ const privatePaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-p
   || hash.startsWith("#payment-reviews/appointments/");
 
 document.addEventListener("DOMContentLoaded", () => {
+  window.addEventListener("pagehide", leaveWorkshopBroadcast);
   window.addEventListener("pagehide", leaveJournal);
   window.addEventListener("pagehide", leaveRecordProfile);
   window.addEventListener("pagehide", () => {
@@ -311,7 +315,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || hash === "#record/assessments" || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
         || hash === "#guide/workplace" || hash === "#workplace"
         || privatePaymentScreen(hash)
-        || hash === "#workshops/registrations"
+        || hash === "#workshops/registrations" || hash.startsWith("#workshops/live/")
         || hash === "#marketplace/cart" || hash.startsWith("#marketplace/orders")
         || hash.startsWith("#marketplace/services")
         || hash.startsWith("#marketplace/learning-packs/reviews")

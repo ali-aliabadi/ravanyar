@@ -24,7 +24,7 @@ export function leaveCall() {
   activeRoom = null;
 }
 
-function loadLib() {
+export function loadMediaClient() {
   if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
   return new Promise((resolve, reject) => {
     const script = h("script", { src: LIB });
@@ -115,7 +115,7 @@ export function renderCall(view, identity, backHash, { academic = false } = {}) 
 }
 
 async function connectCall(view, call, backHash, consent, signal, devices) {
-  const LK = await loadLib();
+  const LK = await loadMediaClient();
   if (signal.aborted) return;
   const other = { client: "درمانگر", therapist: "مراجع", learner: "راهنما", mentor: "یادگیرنده" }[call.role];
   const title = h("h1", { tabindex: -1 }, consent ? "جلسهٔ آنلاین" : "جلسهٔ آموزشی آنلاین");
