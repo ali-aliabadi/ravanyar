@@ -3,6 +3,7 @@ import { chip, field, h } from "./lib.js";
 export const ARTS_HASH = "#explore/arts";
 export const ARTS_TOPICS = Object.freeze({
   relationships: "روابط", grief: "سوگ", emotion: "هیجان", setbacks: "رویارویی با ناکامی",
+  identity: "هویت",
 });
 
 export function artsTopicLink(topic) {
@@ -43,6 +44,15 @@ const WORKS = [
     title: "شب پرستاره", creator: "ونسان ون‌گوگ", theme: "emotion", format: "نقاشی",
     reading: "خطوط چرخان آسمان در کنار شکل‌های ساکن روستا قرار گرفته‌اند. برای یک بیننده این تضاد می‌تواند آرام‌بخش باشد و برای دیگری حس حرکت یا ناآرامی ایجاد کند. نگاه کنید کدام بخش تصویر نخست توجه شما را جلب می‌کند.",
     source: "موزهٔ هنر مدرن نیویورک", url: "https://www.moma.org/collection/works/79802",
+  },
+  {
+    title: "خودنگارهٔ ون‌گوگ", creator: "ونسان ون‌گوگ، ۱۸۸۷", theme: "identity", format: "نقاشی",
+    reading: "ون‌گوگ در این خودنگاره با کلاهی خاکستری و لباسی به سبک پاریس دیده می‌شود. به انتخاب رنگ، لباس و زاویهٔ نگاه توجه کنید. این جزئیات به ما سرنخ می‌دهند که هنرمند چگونه خودش را در این تصویر معرفی کرده است.",
+    prompts: [
+      "کدام جزئیات در نخستین برداشت شما از این پرتره اثر دارند؟",
+      "اگر هنرمند همین حالت را با لباسی دیگر و رنگ‌های متفاوت نقاشی می‌کرد، برداشت شما چه تغییری می‌کرد؟",
+    ],
+    source: "رایکس‌موزیوم", url: "https://www.rijksmuseum.nl/en/collection/object/Self-portrait--72f97ac66c33f86b161cd51d62f7d365",
   },
   {
     title: "یک هفته", creator: "باستر کیتون و ادی کلاین، ۱۹۲۰", theme: "setbacks", format: "فیلم کوتاه",
