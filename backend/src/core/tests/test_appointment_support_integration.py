@@ -70,6 +70,33 @@ def test_missed_appointment_can_be_reported_after_the_scheduled_end(
         assert get(path, participant).json()["category"] == "missed_session"
 
 
+@pytest.mark.parametrize("change", ["cancel", "move"])
+def test_client_can_report_scheduling_after_a_booking_changes(
+    sign_in: Callable[..., str], change: str
+) -> None:
+    therapist, client, identity = session(sign_in, 1805, timedelta(hours=2))
+    outsider = sign_in(make_phone(1807))
+    changes = {}
+    if change == "move":
+        start = (timezone.now() + timedelta(days=2)).isoformat()
+        slot = post("/api/therapist/slots", therapist, {"start_at": start}).json()["id"]
+        changes = {"slot_id": slot}
+    assert post(f"/api/bookings/{identity}/{change}", client, changes).status_code == 200
+    path = f"/api/bookings/{identity}/technical-report"
+    app = Client()
+    assert get(path, client).json()["scheduling_only"] is True
+    assert get(path, outsider).status_code == 404
+    assert app.put(path, {"category": "video"}, JSON, **bearer(client)).status_code == 409
+    assert app.put(path, {"category": "scheduling"}, JSON, **bearer(therapist)).status_code == 409
+    assert app.put(path, {"category": "scheduling"}, JSON, **bearer(client)).status_code == 204
+    assert get(path, client).json()["shared_at"] is None
+    Booking.objects.filter(pk=identity).update(cancelled_at=timezone.now() - timedelta(days=30))
+    expired = get(path, client).json()
+    assert expired["category"] == "scheduling" and expired["can_submit"] is False
+    assert app.put(path, {"category": "scheduling"}, JSON, **bearer(client)).status_code == 409
+    assert app.delete(path, **bearer(client)).status_code == 204
+
+
 @pytest.mark.parametrize(
     "updated_category", ["video", "scheduling", "late_start", "missed_session"]
 )

@@ -7,10 +7,8 @@ const TECHNICAL_CATEGORIES = {
   connection: "قطعی یا ناپایداری ارتباط",
   other_technical: "مشکل فنی دیگر",
 };
-const SCHEDULING_CATEGORIES = {
-  scheduling: "مشکل تعیین یا تغییر زمان نوبت",
-  late_start: "دیر شروع شدن جلسه",
-};
+const SCHEDULING_CATEGORY = { scheduling: "مشکل تعیین یا تغییر زمان نوبت" };
+const SCHEDULING_CATEGORIES = { ...SCHEDULING_CATEGORY, late_start: "دیر شروع شدن جلسه" };
 const MISSED_SESSION_CATEGORY = { missed_session: "برگزار نشدن جلسه" };
 export const REPORT_CATEGORIES = { ...TECHNICAL_CATEGORIES, ...SCHEDULING_CATEGORIES, ...MISSED_SESSION_CATEGORY };
 
@@ -34,7 +32,8 @@ export async function renderTechnicalReport(view, bookingId, tab) {
       ? { ...SCHEDULING_CATEGORIES, ...MISSED_SESSION_CATEGORY } : SCHEDULING_CATEGORIES;
     const category = h("select", { required: true },
       h("option", { value: "" }, "انتخاب نوع مشکل"),
-      options("ورود و اتصال", TECHNICAL_CATEGORIES), options("زمان‌بندی", scheduling));
+      !report.scheduling_only && options("ورود و اتصال", TECHNICAL_CATEGORIES),
+      options("زمان‌بندی", report.scheduling_only ? SCHEDULING_CATEGORY : scheduling));
     category.value = report.category ?? "";
     const save = h("button", { type: "submit", class: "btn primary small" }, "ثبت گزارش");
     const form = h("form", { class: "stack" }, field("نوع مشکل نوبت", category), h("div", {}, save));
