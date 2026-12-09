@@ -202,14 +202,20 @@ async function renderReferrals(view, ctx) {
   const status = h("select", {}, h("option", { value: "" }, "همهٔ وضعیت‌ها"),
     ...["proposed", "shared", "accepted", "declined", "closed"].map((value) => h("option", { value },
       value === "accepted" ? "پذیرفته‌شده برای بررسی" : states[value][0])));
+  const direction = !casePath && ctx.me.role === "therapist" && h("select", {},
+    h("option", { value: "" }, "همهٔ ارجاع‌ها"),
+    h("option", { value: "sent" }, "ارجاع‌های فرستاده‌شده"),
+    h("option", { value: "received" }, "ارجاع‌های دریافتی"));
   const list = h("div", { class: "stack", "aria-live": "polite" });
   panel.replaceChildren(casePath && h("div", { class: "row" }, h("h2", {}, "ارجاع‌های همین جلسه"), listLink()),
-    field("وضعیت ارجاع", status), list);
+    h("div", { class: "row" }, field("وضعیت ارجاع", status),
+      direction && field("فرستاده‌شده یا دریافتی", direction)), list);
   let latest = 0;
   async function load(page) {
     const request = ++latest;
     const query = new URLSearchParams({ page });
     if (status.value) query.set("status", status.value);
+    if (direction && direction.value) query.set("direction", direction.value);
     const { items, count } = await api("GET", `${casePath ?? PATH}?${query}`);
     if (!list.isConnected || request !== latest) return;
     const rows = items.map((referral) => h("li", {}, h("div", { class: "meta" },
@@ -224,6 +230,7 @@ async function renderReferrals(view, ctx) {
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
   status.addEventListener("change", () => busy(status, () => load(1)));
+  if (direction) direction.addEventListener("change", () => busy(direction, () => load(1)));
   await load(1);
 }
 
