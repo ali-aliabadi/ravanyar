@@ -6,7 +6,7 @@ const sessionNoteLink = (event) => `#record/note/${encodeURIComponent(event.book
 const SECTIONS = {
   session_note: ["تأیید خلاصهٔ جلسه", sessionNoteLink],
   session_note_update: ["به‌روزرسانی خلاصهٔ جلسه", sessionNoteLink],
-  assessment: ["ثبت ارزیابی", () => "#record/assessments"],
+  assessment: ["ثبت ارزیابی", (event) => `#record/assessments/${encodeURIComponent(event.entry_id)}`],
   goal: ["تعریف هدف درمان", () => "#record/goals"],
   exercise: ["تعیین تمرین", () => "#exercises"],
   referral_shared: ["شروع دسترسی ارجاع", referralLink],

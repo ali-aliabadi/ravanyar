@@ -38,8 +38,25 @@ function compareCareerScores([older, newer]) {
           SCORE_CHANGE.format(laterScores[key] - earlierScores[key]))))))));
 }
 
-export async function renderClientAssessments(view) {
+async function renderAssessmentDetail(view, identity) {
+  const panel = h("div", { class: "stack", "aria-live": "polite" },
+    h("p", { role: "status" }, "در حال بارگذاری…"));
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجهٔ ارزیابی"),
+    h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#record/timeline" }, "بازگشت به رویدادها"),
+      h("a", { class: "btn ghost small", href: "#record/assessments" }, "همهٔ نتیجه‌های ارزیابی"))), panel);
+  try {
+    const item = await api("GET", `${CLIENT}/${encodeURIComponent(identity)}`);
+    if (panel.isConnected) panel.replaceChildren(resultCard(item));
+  } catch (error) {
+    if (!panel.isConnected) return;
+    if (error.status !== 404) throw error;
+    panel.replaceChildren(h("p", { class: "card muted" }, "این نتیجهٔ ارزیابی در پرونده در دسترس نیست."));
+  }
+}
+
+export async function renderClientAssessments(view, identity) {
   if (location.hash === CAREER_INTERESTS_HASH) return renderCareerInterests(view);
+  if (identity) return renderAssessmentDetail(view, identity);
   const panel = h("div", { class: "stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجه‌های ارزیابی"),
     h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#record" }, "بازگشت به پرونده"),
