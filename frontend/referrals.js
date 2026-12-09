@@ -199,23 +199,31 @@ async function renderReferrals(view, ctx) {
   }
   const casePath = item && booking === "case" ? `${PATH}/${encodeURIComponent(item)}/case` : null;
   if (item && !casePath) return showDetail(panel, item, ctx);
+  const status = h("select", {}, h("option", { value: "" }, "همهٔ وضعیت‌ها"),
+    ...["proposed", "shared", "accepted", "declined", "closed"].map((value) => h("option", { value },
+      value === "accepted" ? "پذیرفته‌شده برای بررسی" : states[value][0])));
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  panel.replaceChildren(casePath && h("div", { class: "row" }, h("h2", {}, "ارجاع‌های همین جلسه"), listLink()),
+    field("وضعیت ارجاع", status), list);
   let latest = 0;
   async function load(page) {
     const request = ++latest;
-    const { items, count } = await api("GET", `${casePath ?? PATH}?page=${page}`);
-    if (!panel.isConnected || request !== latest) return;
+    const query = new URLSearchParams({ page });
+    if (status.value) query.set("status", status.value);
+    const { items, count } = await api("GET", `${casePath ?? PATH}?${query}`);
+    if (!list.isConnected || request !== latest) return;
     const rows = items.map((referral) => h("li", {}, h("div", { class: "meta" },
       h("strong", {}, (referral.received ? referral.sender : referral.recipient) || "درمانگر"),
       h("small", {}, faDateTime(referral.appointment_at)), statusChip(referral)),
     h("a", { class: "btn ghost small", href: `#referrals/${encodeURIComponent(referral.id)}` }, "باز کردن")));
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    panel.replaceChildren(casePath && h("div", { class: "row" }, h("h2", {}, "ارجاع‌های همین جلسه"), listLink()),
-      rows.length ? h("ul", { class: "docs" }, rows)
+    list.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
       : h("p", { class: "muted" }, "هنوز ارجاعی برای شما ثبت نشده است."),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
+  status.addEventListener("change", () => busy(status, () => load(1)));
   await load(1);
 }
 
