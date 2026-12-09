@@ -12,7 +12,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from core.access import authorize, seal, unseal
-from core.booking import OPENS, participant
+from core.booking import OPENS, SESSION, participant
 from core.crypto import aad
 from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
 from core.models import Account, AppointmentTechnicalReport, Booking, BookingStatus, Purpose, Role
@@ -29,6 +29,7 @@ class Category(StrEnum):
     OTHER_TECHNICAL = "other_technical"
     SCHEDULING = "scheduling"
     LATE_START = "late_start"
+    MISSED_SESSION = "missed_session"
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Report:
     shared_at: datetime | None = None
     reviewed_at: datetime | None = None
     review_version: str = AppointmentTechnicalReport.REVIEW_VERSION
+    can_report_missed: bool = False
 
 
 @dataclass(frozen=True)
@@ -64,22 +66,24 @@ def _owned(actor: Account, booking: Booking) -> QuerySet[AppointmentTechnicalRep
     )
 
 
-def _window(booking: Booking) -> bool:
+def _window(booking: Booking, now: datetime) -> bool:
     start = booking.slot.start_at
-    return start - OPENS <= timezone.now() < start + WINDOW
+    return start - OPENS <= now < start + WINDOW
 
 
 def read(actor: Account, booking_id: UUID) -> Report:
     booking, _ = participant(actor, booking_id)
+    now = timezone.now()
     can_submit = (
         booking.status == BookingStatus.BOOKED
         and booking.client.is_active
         and booking.slot.therapist.is_active
-        and _window(booking)
+        and _window(booking, now)
     )
+    can_report_missed = can_submit and now >= booking.slot.start_at + SESSION
     row = _owned(actor, booking).first()
     if row is None:
-        return Report(can_submit)
+        return Report(can_submit, can_report_missed=can_report_missed)
     current = row.review_version == AppointmentTechnicalReport.REVIEW_VERSION
     return Report(
         can_submit,
@@ -87,6 +91,7 @@ def read(actor: Account, booking_id: UUID) -> Report:
         row.submitted_at,
         row.shared_at if current else None,
         row.reviewed_at if current else None,
+        can_report_missed=can_report_missed,
     )
 
 
@@ -101,7 +106,10 @@ def submit(actor: Account, booking_id: UUID, category: Category) -> None:
     }
     if len(active) != 2:
         raise NotFoundError
-    if not _window(booking):
+    now = timezone.now()
+    if not _window(booking, now) or (
+        category == Category.MISSED_SESSION and now < booking.slot.start_at + SESSION
+    ):
         raise WrongStateError
     if not (
         Booking.objects.select_for_update()

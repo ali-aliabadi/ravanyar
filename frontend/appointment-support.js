@@ -11,7 +11,8 @@ const SCHEDULING_CATEGORIES = {
   scheduling: "مشکل تعیین یا تغییر زمان نوبت",
   late_start: "دیر شروع شدن جلسه",
 };
-export const REPORT_CATEGORIES = { ...TECHNICAL_CATEGORIES, ...SCHEDULING_CATEGORIES };
+const MISSED_SESSION_CATEGORY = { missed_session: "برگزار نشدن جلسه" };
+export const REPORT_CATEGORIES = { ...TECHNICAL_CATEGORIES, ...SCHEDULING_CATEGORIES, ...MISSED_SESSION_CATEGORY };
 
 export function technicalReportLink(bookingId, tab) {
   return h("a", { class: "btn ghost small", href: `#${tab}/support/${encodeURIComponent(bookingId)}` },
@@ -29,9 +30,11 @@ export async function renderTechnicalReport(view, bookingId, tab) {
     if (!panel.isConnected) return;
     const options = (label, items) => h("optgroup", { label },
       Object.entries(items).map(([value, title]) => h("option", { value }, title)));
+    const scheduling = report.can_report_missed
+      ? { ...SCHEDULING_CATEGORIES, ...MISSED_SESSION_CATEGORY } : SCHEDULING_CATEGORIES;
     const category = h("select", { required: true },
       h("option", { value: "" }, "انتخاب نوع مشکل"),
-      options("ورود و اتصال", TECHNICAL_CATEGORIES), options("زمان‌بندی", SCHEDULING_CATEGORIES));
+      options("ورود و اتصال", TECHNICAL_CATEGORIES), options("زمان‌بندی", scheduling));
     category.value = report.category ?? "";
     const save = h("button", { type: "submit", class: "btn primary small" }, "ثبت گزارش");
     const form = h("form", { class: "stack" }, field("نوع مشکل نوبت", category), h("div", {}, save));
