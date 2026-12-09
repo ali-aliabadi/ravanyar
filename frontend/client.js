@@ -103,6 +103,22 @@ async function renderProfile(view, id, moving, ctx) {
 
 const STATUS = { booked: ["رزرو شده", "ok"], cancelled: ["لغو شده", "off"], moved: ["جابه‌جا شده", ""] };
 const BY = { client: "توسط شما", therapist: "توسط درمانگر", system: "" };
+const RECENT_CHANGE_MS = 7 * 24 * 60 * 60_000;
+
+function recentBookingChanges(rows, now) {
+  const changes = rows.filter((b) => {
+    const changed = Date.parse(b.changed_at);
+    return (b.status === "cancelled" || b.status === "moved") && changed <= now && changed >= now - RECENT_CHANGE_MS;
+  })
+    .sort((left, right) => Date.parse(right.changed_at) - Date.parse(left.changed_at));
+  if (!changes.length) return null;
+  return h("section", { class: "card" }, h("h2", {}, "تغییرهای اخیر نوبت‌ها"),
+    h("ul", { class: "docs" }, changes.map((b) => {
+      const action = b.status === "moved" ? "جابه‌جا شده" : `لغو شده ${BY[b.cancelled_by] ?? ""}`.trim();
+      return bookingRow(b, h("div", { class: "meta" }, chip(action, b.status === "cancelled" ? "off" : ""),
+        h("small", { class: "muted" }, "زمان تغییر ", h("time", { datetime: b.changed_at }, when(b.changed_at)))));
+    })));
+}
 
 // SPEC-0004: an optional first name, shown only to a therapist the client is booked with.
 function nameCard(me) {
@@ -202,6 +218,7 @@ async function renderBookings(view, ctx) {
           "رسیدهای پرداخت"),
         (ctx.paymentSandbox || ctx.paymentLiveVerification) && h("a", { class: "btn ghost small", href: "#bookings/pending-payments" },
           "پرداخت‌های در انتظار تأیید"))),
+    recentBookingChanges(rest, now),
     h("div", { class: "card" }, h("h2", {}, "جلسه‌های پیش رو"),
       upcoming.length ? h("ul", { class: "docs" }, upcoming.map((b) => bookingRow(b,
         h("div", { class: "row" },

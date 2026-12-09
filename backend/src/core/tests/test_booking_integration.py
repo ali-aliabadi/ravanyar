@@ -114,8 +114,13 @@ def test_therapist_cancel_withdraws_slot(sign_in: Callable[..., str]) -> None:
     assert Client().delete(f"/api/therapist/slots/{slot_id}", **bearer(token)).status_code == 409
     response = Client().post(f"/api/therapist/slots/{slot_id}/cancel", **bearer(token))
     assert (response.status_code, response.json()["state"]) == (200, "cancelled")
-    mine = Client().get("/api/me/bookings", **bearer(client)).json()
+    history = Client().get("/api/me/bookings", **bearer(client))
+    assert history["Cache-Control"] == "no-store"
+    mine = history.json()
     assert (mine[0]["status"], mine[0]["cancelled_by"]) == ("cancelled", "therapist")
+    changed = Booking.objects.get(slot_id=slot_id).cancelled_at
+    assert changed is not None
+    assert abs(datetime.fromisoformat(mine[0]["changed_at"]) - changed) < timedelta(milliseconds=1)
     assert open_ids(client) == []
 
 
