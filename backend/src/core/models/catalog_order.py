@@ -43,6 +43,7 @@ class CatalogOrderSandboxPayment(models.Model):
     reviewed_by = models.ForeignKey(Account, null=True, on_delete=models.SET_NULL)
     dispatched_at = models.DateTimeField(null=True)
     delivered_at = models.DateTimeField(null=True)
+    cancelled_at = models.DateTimeField(null=True)
     gateway_mode = models.CharField(max_length=8, default="sandbox")
     gateway_account_index = models.CharField(max_length=64, blank=True, default="")
     demo = models.BooleanField(default=False)
@@ -73,6 +74,11 @@ class CatalogOrderSandboxPayment(models.Model):
                     dispatched_at__isnull=False, delivered_at__gte=models.F("dispatched_at")
                 ),
                 name="marketplace_delivery_follows_dispatch",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(cancelled_at__isnull=True)
+                | models.Q(demo=True, dispatched_at__isnull=True, delivered_at__isnull=True),
+                name="marketplace_cancel_only_undispatched_demo_order",
             ),
         )
 

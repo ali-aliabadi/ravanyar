@@ -72,3 +72,45 @@ def test_create_and_deliver_a_synthetic_order(
             == 204
         )
     assert get(receipt, buyer).json()["delivered_at"]
+    with override_settings(TEST_PHONES=frozenset({buyer_phone})):
+        assert post(f"{receipt}/cancel-test-order", buyer).status_code == 409
+
+
+@override_settings(PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="")
+def test_only_the_buyer_can_cancel_an_undispatched_test_order(
+    sign_in: Callable[..., str],
+) -> None:
+    owner_phone, other_phone, admin_phone = (make_phone(number) for number in (1850, 1851, 1852))
+    owner, other, admin = (sign_in(phone) for phone in (owner_phone, other_phone, admin_phone))
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    product = CatalogProduct.objects.create(
+        title="Synthetic book", kind="book", price_rial=PRICE, published_at=timezone.now()
+    )
+    draft = draft_for(owner, product)
+    create = f"{DRAFTS}/{draft}/test-order"
+    amount = {"expected_amount": 2 * PRICE}
+    queue = "/api/admin/marketplace-delivery"
+    with override_settings(TEST_PHONES=frozenset({owner_phone, other_phone})):
+        identity = post(create, owner, amount).json()["id"]
+        path = f"{PAYMENTS}/{identity}"
+        cancel = f"{path}/cancel-test-order"
+        assert get(path, owner).json()["demo_can_cancel"] is True
+        assert post(cancel, other).status_code == 404
+        assert post(cancel, admin).status_code == 403
+        assert [item["id"] for item in get(queue, admin).json()["items"]] == [identity]
+        assert post(cancel, owner).status_code == 204
+        receipt = get(path, owner).json()
+        assert receipt["cancelled_at"] and receipt["status"] == "verified"
+        assert receipt["reference"] is None and "demo_can_cancel" not in receipt
+        assert post(cancel, owner).status_code == 204
+        assert post(create, owner, amount).json()["id"] == identity
+        assert get(path, owner).json() == receipt
+        assert get(queue, admin).json()["items"] == []
+        assert (
+            Client()
+            .put(
+                f"{queue}/{identity}", {"stage": "dispatched"}, "application/json", **bearer(admin)
+            )
+            .status_code
+            == 404
+        )

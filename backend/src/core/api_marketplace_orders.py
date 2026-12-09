@@ -61,6 +61,8 @@ class SandboxReceipt(Schema):
     dispatched_at: datetime | None = None
     delivered_at: datetime | None = None
     demo: bool = False
+    cancelled_at: datetime | None = None
+    demo_can_cancel: bool = False
 
 
 class DeliveryOut(Schema):
@@ -173,6 +175,13 @@ def payment_receipt(
 ) -> marketplace_sandbox.Receipt:
     response["Cache-Control"] = "no-store"
     return marketplace_sandbox.receipt(current(request).account, identity)
+
+
+@router.post("/me/marketplace-sandbox-payments/{identity}/cancel-test-order", response={204: None})
+def cancel_test_order(request: HttpRequest, response: HttpResponse, identity: UUID) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    marketplace_delivery.cancel_demo(current(request).account, identity)
+    return Status(204, None)
 
 
 @router.post(
