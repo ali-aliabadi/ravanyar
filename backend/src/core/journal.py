@@ -38,6 +38,7 @@ class Category(StrEnum):
 
 
 type ReminderFrequency = Literal["daily", "weekly"]
+type HistoryDays = Literal[7, 28, 90]
 
 
 def reminder(owner: Account, start_on: date, at: time, frequency: ReminderFrequency) -> str:
@@ -120,12 +121,20 @@ def _apply_category(entry: JournalEntry, category: Category | None) -> None:
     entry.category_index = _category_index(entry.owner, category) if category else None
 
 
-def list_dates(owner: Account, category: Category | None = None) -> QuerySet[JournalEntry]:
+def list_dates(
+    owner: Account, category: Category | None = None, *, days: HistoryDays | None = None
+) -> QuerySet[JournalEntry]:
     require_role(owner, Role.CLIENT)
     authorize(owner, owner, Purpose.JOURNAL)
     entries = JournalEntry.objects.filter(owner=owner, owner__is_active=True)
     if category is not None:
         entries = entries.filter(category_index=_category_index(owner, category))
+    if days is not None:
+        end = tehran_today() + timedelta(days=1)
+        entries = entries.filter(
+            created_at__gte=at_tehran_time(end - timedelta(days=days), time.min),
+            created_at__lt=at_tehran_time(end, time.min),
+        )
     return entries.defer("body_ct", "audio_ct", "category_ct").order_by("-created_at", "-id")
 
 

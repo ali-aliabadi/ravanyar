@@ -37,6 +37,11 @@ class CategoryChoice(Schema):
     category: journal.Category | None
 
 
+class BrowseIn(Schema):
+    category: journal.Category | None = None
+    days: journal.HistoryDays | None = None
+
+
 class ActivityWindow(Schema):
     start_on: date
     end_on: date
@@ -107,10 +112,10 @@ def dates(request: HttpRequest, response: HttpResponse) -> QuerySet[JournalEntry
 @router.post("/me/journal/browse", response=list[EntryDate])
 @paginate(PageNumberPagination, page_size=20)
 def browse(
-    request: HttpRequest, response: HttpResponse, payload: CategoryChoice
+    request: HttpRequest, response: HttpResponse, payload: BrowseIn
 ) -> QuerySet[JournalEntry]:
     response["Cache-Control"] = "no-store"
-    return journal.list_dates(current(request).account, payload.category)
+    return journal.list_dates(current(request).account, payload.category, days=payload.days)
 
 
 @router.get("/me/journal/activity", response=list[ActivityWindow])

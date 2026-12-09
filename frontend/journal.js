@@ -115,11 +115,13 @@ async function renderJournal(view) {
   const text = h("textarea", { required: true, maxlength: 4000, rows: 5, dir: "auto" });
   const category = categorySelect("بدون دسته");
   const filter = categorySelect("همهٔ دسته‌ها");
+  const period = h("select", { name: "history_days" }, h("option", { value: "" }, "همهٔ تاریخ‌ها"),
+    [7, 28, 90].map((days) => h("option", { value: days }, `${fa(days)} روز اخیر`)));
   const save = h("button", { class: "btn primary", type: "submit" }, "ذخیرهٔ یادداشت");
   const list = h("div", { class: "stack" });
   const detail = h("div", { hidden: true });
   const panel = h("section", { class: "card stack" }, h("h2", {}, "یادداشت‌های شما"),
-    field("فیلتر دسته", filter), list, detail);
+    h("div", { class: "row" }, field("فیلتر دسته", filter), field("بازهٔ یادداشت‌ها (تهران)", period)), list, detail);
   const form = h("form", { class: "card stack" }, field("یادداشت تازه", text),
     field("دستهٔ خصوصی", category), h("div", {}, save));
   let page = 1;
@@ -208,8 +210,10 @@ async function renderJournal(view) {
   async function showPage(number) {
     const request = ++pageRequest;
     closeEntry();
-    const { items, count } = filter.value
-      ? await api("POST", `${PATH}/browse?page=${number}`, { category: filter.value })
+    const { items, count } = filter.value || period.value
+      ? await api("POST", `${PATH}/browse?page=${number}`, {
+        category: filter.value || null, days: Number(period.value) || null,
+      })
       : await api("GET", `${PATH}?page=${number}`);
     if (request !== pageRequest || !panel.isConnected) return;
     if (!items.length && number > 1) return showPage(number - 1);
@@ -224,7 +228,8 @@ async function renderJournal(view) {
     const pageButton = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => showPage(target)) }, label);
     list.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, filter.value ? "یادداشتی در این دسته نیست." : "هنوز یادداشتی ننوشته‌اید."),
+      : h("p", { class: "muted" }, period.value ? "یادداشتی با این فیلترها پیدا نشد."
+        : filter.value ? "یادداشتی در این دسته نیست." : "هنوز یادداشتی ننوشته‌اید."),
     h("div", { class: "row" }, page > 1 && pageButton(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && pageButton(page + 1, "صفحهٔ بعد")));
   }
@@ -234,15 +239,17 @@ async function renderJournal(view) {
     return showPage(1);
   }
 
-  function showCategoryPage() {
+  function showFilteredPage(control) {
     list.replaceChildren();
-    return busy(filter, () => showPage(1));
+    return busy(control, () => showPage(1));
   }
-  filter.addEventListener("change", showCategoryPage);
+  filter.addEventListener("change", () => showFilteredPage(filter));
+  period.addEventListener("change", () => showFilteredPage(period));
 
   async function openCategory(value) {
     filter.value = value;
-    await showCategoryPage();
+    period.value = "28";
+    await showFilteredPage(filter);
     if (filter.isConnected) filter.focus();
   }
 
