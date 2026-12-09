@@ -132,6 +132,7 @@ class LearningPackEdition(models.Model):
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
     arts_topic = models.CharField(max_length=16, choices=PackArtsTopic, blank=True, default="")
     source_id = models.CharField(max_length=48, blank=True, default="")
+    feedback_tally_ct = models.BinaryField(null=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -139,6 +140,16 @@ class LearningPackEdition(models.Model):
                 fields=("pack", "number"), name="unique_pack_publication_edition"
             )
         ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class LearningPackFeedbackReceipt(models.Model):
+    edition = models.ForeignKey(LearningPackEdition, on_delete=models.CASCADE)
+    receipt_index = models.CharField(max_length=64, unique=True)
+    version = models.CharField(max_length=32)
+    submitted_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:
         return str(self.pk)

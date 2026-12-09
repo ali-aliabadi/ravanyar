@@ -9,7 +9,13 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import learning_pack_gateway, learning_pack_media, learning_packs, zarinpal
+from core import (
+    learning_pack_feedback,
+    learning_pack_gateway,
+    learning_pack_media,
+    learning_packs,
+    zarinpal,
+)
 from core.auth import current
 from core.editorial_resources import published_resource
 from core.errors import NotFoundError
@@ -143,15 +149,26 @@ class LessonOut(Schema):
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
     source_resource: Resource | None = None
+    anonymous_feedback_available: bool = False
 
     @staticmethod
     def resolve_source_resource(lesson: learning_packs.Lesson) -> Resource | None:
         return published_resource(lesson.source_id)
 
+    @staticmethod
+    def resolve_anonymous_feedback_available(lesson: learning_packs.Lesson) -> bool:
+        return bool(settings.PRELAUNCH and lesson.completed)
+
 
 class LessonCompletion(Schema):
     edition: Annotated[int, Field(strict=True, gt=0)]
     completed: StrictBool
+
+
+class LessonFeedback(Schema):
+    edition: Annotated[int, Field(strict=True, gt=0)]
+    version: Annotated[str, StringConstraints(max_length=32)]
+    helpful: StrictBool
 
 
 @router.get("/learning-packs", response=list[PackSummary])
@@ -217,6 +234,22 @@ def release(request: HttpRequest, identity: UUID) -> Status[None]:
 def complete(request: HttpRequest, identity: UUID, payload: LessonCompletion) -> Status[None]:
     learning_packs.finish_lesson(
         current(request).account, identity, payload.edition, payload.completed
+    )
+    return Status(204, None)
+
+
+@router.get("/learning-packs/{identity}/anonymous-feedback", response=learning_pack_feedback.State)
+def feedback_state(
+    request: HttpRequest, identity: UUID, response: HttpResponse
+) -> learning_pack_feedback.State:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_feedback.state(current(request).account, identity)
+
+
+@router.post("/learning-packs/{identity}/anonymous-feedback", response={204: None})
+def submit_feedback(request: HttpRequest, identity: UUID, payload: LessonFeedback) -> Status[None]:
+    learning_pack_feedback.submit(
+        current(request).account, identity, payload.edition, payload.version, payload.helpful
     )
     return Status(204, None)
 

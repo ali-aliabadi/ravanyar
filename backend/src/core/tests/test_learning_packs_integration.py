@@ -2,11 +2,17 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 import pytest
-from django.test import Client
+from django.test import Client, override_settings
 from django.utils import timezone
 
+from core import learning_pack_feedback
 from core.crypto import blind_index
-from core.models import Account, LearningPackAccess, LearningPackEdition
+from core.models import (
+    Account,
+    LearningPackAccess,
+    LearningPackEdition,
+    LearningPackFeedbackReceipt,
+)
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -241,6 +247,64 @@ def test_learning_completion_is_private_and_scoped_to_the_edition(
     assert app.delete(access, **bearer(learner)).status_code == 204
     assert post(access, learner).status_code == 204
     assert get(access, learner).json()["completed"] is False
+
+
+@override_settings(PRELAUNCH=True)
+def test_free_pack_feedback_requires_a_completed_current_edition(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(1772)
+    editor = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(1773))
+    other = sign_in(make_phone(1774))
+    draft = {
+        **RIGHTS,
+        "title": "درس نمونه",
+        "description": "معرفی ساختگی",
+        "instructor": "مدرس نمونه",
+        "outline": "خواندن نمونه",
+        "lesson_text": "متن ساختگی",
+        "free_access": True,
+    }
+    identity = post(ADMIN, editor, draft).json()["id"]
+    pack = f"{CATALOG}/{identity}"
+    publish = f"{ADMIN}/{identity}/publish"
+    endpoint = f"{pack}/anonymous-feedback"
+    assert post(publish, editor).status_code == 204
+    assert post(f"{pack}/access", learner).status_code == 204
+    assert get(endpoint, learner).status_code == 404
+    assert get(endpoint, editor).status_code == 403
+    app = Client()
+    headers = bearer(learner)
+    completion = {"edition": 1, "completed": True}
+    assert (
+        app.put(f"{pack}/completion", completion, "application/json", **headers).status_code == 204
+    )
+    state = get(endpoint, learner)
+    assert state.status_code == 200 and state["Cache-Control"] == "no-store"
+    assert state.json() == {
+        "edition": 1,
+        "version": "free-lesson-feedback-draft-1",
+        "submitted": False,
+    }
+    vote = {"edition": 1, "version": state.json()["version"], "helpful": True}
+    assert post(endpoint, other, vote).status_code == 404
+    assert post(endpoint, learner, vote | {"version": "old"}).status_code == 422
+    assert post(endpoint, learner, vote | {"helpful": 1}).status_code == 422
+    assert post(endpoint, learner, vote).status_code == 204
+    assert post(endpoint, learner, vote | {"helpful": False}).status_code == 204
+    assert get(endpoint, learner).json()["submitted"] is True
+    receipt = LearningPackFeedbackReceipt.objects.get()
+    assert receipt.version == vote["version"] and receipt.submitted_at is not None
+    assert learning_pack_feedback.counts(receipt.edition) == (1, 0)
+    with override_settings(PRELAUNCH=False):
+        assert get(endpoint, learner).status_code == 404
+    LearningPackAccess.objects.update(expires_at=timezone.now())
+    assert get(endpoint, learner).status_code == 404
+    assert app.delete(publish, **bearer(editor)).status_code == 204
+    assert post(publish, editor).status_code == 204
+    assert post(endpoint, learner, vote).status_code == 404
 
 
 def test_learning_pack_access_expiry_is_fixed_at_claim(
