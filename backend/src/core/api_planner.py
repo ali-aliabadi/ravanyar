@@ -94,10 +94,14 @@ def agenda(request: HttpRequest, response: HttpResponse, week: date) -> AgendaOu
 
 @router.get("/me/planner/tasks", response=TaskPage)
 def tasks(
-    request: HttpRequest, response: HttpResponse, page: Page = 1, week: date | None = None
+    request: HttpRequest,
+    response: HttpResponse,
+    page: Page = 1,
+    week: date | None = None,
+    day: date | None = None,
 ) -> TaskPage:
     response["Cache-Control"] = "no-store"
-    items, count = planner.page(current(request).account, page, week)
+    items, count = planner.page(current(request).account, page, week, day=day)
     return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
 
 

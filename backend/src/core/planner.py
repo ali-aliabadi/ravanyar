@@ -14,7 +14,7 @@ from django.db.models import Case, QuerySet, When
 from core import care_goals, exercises, mentoring_requests, workshop_agenda
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad, blind_index
-from core.errors import IncompleteError, NotFoundError, WrongStateError
+from core.errors import BadDeadlineError, IncompleteError, NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, PersonalTask, Purpose, Role
 from core.planner_dates import agenda_bounds, tehran_today, validate_deadline
 from core.verification import require_role
@@ -125,8 +125,14 @@ def _owned(owner: Account) -> QuerySet[PersonalTask]:
     return PersonalTask.objects.filter(owner=owner, owner__is_active=True)
 
 
-def page(owner: Account, number: int, week: date | None) -> tuple[list[Entry], int]:
+def page(
+    owner: Account, number: int, week: date | None, *, day: date | None = None
+) -> tuple[list[Entry], int]:
     tasks = _owned(owner)
+    if day is not None:
+        if week is not None:
+            raise BadDeadlineError
+        tasks = tasks.filter(day_index=_day_index(owner, day.isoformat()))
     if week is not None:
         start = week.toordinal()
         end = min(start + 6, date.max.toordinal())
