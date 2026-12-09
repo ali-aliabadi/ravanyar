@@ -416,6 +416,9 @@ dialog::backdrop { background: rgb(15 19 28 / 0.5); backdrop-filter: blur(2px); 
 .exercise-text { overflow-wrap: anywhere; }
 .learning-text, .workshop-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .explore-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
+.assessment-score-table { overflow-x: auto; }
+.assessment-score-table table { width: 100%; border-collapse: collapse; }
+.assessment-score-table th, .assessment-score-table td { padding: 6px 12px; text-align: start; white-space: nowrap; }
 .learning-pack-media { max-inline-size: 100%; }
 .intro-video video, video.learning-pack-media { display: block; width: 100%; max-width: 60rem; aspect-ratio: 16 / 9; border-radius: 12px; background: #263251; }
 .transcript { font-size: 0.88rem; color: var(--muted); max-height: 40vh; overflow: auto; }

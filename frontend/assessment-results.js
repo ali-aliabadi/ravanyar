@@ -1,4 +1,4 @@
-import { api, busy, confirmAction, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
+import { api, busy, confirmAction, fa, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
 import { instrumentPicker } from "./assessment-instruments.js";
 import { resourceLink } from "./explore.js";
 import { CAREER_AREAS, CAREER_EDITION, CAREER_INSTRUMENT, CAREER_INTERESTS_HASH,
@@ -7,17 +7,35 @@ import { CAREER_AREAS, CAREER_EDITION, CAREER_INSTRUMENT, CAREER_INTERESTS_HASH,
 const CLIENT = "/me/record/assessments";
 const CLINICIAN = "/therapist/assessments";
 const PAGE_SIZE = 20;
+const ASSESSMENT_DATE = new Intl.DateTimeFormat("fa-IR", { timeZone: "UTC" });
+const SCORE_CHANGE = new Intl.NumberFormat("fa-IR", { signDisplay: "exceptZero" });
 
 function resultCard(item, action) {
   return h("article", { class: "card stack" },
     h("h2", { dir: "auto" }, item.instrument),
     item.instrument_version && h("small", { dir: "auto" }, `نسخهٔ ابزار ${item.instrument_version}`),
     h("time", { datetime: item.assessed_on },
-      new Date(item.assessed_on).toLocaleDateString("fa-IR", { timeZone: "UTC" })),
+      ASSESSMENT_DATE.format(new Date(item.assessed_on))),
     h("p", { class: "transcript", dir: "auto" }, item.result),
     item.career_interest_scores && h("section", { class: "stack" },
       h("h3", {}, "نمره‌های تأییدشدهٔ علاقهٔ شغلی"), careerScoreList(item.career_interest_scores)),
     item.resource && h("div", {}, resourceLink(item.resource, item.resource.title)), action);
+}
+
+function compareCareerScores([older, newer]) {
+  const earlierScores = older.career_interest_scores;
+  const laterScores = newer.career_interest_scores;
+  if (!earlierScores || !laterScores || older.assessed_on === newer.assessed_on) return null;
+  const dateCell = (item) => h("th", { scope: "col" }, h("time", { datetime: item.assessed_on },
+    ASSESSMENT_DATE.format(new Date(item.assessed_on))));
+  return h("section", { class: "card stack" }, h("h3", {}, "تغییر نمره‌های علاقهٔ شغلی"),
+    h("div", { class: "assessment-score-table" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "حوزه"),
+        dateCell(older), dateCell(newer), h("th", { scope: "col" }, "تغییر"))),
+      h("tbody", {}, CAREER_AREAS.map(([key, , label]) => h("tr", {},
+        h("th", { scope: "row" }, label), h("td", {}, fa(earlierScores[key])),
+        h("td", {}, fa(laterScores[key])), h("td", { dir: "ltr" },
+          SCORE_CHANGE.format(laterScores[key] - earlierScores[key]))))))));
 }
 
 export async function renderClientAssessments(view) {
@@ -35,7 +53,8 @@ export async function renderClientAssessments(view) {
   const sameEdition = (first, second) => first.instrument === second.instrument
     && first.instrument_version === second.instrument_version;
   const sameEntry = (first, second) => sameEdition(first, second)
-    && first.assessed_on === second.assessed_on && first.result === second.result;
+    && first.assessed_on === second.assessed_on && first.result === second.result
+    && CAREER_AREAS.every(([key]) => first.career_interest_scores?.[key] === second.career_interest_scores?.[key]);
 
   function showComparison() {
     latest++;
@@ -43,6 +62,7 @@ export async function renderClientAssessments(view) {
     const back = h("button", { class: "btn ghost small", type: "button", onclick: () => showList().focus() },
       "بازگشت به نتیجه‌ها");
     panel.replaceChildren(h("div", { class: "row" }, h("h2", {}, "مرور دو نتیجه"), back),
+      compareCareerScores(pair),
       h("div", { class: "directory-grid" }, pair.map((item) => resultCard(item))));
     back.focus();
   }
