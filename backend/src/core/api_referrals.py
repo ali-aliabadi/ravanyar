@@ -95,9 +95,14 @@ class OpinionIn(Schema):
 
 
 @router.get("/me/referrals", response=ReferralPage)
-def entries(request: HttpRequest, response: HttpResponse, page: Page = 1) -> ReferralPage:
+def entries(
+    request: HttpRequest,
+    response: HttpResponse,
+    page: Page = 1,
+    status: referrals.ListStatus | None = None,
+) -> ReferralPage:
     response["Cache-Control"] = "no-store"
-    items, count = referrals.page(current(request).account, page)
+    items, count = referrals.page(current(request).account, page, status)
     return ReferralPage(items=[ReferralEntry.model_validate(item) for item in items], count=count)
 
 
@@ -115,10 +120,14 @@ def propose(request: HttpRequest, response: HttpResponse, payload: Proposal) -> 
 
 @router.get("/me/referrals/{identity}/case", response=ReferralPage)
 def case_entries(
-    request: HttpRequest, response: HttpResponse, identity: UUID, page: Page = 1
+    request: HttpRequest,
+    response: HttpResponse,
+    identity: UUID,
+    page: Page = 1,
+    status: referrals.ListStatus | None = None,
 ) -> ReferralPage:
     response["Cache-Control"] = "no-store"
-    items, count = referrals.case_page(current(request).account, identity, page)
+    items, count = referrals.case_page(current(request).account, identity, page, status)
     return ReferralPage(items=[ReferralEntry.model_validate(item) for item in items], count=count)
 
 

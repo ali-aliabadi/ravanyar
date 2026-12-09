@@ -52,6 +52,14 @@ class Decision(StrEnum):
     DECLINE = "decline"
 
 
+class ListStatus(StrEnum):
+    PROPOSED = "proposed"
+    SHARED = "shared"
+    ACCEPTED = "accepted"
+    CLOSED = "closed"
+    DECLINED = "declined"
+
+
 @dataclass(frozen=True)
 class Entry:
     id: UUID
@@ -139,11 +147,13 @@ def _visible(actor: Account) -> QuerySet[Referral]:
     raise AccessDeniedError
 
 
-def page(actor: Account, number: int) -> tuple[list[Entry], int]:
-    return _page(_visible(actor), actor, number)
+def page(actor: Account, number: int, status: ListStatus | None = None) -> tuple[list[Entry], int]:
+    return _page(_by_status(_visible(actor), status), actor, number)
 
 
-def case_page(actor: Account, identity: UUID, number: int) -> tuple[list[Entry], int]:
+def case_page(
+    actor: Account, identity: UUID, number: int, status: ListStatus | None = None
+) -> tuple[list[Entry], int]:
     owned = _related().filter(booking__client__is_active=True)
     if actor.role == Role.CLIENT:
         owned = owned.filter(booking__client=actor)
@@ -157,7 +167,25 @@ def case_page(actor: Account, identity: UUID, number: int) -> tuple[list[Entry],
     booking = owned.filter(pk=identity).values_list("booking_id", flat=True).first()
     if booking is None:
         raise NotFoundError
-    return _page(owned.filter(booking_id=booking), actor, number)
+    return _page(_by_status(owned.filter(booking_id=booking), status), actor, number)
+
+
+def _by_status(rows: QuerySet[Referral], status: ListStatus | None) -> QuerySet[Referral]:
+    if status is None:
+        return rows
+    now = timezone.now()
+    if status == ListStatus.CLOSED:
+        expired = Q(status__in=OPEN, expires_at__lte=now)
+        return rows.filter(Q(status=ReferralStatus.CLOSED) | expired)
+    if status in (ListStatus.SHARED, ListStatus.ACCEPTED):
+        return rows.filter(
+            status=ReferralStatus.SHARED,
+            expires_at__gt=now,
+            accepted_at__isnull=status == ListStatus.SHARED,
+        )
+    if status == ListStatus.PROPOSED:
+        return rows.filter(status=ReferralStatus.PROPOSED, expires_at__gt=now)
+    return rows.filter(status=ReferralStatus.DECLINED)
 
 
 def _page(rows: QuerySet[Referral], actor: Account, number: int) -> tuple[list[Entry], int]:

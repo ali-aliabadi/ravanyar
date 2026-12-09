@@ -104,6 +104,8 @@ def test_alternative_after_decline_requires_new_recipient_and_consent(
     )
     assert get(new_path, replacement).json()["summary"] == SUMMARY
     assert get(prior, sender).json()["status"] == "declined"
+    declined = get(f"{PATH}?status=declined", sender).json()["items"]
+    assert [row["id"] for row in declined] == [original]
     assert Referral.objects.get(pk=original).question_ct is None
 
 
@@ -141,6 +143,23 @@ def test_case_list_is_limited_to_the_client_and_originating_therapist(
             assert "summary" not in item and "consultation_question" not in item
     for party in (recipient, other_specialist, other_client, other_sender):
         assert get(case, party).status_code == 404
+    assert get(f"{PATH}?status=unknown", owner).status_code == 422
+    assert get(f"{PATH}?status=proposed", other_specialist).json()["items"] == []
+    waiting = get(f"{case}?status=shared", owner).json()["items"]
+    assert [row["id"] for row in waiting] == [first]
+    assert (
+        app.put(
+            f"{PATH}/{first}/response", {"decision": "accept"}, JSON, **bearer(recipient)
+        ).status_code
+        == 204
+    )
+    assert get(f"{PATH}?status=shared", owner).json()["items"] == []
+    accepted = get(f"{PATH}?status=accepted", owner).json()["items"]
+    assert [row["id"] for row in accepted] == [first]
+    Referral.objects.filter(pk=second).update(expires_at=timezone.now() - timedelta(minutes=1))
+    closed = get(f"{case}?status=closed", owner).json()["items"]
+    assert [(row["id"], row["status"]) for row in closed] == [(second, "closed")]
+    assert get(f"{PATH}?status=closed", other_specialist).json()["items"] == []
     origin = Referral.objects.values_list("booking__slot__therapist_id", flat=True).get(pk=first)
     TherapistProfile.objects.filter(pk=origin).update(status=Review.REJECTED)
     assert get(case, sender).status_code == 404
