@@ -1,16 +1,17 @@
 """Verify encrypted marketplace drafts with the selected ZarinPal gateway."""
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
-from django.db.models.functions import Coalesce
+from django.db.models import Exists, OuterRef, QuerySet
 from django.utils import timezone
 
 from core import marketplace, marketplace_orders, zarinpal
-from core.access import authorize, seal, unseal
+from core.access import authorize, live_marketplace_reconciliation_cases, seal, unseal
+from core.checkout import lock_active_client
 from core.crypto import aad, blind_index
 from core.errors import NotFoundError, PaymentUnavailableError, WrongStateError
 from core.marketplace_orders import DraftSnapshot
@@ -31,6 +32,14 @@ class Receipt:
     reviewed_at: datetime | None
     dispatched_at: datetime | None = None
     delivered_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Reconciliation:
+    id: UUID
+    amount: int
+    verified_at: datetime
+    reference: str
 
 
 def _location(payment: CatalogOrderSandboxPayment, field: str) -> bytes:
@@ -228,16 +237,51 @@ def review_queue(admin: Account) -> QuerySet[CatalogOrderSandboxPayment]:
     return (
         _unmatched()
         .filter(reviewed_at=None)
+        .annotate(
+            can_reconcile=Exists(live_marketplace_reconciliation_cases().filter(pk=OuterRef("pk")))
+        )
         .only("id", "verified_at", "gateway_mode")
         .order_by("verified_at", "id")
     )
 
 
+@transaction.atomic
+def reconciliation_reference(admin: Account, identity: UUID) -> Reconciliation:
+    require_role(admin, Role.ADMIN)
+    eligible = live_marketplace_reconciliation_cases().filter(pk=identity)
+    owner = eligible.values_list("draft__client_id", flat=True).first()
+    if owner is None:
+        raise NotFoundError
+    client = lock_active_client(owner)
+    case = (
+        eligible.select_related("draft")
+        .select_for_update(of=("self",))
+        .only("id", "verified_at", "reference_ct", "draft__snapshot_ct")
+        .first()
+    )
+    if case is None or case.reference_ct is None or case.verified_at is None:
+        raise NotFoundError
+    grant = authorize(admin, client, Purpose.MARKETPLACE_PAYMENT_RECONCILE, resource=case.pk)
+    raw = unseal(
+        grant,
+        client,
+        marketplace_orders.snapshot_location(case.draft),
+        bytes(case.draft.snapshot_ct),
+    )
+    snapshot: DraftSnapshot = json.loads(raw)
+    reference = unseal(
+        grant, client, _location(case, "reference"), bytes(case.reference_ct)
+    ).decode()
+    return Reconciliation(case.pk, snapshot["subtotal_rial"], case.verified_at, reference)
+
+
+@transaction.atomic
 def acknowledge(admin: Account, identity: UUID) -> None:
     require_role(admin, Role.ADMIN)
-    if (
-        not _unmatched()
-        .filter(pk=identity)
-        .update(reviewed_at=Coalesce("reviewed_at", timezone.now()))
-    ):
+    case = _unmatched().select_for_update().only("reviewed_at").filter(pk=identity).first()
+    if case is None:
         raise NotFoundError
+    if case.reviewed_at is None:
+        case.reviewed_at = timezone.now()
+        case.reviewed_by = admin
+        case.save(update_fields=["reviewed_at", "reviewed_by"])

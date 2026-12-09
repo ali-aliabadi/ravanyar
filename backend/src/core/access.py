@@ -20,6 +20,7 @@ from core.models import (
     AppointmentTechnicalReport,
     Booking,
     BookingStatus,
+    CatalogOrderSandboxPayment,
     Checkout,
     CheckoutStatus,
     Decision,
@@ -28,6 +29,7 @@ from core.models import (
     LearningPackPurchase,
     MentorRequest,
     NoteStatus,
+    OrderPaymentStatus,
     PackPurchaseStatus,
     Purpose,
     Referral,
@@ -259,6 +261,18 @@ def live_workshop_reconciliation_cases() -> QuerySet[WorkshopCheckout]:
     )
 
 
+def live_marketplace_reconciliation_cases() -> QuerySet[CatalogOrderSandboxPayment]:
+    return CatalogOrderSandboxPayment.objects.filter(
+        status=OrderPaymentStatus.REVIEW,
+        gateway_mode=zarinpal.Mode.LIVE,
+        reference_ct__isnull=False,
+        verified_at__isnull=False,
+        reviewed_at__isnull=True,
+        draft__client__is_active=True,
+        draft__client__wrapped_key__isnull=False,
+    )
+
+
 def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID | None) -> bool:
     if purpose == Purpose.PAYMENT_RECONCILIATION:
         return (
@@ -280,6 +294,15 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
             and actor.is_active
             and resource is not None
             and live_workshop_reconciliation_cases().filter(pk=resource, client=subject).exists()
+        )
+    if purpose == Purpose.MARKETPLACE_PAYMENT_RECONCILE:
+        return (
+            actor.role == Role.ADMIN
+            and actor.is_active
+            and resource is not None
+            and live_marketplace_reconciliation_cases()
+            .filter(pk=resource, draft__client=subject)
+            .exists()
         )
     if purpose == Purpose.APPOINTMENT_SUPPORT and actor.pk != subject.pk:
         return (

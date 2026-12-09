@@ -97,6 +97,7 @@ class Purpose(models.TextChoices):
     LEARNING_PAYMENT_RECONCILIATION = "learning_payment_reconciliation"
     MARKETPLACE_CART = "marketplace_cart"
     MARKETPLACE_ORDER = "marketplace_order"
+    MARKETPLACE_PAYMENT_RECONCILE = "marketplace_payment_reconcile"
     CENTRE_TRAINING = "centre_training"
     SERVICE_SHORTLIST = "service_shortlist"
     REMINDER = "reminder"  # SPEC-0004: the phone is read to send a session reminder

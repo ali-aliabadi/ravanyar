@@ -6,7 +6,14 @@ from django.utils import timezone
 
 from core import zarinpal
 from core.crypto import blind_index
-from core.models import Account, CatalogOrderSandboxPayment, CatalogProduct, Role
+from core.models import (
+    AccessLog,
+    Account,
+    CatalogOrderSandboxPayment,
+    CatalogProduct,
+    Purpose,
+    Role,
+)
 from core.tests.conftest import make_phone
 from core.tests.test_call_integration import get, post
 from core.tests.test_marketplace_sandbox_integration import DRAFTS, PAYMENTS, PRICE, draft_for
@@ -105,3 +112,40 @@ def test_live_marketplace_pins_the_buyer_amount_and_merchant(
     assert row.gateway_mode == zarinpal.Mode.LIVE
     assert row.gateway_account_index == zarinpal.account_fingerprint(zarinpal.Mode.LIVE)
     assert row.reference_ct is not None and REFERENCE.encode() not in bytes(row.reference_ct)
+
+    queue = "/api/admin/marketplace-payment-reviews"
+    details = f"{queue}/{identity}/reference"
+    assert get(details, customer).status_code == 403
+    assert get(details, other).status_code == 403
+    if not stale:
+        assert get(details, admin).status_code == 404
+        assert get(queue, admin).json()["items"] == []
+        return
+    (case,) = get(queue, admin).json()["items"]
+    assert set(case) == {"id", "verified_at", "gateway_mode", "can_reconcile"}
+    assert case["gateway_mode"] == "live" and case["can_reconcile"] is True
+    reference = get(details, admin)
+    assert reference["Cache-Control"] == "no-store"
+    assert reference.json() == {
+        "id": identity,
+        "amount": 2 * PRICE,
+        "verified_at": case["verified_at"],
+        "reference": REFERENCE,
+    }
+    actor = Account.objects.get(phone_index=blind_index(admin_phone))
+    assert (
+        AccessLog.objects.filter(
+            actor=actor, purpose=Purpose.MARKETPLACE_PAYMENT_RECONCILE, decision="allowed"
+        ).count()
+        == 1
+    )
+    assert post(f"{queue}/{identity}", admin).status_code == 204
+    row.refresh_from_db()
+    reviewed_at = row.reviewed_at
+    assert row.reviewed_by == actor and reviewed_at is not None
+    assert post(f"{queue}/{identity}", admin).status_code == 204
+    row.refresh_from_db()
+    assert row.reviewed_at == reviewed_at
+    assert get(queue, admin).json()["items"] == []
+    assert get(details, admin).status_code == 404
+    assert get(path, customer).json()["reference"] == REFERENCE

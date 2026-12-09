@@ -8,6 +8,7 @@ const RECONCILIATION = {
   appointments: { endpoint: APPOINTMENTS, back: "#payment-reviews", title: "مطابقت پرداخت نوبت" },
   packs: { endpoint: PACKS, back: "#payment-reviews/packs", title: "مطابقت پرداخت بستهٔ آموزشی" },
   workshops: { endpoint: WORKSHOPS, back: "#payment-reviews/workshops", title: "مطابقت پرداخت کارگاه" },
+  marketplace: { endpoint: MARKETPLACE, back: "#payment-reviews/marketplace", title: "مطابقت پرداخت فروشگاه" },
 };
 const SECTIONS = [
   ["", "نوبت‌ها", APPOINTMENTS],
@@ -18,7 +19,7 @@ const SECTIONS = [
 const PAGE_SIZE = 20;
 
 async function renderReviews(view) {
-  const detail = /^#payment-reviews\/(appointments|packs|workshops)\/([0-9a-f-]{36})$/i.exec(location.hash);
+  const detail = /^#payment-reviews\/(appointments|packs|workshops|marketplace)\/([0-9a-f-]{36})$/i.exec(location.hash);
   if (detail && RECONCILIATION[detail[1]]) return renderReconciliation(view, detail[2], RECONCILIATION[detail[1]]);
   const section = SECTIONS.find(([suffix]) => location.hash === `#payment-reviews${suffix}`) ?? SECTIONS[0];
   const path = section[2];
@@ -47,7 +48,7 @@ async function renderReviews(view) {
       }));
       return h("li", {}, h("div", { class: "meta" },
         path === APPOINTMENTS && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
-        (detailPath || path === MARKETPLACE) && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
+        detailPath && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
         item.refund_requested_at && h("small", {}, "درخواست بررسی بازپرداخت رزرو لغوشده"),
         item.verified_at && h("small", {}, faDateTime(item.verified_at)),
         h("code", { dir: "ltr" }, item.id)),

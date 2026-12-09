@@ -75,6 +75,14 @@ class MarketplacePaymentReview(Schema):
     id: UUID
     verified_at: datetime
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    can_reconcile: bool = False
+
+
+class MarketplacePaymentReconciliation(Schema):
+    id: UUID
+    amount: int
+    verified_at: datetime
+    reference: str
 
 
 @router.get("/me/marketplace-orders", response=list[DraftDate])
@@ -188,6 +196,17 @@ def payment_reviews(
 ) -> QuerySet[CatalogOrderSandboxPayment]:
     response["Cache-Control"] = "no-store"
     return marketplace_sandbox.review_queue(current(request).account)
+
+
+@router.get(
+    "/admin/marketplace-payment-reviews/{identity}/reference",
+    response=MarketplacePaymentReconciliation,
+)
+def reconciliation_reference(
+    request: HttpRequest, response: HttpResponse, identity: UUID
+) -> marketplace_sandbox.Reconciliation:
+    response["Cache-Control"] = "no-store"
+    return marketplace_sandbox.reconciliation_reference(current(request).account, identity)
 
 
 @router.post("/admin/marketplace-payment-reviews/{identity}", response={204: None})
