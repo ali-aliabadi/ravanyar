@@ -31,6 +31,7 @@ class LearningPackPurchase(models.Model):
     expires_at = models.DateTimeField()
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="+", null=True)
     access_until = models.DateTimeField(null=True)
     completed_at = models.DateTimeField(null=True)
     authority_ct = models.BinaryField(null=True)
