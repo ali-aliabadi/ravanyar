@@ -8,9 +8,16 @@ from django.utils import timezone
 
 from core.access import seal
 from core.crypto import aad
-from core.models import AssessmentResult, Booking, Review, Slot, TherapistProfile
+from core.models import (
+    AssessmentResult,
+    Booking,
+    ResourceEditorialReview,
+    Review,
+    Slot,
+    TherapistProfile,
+)
 from core.planner_dates import tehran_today
-from core.tests.conftest import bearer
+from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, session
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -94,3 +101,38 @@ def test_assessment_result_is_confirmed_and_scoped_to_its_appointment(
     assert save(path, clinician, changed) == 204
     assert app.delete("/api/me", **bearer(client)).status_code == 204
     assert not AssessmentResult.objects.exists()
+
+
+def test_assessment_resource_is_selected_by_the_therapist_and_respects_withdrawal(
+    sign_in: Callable[..., str],
+) -> None:
+    clinician, owner, identity = session(sign_in, 1780, timedelta(hours=-3))
+    other = sign_in(make_phone(1782))
+    path = f"{CLINICIAN}/{identity}"
+    app = Client()
+    payload: dict[str, str | None] = {
+        "instrument": "ابزار ساختگی",
+        "assessed_on": tehran_today().isoformat(),
+        "result": "نتیجهٔ ساختگی",
+    }
+    resource = "stress-guide-fa"
+
+    def save(body: dict[str, str | None], token: str = clinician) -> int:
+        return app.put(path, body, "application/json", **bearer(token)).status_code
+
+    assert save(payload | {"resource_id": "unknown"}) == 422
+    assert save(payload | {"resource_id": resource}, owner) == 403
+    assert save(payload | {"resource_id": resource}) == 204
+    assert get(OWN, owner).json()["items"][0]["resource"]["id"] == resource
+    assert get(OWN, other).json()["items"] == []
+    assert get(path, clinician).json()["assessment"]["resource"]["id"] == resource
+    assert resource.encode() not in bytes(AssessmentResult.objects.get().payload_ct)
+    assert save(payload | {"result": "متن به‌روزشده"}) == 204
+    assert get(OWN, owner).json()["items"][0]["resource"]["id"] == resource
+    assert save(payload | {"resource_id": None}) == 204
+    assert "resource" not in get(OWN, owner).json()["items"][0]
+    assert save(payload | {"resource_id": resource}) == 204
+    ResourceEditorialReview.objects.create(resource_id=resource, withdrawn_at=timezone.now())
+    assert "resource" not in get(OWN, owner).json()["items"][0]
+    assert "resource" not in get(path, clinician).json()["assessment"]
+    assert save(payload | {"resource_id": resource}) == 409

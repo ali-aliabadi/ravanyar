@@ -13,6 +13,7 @@ from core.access import own_clinical_history
 from core.auth import current
 from core.crypto import latin_digits
 from core.models import AccessLog, Purpose, Review, TherapistProfile
+from core.resources import ResourceId
 
 router = Router()
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
@@ -76,13 +77,27 @@ class GoalHistory(Schema):
     count: int
 
 
-class Assessment(Schema):
+class AssessmentFields(Schema):
     instrument: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
     ]
     assessed_on: date
     result: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     instrument_version: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+
+
+class AssessmentIn(AssessmentFields):
+    resource_id: ResourceId | None = None
+
+
+class ResourceLink(Schema):
+    id: ResourceId
+    title: str
+    url: str
+
+
+class Assessment(AssessmentFields):
+    resource: ResourceLink | None = None
 
 
 class AssessmentPage(Schema):
@@ -157,11 +172,19 @@ def session_assessment(
 
 
 @router.put("/therapist/assessments/{booking_id}", response={204: None})
-def record_assessment(request: HttpRequest, booking_id: UUID, payload: Assessment) -> Status[None]:
+def record_assessment(
+    request: HttpRequest, booking_id: UUID, payload: AssessmentIn
+) -> Status[None]:
     result = assessments.Result(
         payload.instrument, payload.assessed_on, payload.result, payload.instrument_version
     )
-    assessments.save(current(request).account, booking_id, result)
+    assessments.save(
+        current(request).account,
+        booking_id,
+        result,
+        resource_id=payload.resource_id,
+        update_resource="resource_id" in payload.model_fields_set,
+    )
     return Status(204, None)
 
 
