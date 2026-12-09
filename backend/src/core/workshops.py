@@ -10,7 +10,7 @@ from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from core import workshop_broadcast
+from core import workshop_broadcast, workshop_payment_cancellations
 from core.access import active_workshop_seats, authorize, handout_workshop_seats, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
@@ -201,6 +201,9 @@ def withdraw(owner: Account, identity: UUID) -> None:
     workshop = _one(owner, identity)
     if workshop.published_at is not None:
         workshop_broadcast.finish_locked(workshop)
+        now = timezone.now()
+        if workshop.start_at > now:
+            workshop_payment_cancellations.record_locked(workshop, now)
         workshop.published_at = None
         workshop.breakout_round_ends_at = None
         workshop.save(update_fields=["published_at", "breakout_round_ends_at"])

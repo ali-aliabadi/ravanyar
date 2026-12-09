@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Count, QuerySet
 from django.utils import timezone
 
-from core import workshops
+from core import workshop_payment_cancellations, workshops
 from core.calendar_files import private_event
 from core.errors import NotFoundError, OutdatedVersionError, WorkshopFullError, WrongStateError
 from core.models import Account, Review, Role, Workshop, WorkshopRegistration
@@ -167,6 +167,7 @@ def cancel(client: Account, identity: UUID) -> None:
     now = timezone.now()
     if workshop.start_at <= now or workshop.published_at is None:
         raise WrongStateError
+    workshop_payment_cancellations.record_locked(workshop, now, client.pk)
     WorkshopRegistration.objects.filter(pk=seat.pk).update(
         cancelled_at=now,
         group_number=None,

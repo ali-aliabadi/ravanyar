@@ -41,6 +41,7 @@ class Receipt:
     expires_at: datetime
     reviewed_at: datetime | None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    seat_cancelled_at: datetime | None = None
 
 
 def _active_buyer(identity: UUID) -> Account:
@@ -205,6 +206,7 @@ def _receipt(row: WorkshopCheckout, amount: int) -> Receipt:
         row.expires_at,
         row.reviewed_at,
         zarinpal.Mode(row.gateway_mode),
+        row.seat_cancelled_at,
     )
 
 

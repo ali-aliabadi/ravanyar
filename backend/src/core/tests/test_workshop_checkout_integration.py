@@ -117,6 +117,44 @@ def test_workshop_checkout_holds_exact_offer_and_confirms_one_private_seat(
     assert not WorkshopRegistration.objects.exists()
 
 
+@override_settings(
+    PRELAUNCH=False,
+    MOCK_STAGING=False,
+    ZARINPAL_LIVE_MERCHANT_ID=MERCHANT,
+    ZARINPAL_LIVE_RETURN_URL=f"{RETURN}api/payments/zarinpal/return",
+    ZARINPAL_LIVE_WORKSHOP_CHECKOUT=True,
+)
+def test_paid_receipts_keep_cancellations_across_rebooking_and_withdrawal(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organizer, buyer, other, publish, quote = listing(sign_in)
+    authorities = iter(["A" + code * 35 for code in ("r", "s")])
+    references = iter([REFERENCE, "871239"])
+    monkeypatch.setattr(zarinpal, "request_payment", lambda *args, mode: next(authorities))
+    monkeypatch.setattr(zarinpal, "verify_payment", lambda *args, mode: next(references))
+    first = post(PATH, buyer, quote).json()["id"]
+    receipt = f"{PATH}/{first}"
+    assert post(f"{receipt}/verify", buyer).json()["status"] == "booked"
+    action = f"{BROWSE}/{quote['workshop_id']}/registration"
+    app = Client()
+    assert app.delete(action, **bearer(other)).status_code == 404
+    assert "seat_cancelled_at" not in get(receipt, buyer).json()
+    assert app.delete(action, **bearer(buyer)).status_code == 204
+    assert app.delete(action, **bearer(buyer)).status_code == 204
+    first_cancellation = get(receipt, buyer).json()["seat_cancelled_at"]
+    assert get(receipt, buyer).json()["status"] == "booked"
+    assert get(receipt, organizer).status_code == 403
+    assert get(receipt, other).status_code == 404
+    second = post(PATH, buyer, quote).json()["id"]
+    new_receipt = f"{PATH}/{second}"
+    assert second != first
+    assert post(f"{new_receipt}/verify", buyer).json()["status"] == "booked"
+    assert "seat_cancelled_at" not in get(new_receipt, buyer).json()
+    assert app.delete(publish, **bearer(organizer)).status_code == 204
+    assert get(new_receipt, buyer).json()["seat_cancelled_at"] > first_cancellation
+    assert get(receipt, buyer).json()["seat_cancelled_at"] == first_cancellation
+
+
 @override_settings(PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID="test", ZARINPAL_RETURN_URL=RETURN)
 def test_expired_or_withdrawn_checkout_can_never_overbook(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
