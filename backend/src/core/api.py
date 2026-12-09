@@ -15,7 +15,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, field_validator
 
-from core import checkout, reminders, services, zarinpal
+from core import checkout, reminders, services, session_feedback, zarinpal
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
 from core.errors import AccessDeniedError
@@ -72,6 +72,7 @@ class MeOut(Schema):
     has_sandbox_receipts: bool
     has_live_receipts: bool = False
     demo_appointment_checkout: bool = False
+    demo_feedback_summary: bool = False
 
 
 class NameIn(Schema):
@@ -174,6 +175,7 @@ def me(request: HttpRequest, response: HttpResponse) -> MeOut:
         has_sandbox_receipts=checkout.has_receipts(account, zarinpal.Mode.SANDBOX),
         has_live_receipts=checkout.has_receipts(account, zarinpal.Mode.LIVE),
         demo_appointment_checkout=checkout.demo_available(account),
+        demo_feedback_summary=session_feedback.demo_summary_available(account),
     )
 
 

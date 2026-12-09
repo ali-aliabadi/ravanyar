@@ -51,11 +51,33 @@ export async function renderFeedbackShare(view, bookingId) {
   await load();
 }
 
-export async function renderSharedFeedbackInbox(view) {
+function experienceSummary() {
+  const toggle = h("summary", {}, "خلاصهٔ آزمایشی تجربهٔ جلسه‌ها");
+  const body = h("div", { class: "stack", "aria-live": "polite" });
+  const panel = h("details", { class: "card" }, toggle, body);
+  let request = 0;
+  panel.addEventListener("toggle", () => {
+    const current = ++request;
+    body.replaceChildren();
+    if (!panel.open) return;
+    busy(toggle, async () => {
+      const result = await api("GET", "/therapist/shared-feedback/experience-summary");
+      if (current !== request || !panel.isConnected) return;
+      body.replaceChildren(h("p", {}, result
+        ? `میانگین ${Number(result.mean).toLocaleString("fa-IR", { minimumFractionDigits: 1 })} از ۵، از ${fa(result.contributors)} مراجع آزمایشی`
+        : "هنوز اشتراک‌های کافی برای نمایش خلاصه وجود ندارد."),
+      h("p", { class: "muted" }, "آخرین امتیاز کلیِ به‌اشتراک‌گذاشته‌شدهٔ هر مراجع در ۹۰ روز گذشته، با دست‌کم ۵ مراجع. این امتیازها تجربهٔ گزارش‌شدهٔ جلسه را نشان می‌دهند."));
+    });
+  });
+  return panel;
+}
+
+export async function renderSharedFeedbackInbox(view, showSummary = false) {
   const pending = h("input", { type: "checkbox", checked: true });
   const list = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "امتیازهای به‌اشتراک‌گذاشته‌شده"),
     h("a", { class: "btn ghost small", href: "#notes" }, "بازگشت به خلاصه‌ها")),
+    showSummary && experienceSummary(),
     h("div", { class: "checks" }, h("label", {}, pending, "فقط در انتظار تأیید دریافت")), list);
   let latest = 0;
 

@@ -2,10 +2,12 @@
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from hashlib import sha256
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -19,8 +21,8 @@ from core.access import (
     shared_session_feedback,
     unseal,
 )
-from core.crypto import aad
-from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
+from core.crypto import aad, blind_index
+from core.errors import AccessDeniedError, NotFoundError, OutdatedVersionError, WrongStateError
 from core.models import (
     Account,
     Booking,
@@ -52,6 +54,12 @@ class Received:
     grant_revision: str
     acknowledged_at: datetime | None
     reply: str | None
+
+
+@dataclass(frozen=True)
+class ExperienceSummary:
+    contributors: int
+    mean: Decimal
 
 
 def available(session: Booking) -> bool:
@@ -238,6 +246,46 @@ def inbox(therapist: Account, *, pending_only: bool) -> QuerySet[SessionFeedback
         .only("booking_id", "booking__slot__start_at", "acknowledged_at")
         .order_by("-shared_at", "-pk")
     )
+
+
+def demo_summary_available(therapist: Account) -> bool:
+    return (
+        bool(settings.PRELAUNCH)
+        and therapist.role == Role.THERAPIST
+        and therapist.is_active
+        and any(therapist.phone_index == blind_index(phone) for phone in settings.TEST_PHONES)
+        and TherapistProfile.objects.filter(account=therapist, status=Review.APPROVED).exists()
+    )
+
+
+def experience_summary(therapist: Account) -> ExperienceSummary | None:
+    if not demo_summary_available(therapist):
+        raise AccessDeniedError
+    now = timezone.now()
+    rows = list(
+        shared_session_feedback(therapist)
+        .filter(
+            booking__client__phone_index__in=[blind_index(phone) for phone in settings.TEST_PHONES],
+            booking__slot__start_at__range=(now - timedelta(days=90), now - booking.SESSION),
+        )
+        .select_related("booking__client")
+        .only("booking_id", "score_ct", "booking__client__wrapped_key")
+        .order_by("booking__client_id", "-booking__slot__start_at", "-pk")
+        .distinct("booking__client_id")
+    )
+    if len(rows) < 5:
+        return None
+    scores = []
+    for row in rows:
+        owner = row.booking.client
+        grant = authorize(therapist, owner, Purpose.SHARED_SESSION_FEEDBACK, resource=row.pk)
+        score = _ratings(grant, owner, row).get("score")
+        if score is not None:
+            scores.append(score)
+    if len(scores) < 5:
+        return None
+    mean = (Decimal(sum(scores)) / len(scores)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return ExperienceSummary(len(scores), mean)
 
 
 def for_therapist(therapist: Account, identity: UUID) -> Received:

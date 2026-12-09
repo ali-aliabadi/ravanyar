@@ -286,7 +286,8 @@ async function renderNotes(view, ctx) {
   if (sub === "consent" && booking) return renderSessionConsentReceipts(view, booking, "notes");
   if (sub === "feedback" && booking) return renderSharedFeedback(view, booking);
   if (sub === "shared-feedback") {
-    return booking ? renderSharedFeedback(view, booking, true) : renderSharedFeedbackInbox(view);
+    return booking ? renderSharedFeedback(view, booking, true)
+      : renderSharedFeedbackInbox(view, ctx.me.demo_feedback_summary);
   }
   if (sub === "support" && booking) return renderTechnicalReport(view, booking, "notes");
   const panel = h("section", { class: "card" });
