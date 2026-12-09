@@ -8,11 +8,11 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import learning_pack_audio, learning_pack_gateway, learning_packs, zarinpal
+from core import learning_pack_gateway, learning_pack_media, learning_packs, zarinpal
 from core.auth import current
 from core.errors import NotFoundError
 from core.models import LearningPack, LearningPackEdition
-from core.models.learning_pack import PackAudio
+from core.models.learning_pack import PackAudio, PackVideo
 
 router = Router()
 type Objective = Annotated[
@@ -42,6 +42,7 @@ class DraftIn(PackOverview):
     ]
     rights_basis: learning_packs.RightsBasis | None = None
     audio_id: PackAudio | None = None
+    video_id: PackVideo | None = None
     worksheet_text: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None
     ) = None
@@ -116,6 +117,7 @@ class LessonOut(Schema):
     free_access_days: int | None
     worksheet_text: str | None = None
     audio_id: str | None = None
+    video_id: str | None = None
 
 
 class LessonCompletion(Schema):
@@ -142,7 +144,15 @@ def lesson_audio(request: HttpRequest, identity: UUID, edition: int) -> HttpResp
     lesson = learning_packs.read_lesson(current(request).account, identity)
     if lesson.edition != edition:
         raise NotFoundError
-    return learning_pack_audio.response(lesson.audio_id)
+    return learning_pack_media.audio_response(lesson.audio_id)
+
+
+@router.get("/learning-packs/{identity}/access/video")
+def lesson_video(request: HttpRequest, identity: UUID, edition: int) -> HttpResponse:
+    lesson = learning_packs.read_lesson(current(request).account, identity)
+    if lesson.edition != edition:
+        raise NotFoundError
+    return learning_pack_media.video_response(lesson.video_id)
 
 
 @router.post("/learning-packs/{identity}/access", response={204: None})

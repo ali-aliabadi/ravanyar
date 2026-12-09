@@ -12,7 +12,7 @@ import { exploreTab } from "./explore.js";
 import { guide } from "./guide.js";
 import { journalTab, leaveJournal } from "./journal.js";
 import { journalSharesTab } from "./journal-sharing.js";
-import { leaveLearningPackAudio } from "./learning-pack-audio.js";
+import { leaveLearningPackMedia } from "./learning-pack-media.js";
 import { plannerTab } from "./planner.js";
 import { leaveRecordProfile } from "./record-profile.js";
 import { referralsTab } from "./referrals.js";
@@ -114,7 +114,7 @@ async function route() {
   leaveCall(); // any navigation ends a call; the call screen starts its own again
   leaveWorkshopBroadcast();
   leaveJournal();
-  leaveLearningPackAudio();
+  leaveLearningPackMedia();
   leaveRecordProfile();
   const tab = renderTabs();
   const view = $("screen-view");
@@ -141,7 +141,7 @@ function signedOut() {
   leaveCall();
   leaveWorkshopBroadcast();
   leaveJournal();
-  leaveLearningPackAudio();
+  leaveLearningPackMedia();
   leaveRecordProfile();
   $("screen-view").replaceChildren();
   $("consents").replaceChildren();
@@ -332,7 +332,7 @@ const privatePaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-p
 document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveWorkshopBroadcast);
   window.addEventListener("pagehide", leaveJournal);
-  window.addEventListener("pagehide", leaveLearningPackAudio);
+  window.addEventListener("pagehide", leaveLearningPackMedia);
   window.addEventListener("pagehide", leaveRecordProfile);
   window.addEventListener("pagehide", () => {
     const hash = location.hash;

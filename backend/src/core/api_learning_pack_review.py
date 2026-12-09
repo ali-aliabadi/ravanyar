@@ -7,7 +7,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import StrictBool
 
-from core import learning_pack_audio, learning_pack_review
+from core import learning_pack_media, learning_pack_review
 from core.api_marketplace import ListingRevision
 from core.auth import current
 from core.models import LearningPack
@@ -39,6 +39,7 @@ class ReviewableDraft(DraftRow):
     lesson_text: str
     worksheet_text: str = ""
     audio_id: str = ""
+    video_id: str = ""
     review_revision: str
 
 
@@ -81,7 +82,13 @@ def draft(request: HttpRequest, response: HttpResponse, identity: UUID) -> Learn
 @router.get("/me/learning-pack-reviews/{identity}/audio")
 def draft_audio(request: HttpRequest, identity: UUID) -> HttpResponse:
     pack = learning_pack_review.read(current(request).account, identity)
-    return learning_pack_audio.response(pack.audio_id)
+    return learning_pack_media.audio_response(pack.audio_id)
+
+
+@router.get("/me/learning-pack-reviews/{identity}/video")
+def draft_video(request: HttpRequest, identity: UUID) -> HttpResponse:
+    pack = learning_pack_review.read(current(request).account, identity)
+    return learning_pack_media.video_response(pack.video_id)
 
 
 @router.put("/me/learning-pack-reviews/{identity}", response={204: None})
