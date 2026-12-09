@@ -5,15 +5,18 @@ const AUDIO_LIMIT = 2 * 1024 * 1024;
 const FORMATS = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"];
 
 export function voiceComposer(onSaved) {
+  const canSave = typeof onSaved === "function";
   const mimeType = FORMATS.find((format) => window.MediaRecorder?.isTypeSupported?.(format));
-  const status = h("p", { class: "muted", role: "status" }, "تا ۲ دقیقه. صدا فقط پس از زدن دکمهٔ ذخیره بارگذاری می‌شود.");
+  const status = h("p", { class: "muted", role: "status" }, canSave
+    ? "تا ۲ دقیقه. صدا فقط پس از زدن دکمهٔ ذخیره بارگذاری می‌شود."
+    : "ضبط آزمایشی تا ۲ دقیقه. پیش‌نمایش فقط در همین صفحه می‌ماند.");
   const start = h("button", { class: "btn ghost", type: "button" }, "شروع ضبط");
   const stop = h("button", { class: "btn ghost", type: "button", hidden: true }, "پایان ضبط");
-  const save = h("button", { class: "btn primary", type: "button" }, "ذخیرهٔ صدا");
+  const save = canSave && h("button", { class: "btn primary", type: "button" }, "ذخیرهٔ صدا");
   const discard = h("button", { class: "btn ghost", type: "button" }, "حذف پیش‌نمایش");
   const preview = h("audio", { class: "journal-audio", controls: true, "aria-label": "پیش‌نمایش یادداشت صوتی" });
   const draft = h("div", { class: "stack", hidden: true }, preview, h("div", { class: "row" }, save, discard));
-  const panel = h("section", { class: "card stack" }, h("h2", {}, "یادداشت صوتی"), status,
+  const panel = h("section", { class: "card stack" }, h("h2", {}, canSave ? "یادداشت صوتی" : "پیش‌نمایش ضبط صدا"), status,
     h("div", { class: "row" }, start, stop), draft);
 
   let active = true;
@@ -75,7 +78,7 @@ export function voiceComposer(onSaved) {
         recorder = undefined;
         if (!active) return;
         if (failed || !size) {
-          status.textContent = "ضبط قابل ذخیره نیست. دوباره تلاش کنید.";
+          status.textContent = "پیش‌نمایش آماده نشد. دوباره تلاش کنید.";
           start.hidden = false;
           return;
         }
@@ -102,7 +105,7 @@ export function voiceComposer(onSaved) {
     clearDraft();
     status.textContent = "پیش‌نمایش حذف شد.";
   });
-  save.addEventListener("click", () => busy(save, async () => {
+  if (save) save.addEventListener("click", () => busy(save, async () => {
     if (!clip) return;
     const form = new FormData();
     form.append("audio", clip, clip.type === "audio/ogg" ? "memo.ogg" : "memo.webm");

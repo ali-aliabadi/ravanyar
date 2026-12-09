@@ -67,13 +67,25 @@ def test_voice_uploads_can_be_disabled_without_removing_playback(
     assert app.get(AP, **owner).json() == {"enabled": True}
     saved = app.post(AP, {"audio": SimpleUploadedFile("memo.ogg", OGG)}, **owner)
     assert saved.status_code == 201
-    with override_settings(VOICE_JOURNAL_UPLOADS=False):
+    with override_settings(PRELAUNCH=False, VOICE_JOURNAL_UPLOADS=False):
         assert app.get(AP, **owner).json() == {"enabled": False}
         blocked = app.post(AP, {"audio": SimpleUploadedFile("memo.ogg", OGG)}, **owner)
         assert blocked.status_code == 403
         path = f"/api/me/journal/{saved.json()['id']}/audio"
         assert app.get(path, **owner).content == OGG
     assert JournalEntry.objects.count() == 1
+
+
+@override_settings(PRELAUNCH=True, VOICE_JOURNAL_UPLOADS=False)
+def test_prelaunch_audio_preview_advertises_no_upload(sign_in: Callable[..., str]) -> None:
+    owner = bearer(sign_in(make_phone(581)))
+    app = Client()
+    response = app.get(AP, **owner)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json() == {"enabled": False, "preview": True}
+    blocked = app.post(AP, {"audio": SimpleUploadedFile("memo.ogg", OGG)}, **owner)
+    assert blocked.status_code == 403
+    assert not JournalEntry.objects.exists()
 
 
 def test_owner_can_write_private_text_on_existing_voice_entry(sign_in: Callable[..., str]) -> None:
