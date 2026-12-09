@@ -1,15 +1,17 @@
-import { api, busy, confirmAction, fa, faDateTime, h, sandboxPaymentDestination } from "./lib.js";
+import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination, toast } from "./lib.js";
 
 const PATH = "/me/learning-pack-purchases";
 export const PACK_PURCHASES = "#marketplace/learning-packs/purchases";
 const PAGE_SIZE = 20;
 const STATUS = {
   pending: "در انتظار تأیید پرداخت",
-  failed: "پرداخت آزمایشی آغاز نشد",
-  granted: "پرداخت آزمایشی تأیید شد",
+  failed: "پرداخت آغاز نشد",
+  granted: "پرداخت تأیید شد",
   review: "پرداخت تأیید شد و نیاز به بررسی دارد",
 };
 const available = (receipt) => receipt.status === "granted" && Date.parse(receipt.access_until) > Date.now();
+const isLive = (receipt) => receipt.gateway_mode === "live";
+const destination = (live, url) => live ? livePaymentDestination(url) : sandboxPaymentDestination(url);
 
 function completionControl(path, initial, canMark) {
   let completed = initial;
@@ -34,22 +36,31 @@ function completionControl(path, initial, canMark) {
 }
 
 export function packCheckout(pack, terms) {
+  const live = pack.live_checkout_available;
   return h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
     const button = event.currentTarget;
-    const confirmed = await confirmAction("پرداخت آزمایشی بسته", terms, "رفتن به درگاه آزمایشی");
+    const title = live ? "خرید بسته با زرین‌پال" : "پرداخت آزمایشی بسته";
+    const details = `${pack.title} · نسخهٔ ${fa(pack.edition)} · ${terms}`;
+    const confirmed = await confirmAction(title, details, live ? "رفتن به درگاه پرداخت" : "رفتن به درگاه آزمایشی");
     if (!confirmed || !button.isConnected) return;
     await busy(button, async () => {
-      const intent = await api("POST", PATH, { pack_id: pack.id, edition: pack.edition, expected_amount: pack.price_rial });
+      let intent;
+      try {
+        intent = await api("POST", PATH, { pack_id: pack.id, edition: pack.edition, expected_amount: pack.price_rial });
+      } catch (error) {
+        if (error.detail === "payment_amount_changed") return toast("قیمت بسته تغییر کرده است. فهرست بسته‌ها را دوباره باز کنید.");
+        throw error;
+      }
       if (!button.isConnected) return;
       if (intent.amount !== pack.price_rial) throw new Error("The quoted price changed");
-      location.assign(sandboxPaymentDestination(intent.payment_url));
+      location.assign(destination(live, intent.payment_url));
     });
-  } }, "خرید آزمایشی");
+  } }, live ? "خرید بسته" : "خرید آزمایشی");
 }
 
 export async function renderPackPurchases(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خریدهای آزمایشی من"),
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خریدهای من"),
     h("a", { class: "btn ghost small", href: "#marketplace/learning-packs" }, "بازگشت به بسته‌های آموزشی")), panel);
   let latest = 0;
   async function load(page = 1) {
@@ -60,6 +71,7 @@ export async function renderPackPurchases(view) {
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     const rows = items.map((item) => h("li", {},
       h("div", { class: "meta" }, h("strong", {}, STATUS[item.status]),
+        !isLive(item) && h("small", {}, "پرداخت آزمایشی"),
         h("time", { datetime: item.created_at }, faDateTime(item.created_at))),
       h("a", { class: "btn ghost small", href: `${PACK_PURCHASES}/${encodeURIComponent(item.id)}` }, "جزئیات خرید")));
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
@@ -70,15 +82,15 @@ export async function renderPackPurchases(view) {
   await load();
 }
 
-export async function renderPackPurchase(view, identity, { sandbox, fromGateway, showLesson }) {
+export async function renderPackPurchase(view, identity, { sandbox, liveVerification, fromGateway, cancelled, showLesson }) {
   const id = encodeURIComponent(identity);
   const receipt = `${PACK_PURCHASES}/${id}`;
   const path = `${PATH}/${id}`;
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" },
-    h("h1", {}, showLesson ? "درس خریداری‌شده" : "جزئیات خرید آزمایشی"),
+    h("h1", {}, showLesson ? "درس خریداری‌شده" : "جزئیات خرید"),
     h("a", { class: "btn ghost small", href: showLesson ? receipt : PACK_PURCHASES },
-      showLesson ? "بازگشت به جزئیات خرید" : "همهٔ خریدهای آزمایشی")), panel);
+      showLesson ? "بازگشت به جزئیات خرید" : "همهٔ خریدها")), panel);
   if (showLesson) {
     const lesson = await api("GET", `${path}/lesson`);
     if (panel.isConnected) panel.replaceChildren(
@@ -87,30 +99,41 @@ export async function renderPackPurchase(view, identity, { sandbox, fromGateway,
       completionControl(path, lesson.completed_at, true));
     return;
   }
-  async function load(verify = false) {
-    const result = await (verify ? api("POST", `${path}/verify`) : api("GET", path));
+  const canVerify = (result) => result.status === "pending" && (isLive(result) ? liveVerification : sandbox);
+  async function verify() {
+    show(await api("POST", `${path}/verify`));
+  }
+  function show(result, wasCancelled = false) {
     if (!panel.isConnected) return;
+    const live = isLive(result);
     const label = result.status === "review" && result.reviewed_at
       ? "بررسی پرداخت ثبت شده است" : STATUS[result.status];
-    panel.replaceChildren(h("p", { role: "status" }, label),
+    panel.replaceChildren(
+      !live && h("small", { class: "muted" }, "پرداخت آزمایشی"),
+      wasCancelled && result.status === "pending" &&
+        h("p", {}, "پرداخت در درگاه کامل نشد. اگر پرداخت کرده‌اید، وضعیت را بررسی کنید."),
+      h("p", { role: "status" }, label),
       h("p", {}, `نسخهٔ ${fa(result.edition)} · ${result.amount.toLocaleString("fa-IR")} ریال`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
       result.status === "review" && h("p", {}, "شناسهٔ خرید ", h("code", { dir: "ltr" }, result.id)),
       result.access_until && h("p", {}, `مهلت دسترسی ${faDateTime(result.access_until)}`),
       result.completed_at && completionControl(path, result.completed_at, false),
       available(result) && h("a", { class: "btn primary small", href: `${receipt}/lesson` }, "باز کردن درس"),
-      result.can_resume && sandbox && h("button", { class: "btn primary small", type: "button",
+      result.can_resume && h("button", { class: "btn primary small", type: "button",
         onclick: (event) => {
           const button = event.currentTarget;
           return busy(button, async () => {
             const intent = await api("POST", `${path}/resume`);
             if (!button.isConnected) return;
             if (intent.amount !== result.amount) throw new Error("The quoted price changed");
-            location.assign(sandboxPaymentDestination(intent.payment_url));
+            location.assign(destination(live, intent.payment_url));
           });
-        } }, "ادامهٔ پرداخت آزمایشی"),
-      result.status === "pending" && sandbox && h("button", { class: "btn ghost small", type: "button",
-        onclick: (event) => busy(event.currentTarget, () => load(true)) }, "بررسی دوبارهٔ پرداخت"));
+        } }, live ? "ادامهٔ پرداخت" : "ادامهٔ پرداخت آزمایشی"),
+      canVerify(result) && h("button", { class: "btn ghost small", type: "button",
+        onclick: (event) => busy(event.currentTarget, verify) }, "بررسی دوبارهٔ پرداخت"));
   }
-  await load(sandbox && fromGateway);
+  const result = await api("GET", path);
+  if (!panel.isConnected) return;
+  show(result, cancelled);
+  if (fromGateway && canVerify(result)) await busy(null, verify);
 }

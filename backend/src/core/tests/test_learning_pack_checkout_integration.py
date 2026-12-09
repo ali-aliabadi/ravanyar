@@ -277,6 +277,8 @@ def test_live_pack_pins_merchant_and_accepted_price(
     with override_settings(PRELAUNCH=True):
         assert post(PURCHASES, client, accepted).status_code == 409
     assert requests == [] and not LearningPackPurchase.objects.exists()
+    (listed,) = get("/api/learning-packs", client).json()["items"]
+    assert listed["live_checkout_available"] and not listed["sandbox_checkout_available"]
     response = post(PURCHASES, client, accepted)
     assert response.status_code == 201
     payment = response.json()
@@ -295,6 +297,8 @@ def test_live_pack_pins_merchant_and_accepted_price(
         assert post(f"{path}/verify", client).status_code == 503
     assert checks == [] and len(requests) == 1
     with override_settings(ZARINPAL_LIVE_LEARNING_CHECKOUT=False):
+        (listed,) = get("/api/learning-packs", client).json()["items"]
+        assert not listed["live_checkout_available"]
         assert post(PURCHASES, client, accepted).status_code == 409
         assert post(f"{path}/resume", client).status_code == 409
         result = post(f"{path}/verify", client).json()

@@ -59,11 +59,19 @@ class PackSummary(PackOverview, PackId):
     published_at: datetime | None
     edition: int
     sandbox_checkout_available: bool = False
+    live_checkout_available: bool = False
     reviewed_at: datetime | None = None
 
     @staticmethod
     def resolve_sandbox_checkout_available(pack: LearningPack) -> bool:
         return bool(getattr(pack, "has_priced_lesson", False) and zarinpal.enabled())
+
+    @staticmethod
+    def resolve_live_checkout_available(pack: LearningPack) -> bool:
+        return (
+            getattr(pack, "has_priced_lesson", False)
+            and zarinpal.learning_pack_mode() == zarinpal.Mode.LIVE
+        )
 
     @staticmethod
     def resolve_reviewed_at(pack: LearningPack) -> datetime | None:

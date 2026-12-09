@@ -35,15 +35,16 @@ function card(pack, controls) {
       h("p", { class: "learning-text", dir: "auto" }, pack.outline)), controls);
 }
 
-export async function renderLearningPacks(view, admin, sandbox, therapist) {
+export async function renderLearningPacks(view, { admin, client, therapist, sandbox, liveVerification }) {
   const identity = location.hash.slice(HASH.length + 1);
   if (therapist && identity === "reviews") return renderPackReviews(view);
   if (therapist && /^reviews\/[0-9a-f-]{36}$/i.test(identity)) return renderPackReviews(view, identity.slice(8));
-  if (!admin && identity === "purchases") return renderPackPurchases(view);
-  if (!admin && identity.startsWith("purchases/")) {
+  if (client && identity === "purchases") return renderPackPurchases(view);
+  if (client && identity.startsWith("purchases/")) {
     const [, purchase, action] = identity.split("/");
     if (/^[0-9a-f-]{36}$/i.test(purchase)) return renderPackPurchase(view, purchase, {
-      sandbox, fromGateway: action === "return", showLesson: action === "lesson",
+      sandbox, liveVerification, fromGateway: action === "return",
+      cancelled: action === "cancelled", showLesson: action === "lesson",
     });
   }
   if (!admin && /^[0-9a-f-]{36}$/i.test(identity)) return renderLesson(view, identity);
@@ -54,7 +55,7 @@ export async function renderLearningPacks(view, admin, sandbox, therapist) {
     h("h1", {}, admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار"),
     h("div", { class: "row" },
       h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه"),
-      !admin && h("a", { class: "btn ghost small", href: PACK_PURCHASES }, "خریدهای آزمایشی من"),
+      client && h("a", { class: "btn ghost small", href: PACK_PURCHASES }, "خریدهای من"),
       therapist && h("a", { class: "btn ghost small", href: REVIEW_HASH }, "درخواست‌های بازبینی"))), list);
   if (editor) list.before(editor.section);
 
@@ -65,7 +66,7 @@ export async function renderLearningPacks(view, admin, sandbox, therapist) {
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     list.replaceChildren(items.length ? h("div", { class: "directory-grid" }, items.map((pack) =>
-      card(pack, editor ? packControls(pack, page, editor, load) : learnerLink(pack))))
+      card(pack, editor ? packControls(pack, page, editor, load) : learnerLink(pack, client))))
       : h("p", { class: "muted" }, "هنوز بسته‌ای در این فهرست نیست."),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
@@ -74,9 +75,11 @@ export async function renderLearningPacks(view, admin, sandbox, therapist) {
   await load();
 }
 
-function learnerLink(pack) {
-  if (pack.sandbox_checkout_available) return packCheckout(pack, offerTerms(pack));
-  if (pack.price_rial) return h("p", { class: "muted" }, "خرید آنلاین هنوز فعال نیست.");
+function learnerLink(pack, client) {
+  if (client && (pack.live_checkout_available || pack.sandbox_checkout_available)) {
+    return packCheckout(pack, offerTerms(pack));
+  }
+  if (client && pack.price_rial) return h("p", { class: "muted" }, "خرید آنلاین هنوز فعال نیست.");
   return pack.free_access && h("div", { class: "row" },
     h("a", { class: "btn ghost small", href: `${HASH}/${pack.id}` }, "درس رایگان"),
     pack.free_access_days && h("small", {}, accessTerm(pack.free_access_days)));
