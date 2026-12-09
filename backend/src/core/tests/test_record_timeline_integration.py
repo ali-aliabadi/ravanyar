@@ -8,13 +8,54 @@ from django.utils import timezone
 
 from core import notes
 from core.access import REFERRAL_VERSION
-from core.models import AccessLog, Purpose, Referral
+from core.models import AccessLog, Purpose, Referral, SessionNoteChange
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
 from core.tests.test_referrals_integration import referral_parties
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 PATH = "/api/me/record/timeline"
+
+
+def test_note_saves_preserve_the_confirmation_and_add_private_update_events(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, identity = session(sign_in, 941, timedelta(hours=-3))
+    outsider = sign_in(make_phone(943))
+    note = f"/api/bookings/{identity}/note"
+    initial = timezone.now().replace(microsecond=0)
+    monkeypatch.setattr(timezone, "now", lambda: initial)
+    assert post(f"{note}/manual", therapist, {"summary": "یادداشت نمونه اولیه"}).status_code == 204
+    confirmation = get(f"{PATH}?kind=session_note", client).json()["items"][0]
+    assert confirmation["entry_id"] == identity
+    app = Client()
+    for hours in (1, 2):
+        changed = initial + timedelta(hours=hours)
+        monkeypatch.setattr(timezone, "now", lambda changed=changed: changed)
+        assert (
+            app.put(
+                note,
+                {"summary": f"یادداشت ساختگی {hours}"},
+                "application/json",
+                **bearer(therapist),
+            ).status_code
+            == 204
+        )
+
+    response = get(PATH, client)
+    first, second, original = response.json()["items"]
+    assert response["Cache-Control"] == "no-store" and response.json()["count"] == 3
+    assert original == confirmation
+    assert first["kind"] == second["kind"] == "session_note_update"
+    assert first["at"] > second["at"] > original["at"]
+    assert first["booking_id"] == second["booking_id"] == identity
+    assert "یادداشت ساختگی" not in response.content.decode()
+    filtered = get(f"{PATH}?kind=session_note_update", client).json()
+    assert filtered == {"items": [first, second], "count": 2}
+    assert get(PATH, outsider).json() == {"items": [], "count": 0}
+    assert get(note, client).json()["summary"] == "یادداشت ساختگی 2"
+    assert app.delete("/api/me", **bearer(client)).status_code == 204
+    assert not SessionNoteChange.objects.filter(note_id=UUID(identity)).exists()
 
 
 def test_care_timeline_lists_owned_metadata_and_pages_across_entry_types(

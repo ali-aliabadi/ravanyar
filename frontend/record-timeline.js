@@ -2,8 +2,10 @@ import { api, busy, faDateTime, field, h } from "./lib.js";
 
 const PAGE_SIZE = 20;
 const referralLink = (event) => `#referrals/${encodeURIComponent(event.entry_id)}`;
+const sessionNoteLink = (event) => `#record/note/${encodeURIComponent(event.booking_id)}`;
 const SECTIONS = {
-  session_note: ["تأیید خلاصهٔ جلسه", (event) => `#record/note/${encodeURIComponent(event.booking_id)}`],
+  session_note: ["تأیید خلاصهٔ جلسه", sessionNoteLink],
+  session_note_update: ["به‌روزرسانی خلاصهٔ جلسه", sessionNoteLink],
   assessment: ["ثبت ارزیابی", () => "#record/assessments"],
   goal: ["تعریف هدف درمان", () => "#record/goals"],
   exercise: ["تعیین تمرین", () => "#exercises"],

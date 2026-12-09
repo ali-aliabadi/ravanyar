@@ -22,6 +22,7 @@ from core.models.booking import (
     SessionAiConsent,
     SessionAttendance,
     SessionNote,
+    SessionNoteChange,
     Slot,
 )
 from core.models.care_goal import CareGoal, CareGoalStateEvent
@@ -123,6 +124,7 @@ __all__ = [
     "SessionAttendance",
     "SessionFeedback",
     "SessionNote",
+    "SessionNoteChange",
     "SignInCode",
     "Slot",
     "Specialty",

@@ -7,7 +7,7 @@ from typing import cast
 from uuid import UUID
 
 from django.core.paginator import Paginator
-from django.db.models import F, Model, Q, QuerySet, Value
+from django.db.models import F, Model, OuterRef, Q, QuerySet, Subquery, Value
 from django.db.models.functions import Coalesce, Least
 from django.utils import timezone
 
@@ -22,12 +22,14 @@ from core.models import (
     Referral,
     Role,
     SessionNote,
+    SessionNoteChange,
 )
 from core.verification import require_role
 
 
 class Kind(StrEnum):
     SESSION_NOTE = "session_note"
+    SESSION_NOTE_UPDATE = "session_note_update"
     ASSESSMENT = "assessment"
     GOAL = "goal"
     EXERCISE = "exercise"
@@ -44,12 +46,12 @@ class Event:
 
 
 def _entries(
-    rows: QuerySet[Model], kind: Kind, recorded_at: str
+    rows: QuerySet[Model], kind: Kind, recorded_at: str, booking_field: str = "booking_id"
 ) -> QuerySet[Model, tuple[UUID, UUID, datetime, str]]:
     projection = (
         rows.order_by()
         .annotate(timeline_at=F(recorded_at), timeline_kind=Value(kind.value))
-        .values_list("pk", "booking_id", "timeline_at", "timeline_kind")
+        .values_list("pk", booking_field, "timeline_at", "timeline_kind")
     )
     # These named fields have the same database types across every source model.
     return cast("QuerySet[Model, tuple[UUID, UUID, datetime, str]]", projection)
@@ -59,12 +61,24 @@ def for_client(client: Account, number: int, kind: Kind | None = None) -> tuple[
     require_role(client, Role.CLIENT)
     authorize(client, client, Purpose.RECORD_TIMELINE)
     owned = {"booking__client": client, "booking__client__is_active": True}
+    first_saved = (
+        SessionNoteChange.objects.filter(note_id=OuterRef("pk"))
+        .order_by("previous_at", "pk")
+        .values("previous_at")[:1]
+    )
+    confirmed = SessionNote.objects.filter(
+        **owned, status=NoteStatus.CONFIRMED, confirmed_at__isnull=False
+    )
     notes = _entries(
-        SessionNote.objects.filter(
-            **owned, status=NoteStatus.CONFIRMED, confirmed_at__isnull=False
-        ),
+        confirmed.annotate(first_saved=Coalesce(Subquery(first_saved), "confirmed_at")),
         Kind.SESSION_NOTE,
-        "confirmed_at",
+        "first_saved",
+    )
+    note_updates = _entries(
+        SessionNoteChange.objects.filter(note_id__in=confirmed.values("pk")),
+        Kind.SESSION_NOTE_UPDATE,
+        "changed_at",
+        "note_id",
     )
     assessments = _entries(AssessmentResult.objects.filter(**owned), Kind.ASSESSMENT, "created_at")
     goals = _entries(CareGoal.objects.filter(**owned), Kind.GOAL, "created_at")
@@ -77,6 +91,7 @@ def for_client(client: Account, number: int, kind: Kind | None = None) -> tuple[
     access_ends = _entries(ended, Kind.REFERRAL_ENDED, "ended_at")
     by_kind = {
         Kind.SESSION_NOTE: notes,
+        Kind.SESSION_NOTE_UPDATE: note_updates,
         Kind.ASSESSMENT: assessments,
         Kind.GOAL: goals,
         Kind.EXERCISE: exercises,
@@ -86,7 +101,9 @@ def for_client(client: Account, number: int, kind: Kind | None = None) -> tuple[
     selected = (
         by_kind[kind]
         if kind is not None
-        else notes.union(assessments, goals, exercises, referrals, access_ends, all=True)
+        else notes.union(
+            note_updates, assessments, goals, exercises, referrals, access_ends, all=True
+        )
     )
     ordered = selected.order_by("-timeline_at", "timeline_kind", "pk")
     page = Paginator(ordered, 20).get_page(number)
