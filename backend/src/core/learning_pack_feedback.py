@@ -8,7 +8,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import transaction
 
-from core import learning_packs
+from core import learning_pack_checkout, learning_packs
 from core.crypto import aad, blind_index, decrypt, encrypt
 from core.errors import NotFoundError, OutdatedVersionError
 from core.models import (
@@ -21,6 +21,7 @@ from core.models import (
 from core.verification import require_role
 
 VERSION = "free-lesson-feedback-draft-1"
+TEST_PURCHASE_VERSION = "test-lesson-feedback-draft-1"
 MIN_RESPONSE_GROUP = 5
 
 
@@ -44,18 +45,21 @@ class Report:
     band: Band
 
 
-def _edition(client: Account, identity: UUID, *, lock: bool = False) -> LearningPackEdition:
-    require_role(client, Role.CLIENT)
+def _current_pack(identity: UUID, *, free_access: bool, lock: bool) -> LearningPack:
     if not settings.PRELAUNCH:
         raise NotFoundError
-    packs = LearningPack.objects.filter(pk=identity, published_at__isnull=False, free_access=True)
+    packs = LearningPack.objects.filter(
+        pk=identity, published_at__isnull=False, free_access=free_access
+    )
     if lock:
         packs = packs.select_for_update()
     current = packs.only("edition").first()
-    if current is None or not learning_packs.completed_free_lesson(
-        client, identity, current.edition, lock=lock
-    ):
+    if current is None:
         raise NotFoundError
+    return current
+
+
+def _edition(current: LearningPack) -> LearningPackEdition:
     edition = (
         LearningPackEdition.objects.filter(pack=current, number=current.edition)
         .only("pack_id", "number", "feedback_tally_ct")
@@ -64,6 +68,22 @@ def _edition(client: Account, identity: UUID, *, lock: bool = False) -> Learning
     if edition is None:
         raise NotFoundError
     return edition
+
+
+def _free_edition(client: Account, identity: UUID, *, lock: bool) -> LearningPackEdition:
+    require_role(client, Role.CLIENT)
+    current = _current_pack(identity, free_access=True, lock=lock)
+    if not learning_packs.completed_free_lesson(client, identity, current.edition, lock=lock):
+        raise NotFoundError
+    return _edition(current)
+
+
+def _test_edition(client: Account, identity: UUID, *, lock: bool) -> LearningPackEdition:
+    offer = learning_pack_checkout.completed_test_offer(client, identity, lock=lock)
+    current = _current_pack(offer.pack_id, free_access=False, lock=lock)
+    if current.edition != offer.edition:
+        raise NotFoundError
+    return _edition(current)
 
 
 def _location(edition: LearningPackEdition) -> bytes:
@@ -82,12 +102,19 @@ def counts(edition: LearningPackEdition) -> tuple[int, int]:
     return int(helpful), int(unhelpful)
 
 
-def state(client: Account, identity: UUID) -> State:
-    edition = _edition(client, identity)
+def _state(edition: LearningPackEdition, client: Account, version: str) -> State:
     submitted = LearningPackFeedbackReceipt.objects.filter(
         edition=edition, receipt_index=_receipt(edition, client)
     ).exists()
-    return State(edition.number, VERSION, submitted)
+    return State(edition.number, version, submitted)
+
+
+def state(client: Account, identity: UUID) -> State:
+    return _state(_free_edition(client, identity, lock=False), client, VERSION)
+
+
+def test_purchase_state(client: Account, identity: UUID) -> State:
+    return _state(_test_edition(client, identity, lock=False), client, TEST_PURCHASE_VERSION)
 
 
 def report(editor: Account, identity: UUID, number: int) -> Report:
@@ -95,7 +122,7 @@ def report(editor: Account, identity: UUID, number: int) -> Report:
     if not settings.PRELAUNCH:
         raise NotFoundError
     edition = (
-        LearningPackEdition.objects.filter(pack_id=identity, number=number, price_rial=None)
+        LearningPackEdition.objects.filter(pack_id=identity, number=number)
         .select_related("pack")
         .only("pack", "number", "feedback_tally_ct", "pack__published_at", "pack__edition")
         .first()
@@ -115,21 +142,46 @@ def report(editor: Account, identity: UUID, number: int) -> Report:
     return Report(Band.MIXED)
 
 
-@transaction.atomic
-def submit(client: Account, identity: UUID, number: int, version: str, helpful: bool) -> None:
+def _lock_client(client: Account) -> None:
     require_role(client, Role.CLIENT)
     if not Account.objects.select_for_update().filter(pk=client.pk, is_active=True).exists():
         raise NotFoundError
-    edition = _edition(client, identity, lock=True)
+
+
+def _record(
+    edition: LearningPackEdition,
+    client: Account,
+    number: int,
+    version: str,
+    helpful: bool,
+    *,
+    expected_version: str,
+) -> None:
     if edition.number != number:
         raise NotFoundError
-    if version != VERSION:
+    if version != expected_version:
         raise OutdatedVersionError
     _, created = LearningPackFeedbackReceipt.objects.get_or_create(
-        edition=edition, receipt_index=_receipt(edition, client), defaults={"version": VERSION}
+        edition=edition, receipt_index=_receipt(edition, client), defaults={"version": version}
     )
     if created:
         yes, no = counts(edition)
         totals = pack(">QQ", yes + int(helpful), no + int(not helpful))
         edition.feedback_tally_ct = encrypt(settings.MASTER_KEY, _location(edition), totals)
         edition.save(update_fields=["feedback_tally_ct"])
+
+
+@transaction.atomic
+def submit(client: Account, identity: UUID, number: int, version: str, helpful: bool) -> None:
+    _lock_client(client)
+    edition = _free_edition(client, identity, lock=True)
+    _record(edition, client, number, version, helpful, expected_version=VERSION)
+
+
+@transaction.atomic
+def submit_test_purchase(
+    client: Account, identity: UUID, number: int, version: str, helpful: bool
+) -> None:
+    _lock_client(client)
+    edition = _test_edition(client, identity, lock=True)
+    _record(edition, client, number, version, helpful, expected_version=TEST_PURCHASE_VERSION)

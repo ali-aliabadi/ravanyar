@@ -67,6 +67,7 @@ class Lesson:
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
     source_id: str | None = None
+    anonymous_feedback_available: bool = False
 
 
 def _location(row: LearningPackPurchase, field: str) -> bytes:
@@ -321,6 +322,13 @@ def can_access_lesson(row: LearningPackPurchase) -> bool:
     )
 
 
+def completed_test_offer(client: Account, identity: UUID, *, lock: bool) -> Offer:
+    row = owned_purchase(client, identity, lock=lock)
+    if not row.demo or row.completed_at is None or not can_access_lesson(row):
+        raise NotFoundError
+    return _offer(row)
+
+
 def lesson(client: Account, identity: UUID) -> Lesson:
     row = owned_purchase(client, identity)
     if not can_access_lesson(row):
@@ -328,6 +336,7 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     offer = _offer(row)
     edition = (
         LearningPackEdition.objects.filter(pack_id=offer.pack_id, number=offer.edition)
+        .select_related("pack")
         .only(
             "lesson_title",
             "lesson_snapshot",
@@ -337,6 +346,8 @@ def lesson(client: Account, identity: UUID) -> Lesson:
             "worksheet_download_allowed",
             "arts_topic",
             "source_id",
+            "pack__published_at",
+            "pack__edition",
         )
         .first()
     )
@@ -353,4 +364,9 @@ def lesson(client: Account, identity: UUID) -> Lesson:
         edition.worksheet_download_allowed and bool(edition.worksheet_snapshot),
         edition.arts_topic or None,
         edition.source_id or None,
+        anonymous_feedback_available=(
+            row.demo
+            and edition.pack.published_at is not None
+            and edition.pack.edition == offer.edition
+        ),
     )
