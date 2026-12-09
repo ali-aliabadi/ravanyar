@@ -1,7 +1,8 @@
 import { chip, fa, faDate, h } from "./lib.js";
 
 export const KINDS = { book: "کتاب", course: "دورهٔ آموزشی", tool: "ابزار آموزشی" };
-export const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر", family: "خدمات مکمل خانواده" };
+export const SERVICE_KINDS = { legal: "حقوقی", financial: "مالی", practice: "کسب‌وکار درمانگر",
+  family: "خدمات مکمل خانواده", insurance: "بیمه", room: "اجارهٔ اتاق مشاوره", opportunity: "فرصت همکاری حرفه‌ای" };
 export const CONTACT_MODES = { online: "غیرحضوری", in_person: "حضوری" };
 export const SERVICE_MODES = { ...CONTACT_MODES, both: "حضوری و غیرحضوری" };
 

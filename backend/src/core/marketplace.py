@@ -22,7 +22,15 @@ from core.models import (
 from core.models.catalog_product import SalePermissionBasis, ServiceMode, SponsorTopic
 from core.verification import require_role
 
-SERVICE_KINDS = (ProductKind.LEGAL, ProductKind.FINANCIAL, ProductKind.PRACTICE, ProductKind.FAMILY)
+SERVICE_KINDS = (
+    ProductKind.LEGAL,
+    ProductKind.FINANCIAL,
+    ProductKind.PRACTICE,
+    ProductKind.FAMILY,
+    ProductKind.INSURANCE,
+    ProductKind.ROOM,
+    ProductKind.OPPORTUNITY,
+)
 type ReviewSource = Literal["website", "registry"]
 type ContactMode = Literal["online", "in_person"]
 

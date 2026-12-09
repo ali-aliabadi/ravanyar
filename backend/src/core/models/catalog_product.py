@@ -14,6 +14,9 @@ class ProductKind(models.TextChoices):
     FINANCIAL = "financial"
     PRACTICE = "practice"
     FAMILY = "family"
+    INSURANCE = "insurance"
+    ROOM = "room"
+    OPPORTUNITY = "opportunity"
 
 
 class ServiceMode(models.TextChoices):
