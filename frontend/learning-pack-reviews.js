@@ -1,6 +1,7 @@
 import { api, busy, chip, confirmAction, field, h } from "./lib.js";
 import { listingPanel } from "./catalog-listing.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
+import { leaveLearningPackAudio, packAudio } from "./learning-pack-audio.js";
 
 export const REVIEW_HASH = "#marketplace/learning-packs/reviews";
 const INBOX = "/me/learning-pack-reviews";
@@ -76,6 +77,7 @@ export async function renderPackReviews(view, identity) {
   async function load() {
     const draft = await api("GET", path);
     if (!section.isConnected) return;
+    leaveLearningPackAudio();
     const action = (approved, label) => h("button", { type: "button", class: "btn ghost small", onclick: async (event) => {
       const button = event.currentTarget;
       if (!await confirmAction(label, approved ? "تأیید شما امکان انتشار همین نسخه را فراهم می‌کند."
@@ -90,7 +92,8 @@ export async function renderPackReviews(view, identity) {
       h("p", { class: "learning-text", dir: "auto" }, draft.outline),
       draft.objectives.length > 0 && h("ol", {}, draft.objectives.map((objective) => h("li", { dir: "auto" }, objective))),
       h("p", { class: "learning-text", dir: "auto" }, draft.lesson_text),
-      worksheetPanel(draft.worksheet_text), chip(LABELS[draft.review_status]),
+      worksheetPanel(draft.worksheet_text), packAudio(draft.audio_id, `${path}/audio`),
+      chip(LABELS[draft.review_status]),
       h("div", { class: "row" }, action(true, "تأیید محتوا"), action(false, "درخواست اصلاح"))));
   }
   await load();

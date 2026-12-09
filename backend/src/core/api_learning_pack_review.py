@@ -7,7 +7,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import StrictBool
 
-from core import learning_pack_review
+from core import learning_pack_audio, learning_pack_review
 from core.api_marketplace import ListingRevision
 from core.auth import current
 from core.models import LearningPack
@@ -38,6 +38,7 @@ class ReviewableDraft(DraftRow):
     objectives: list[str]
     lesson_text: str
     worksheet_text: str = ""
+    audio_id: str = ""
     review_revision: str
 
 
@@ -75,6 +76,12 @@ def inbox(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack
 def draft(request: HttpRequest, response: HttpResponse, identity: UUID) -> LearningPack:
     response["Cache-Control"] = "no-store"
     return learning_pack_review.read(current(request).account, identity)
+
+
+@router.get("/me/learning-pack-reviews/{identity}/audio")
+def draft_audio(request: HttpRequest, identity: UUID) -> HttpResponse:
+    pack = learning_pack_review.read(current(request).account, identity)
+    return learning_pack_audio.response(pack.audio_id)
 
 
 @router.put("/me/learning-pack-reviews/{identity}", response={204: None})

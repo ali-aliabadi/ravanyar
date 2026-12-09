@@ -1,5 +1,6 @@
 import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination, toast } from "./lib.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
+import { packAudio } from "./learning-pack-audio.js";
 
 const PATH = "/me/learning-pack-purchases";
 export const PACK_PURCHASES = "#marketplace/learning-packs/purchases";
@@ -107,6 +108,7 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
       h("h2", { dir: "auto" }, lesson.title), h("small", {}, `نسخهٔ ${fa(lesson.edition)}`),
       h("p", { class: "learning-text", dir: "auto" }, lesson.text),
       worksheetPanel(lesson.worksheet_text),
+      packAudio(lesson.audio_id, `${path}/lesson/audio`),
       completionControl(path, lesson.completed_at, true));
     return;
   }

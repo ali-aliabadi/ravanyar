@@ -20,7 +20,7 @@ from core.models import (
     LearningPackPurchase,
     Role,
 )
-from core.models.learning_pack import PackReviewStatus
+from core.models.learning_pack import PackAudio, PackReviewStatus
 from core.verification import require_role
 
 type RightsBasis = Literal["", "original", "permission"]
@@ -40,6 +40,7 @@ class Content:
     paid_access_days: int | None = None
     objectives: list[str] = field(default_factory=list)
     worksheet_text: str | None = None
+    audio_id: PackAudio | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ class Lesson:
     expires_at: datetime | None
     free_access_days: int | None
     worksheet_text: str | None = None
+    audio_id: str | None = None
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -102,6 +104,8 @@ def save(
         del fields["rights_basis"]
     if content.worksheet_text is None:
         del fields["worksheet_text"]
+    if content.audio_id is None:
+        del fields["audio_id"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -144,6 +148,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             lesson_title=pack.title if pack.price_rial is not None else "",
             lesson_snapshot=pack.lesson_text if pack.price_rial is not None else "",
             worksheet_snapshot=pack.worksheet_text if pack.price_rial is not None else "",
+            audio_id=pack.audio_id if pack.price_rial is not None else "",
         )
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
@@ -187,13 +192,21 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
         When(~Q(worksheet_text="") & Exists(active), then="worksheet_text"),
         output_field=TextField(),
     )
+    audio = Case(When(~Q(audio_id="") & Exists(active), then="audio_id"), output_field=TextField())
     completed = Exists(active.filter(completed_edition=OuterRef("edition")))
     expires_at = Subquery(grants.values("expires_at")[:1])
     row = (
         _free_packs()
         .filter(pk=identity)
         .values_list(
-            "title", visible_text, "edition", completed, expires_at, "free_access_days", worksheet
+            "title",
+            visible_text,
+            "edition",
+            completed,
+            expires_at,
+            "free_access_days",
+            worksheet,
+            audio,
         )
         .first()
     )

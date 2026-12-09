@@ -2,6 +2,7 @@ import { api, busy, chip, confirmAction, fa, faDate, faDateTime, field, h } from
 import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases } from "./learning-pack-checkout.js";
 import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack-reviews.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
+import { leaveLearningPackAudio, PACK_AUDIO, packAudio } from "./learning-pack-audio.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -99,13 +100,17 @@ async function renderLesson(view, identity) {
   async function load(focus = "") {
     const lesson = await api("GET", path);
     if (!panel.isConnected) return;
+    leaveLearningPackAudio();
     const hasAccess = lesson.lesson_text !== null;
     const expired = !hasAccess && Boolean(lesson.expires_at);
     const changeAccess = (method, label, style) => h("button", { class: `btn ${style} small`,
       type: "button", onclick: (event) => busy(event.currentTarget, async () => {
         await api(method, path);
         if (!panel.isConnected) return;
-        if (method === "DELETE") panel.querySelector("[data-lesson-content]")?.remove();
+        if (method === "DELETE") {
+          leaveLearningPackAudio();
+          panel.querySelector("[data-lesson-content]")?.remove();
+        }
         await load("access");
       }) }, label);
     const button = hasAccess ? changeAccess("DELETE", "حذف دسترسی من", "primary")
@@ -117,7 +122,8 @@ async function renderLesson(view, identity) {
       }) }, lesson.completed ? "برداشتن علامت تکمیل" : "علامت‌گذاری به‌عنوان تکمیل‌شده");
     panel.replaceChildren(h("h1", { dir: "auto" }, lesson.title),
       hasAccess ? h("div", { class: "stack", "data-lesson-content": "" },
-        h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text), worksheetPanel(lesson.worksheet_text))
+        h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text), worksheetPanel(lesson.worksheet_text),
+        packAudio(lesson.audio_id, `${path}/audio?edition=${lesson.edition}`))
         : h("p", {}, accessTerm(lesson.free_access_days)),
       lesson.expires_at && h("small", { class: "muted" },
         `${expired ? "پایان دسترسی در" : "دسترسی تا"} ${faDateTime(lesson.expires_at)}`),
@@ -138,6 +144,8 @@ function editorialForm(load) {
   const objectives = h("textarea", { rows: 4, maxlength: 704, dir: "auto" });
   const lesson = textarea(8, 12000);
   const worksheet = h("textarea", { rows: 5, maxlength: 6000, dir: "auto" });
+  const audio = h("select", {}, h("option", { value: "" }, "بدون صوت"),
+    Object.entries(PACK_AUDIO).map(([value, label]) => h("option", { value }, label)));
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
   const duration = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
@@ -152,7 +160,7 @@ function editorialForm(load) {
   free.addEventListener("change", syncTerms);
   price.addEventListener("input", syncTerms);
   const inputs = { title, instructor, description, outline, lesson_text: lesson,
-    worksheet_text: worksheet, rights_basis: rights };
+    worksheet_text: worksheet, audio_id: audio, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
   const caption = h("summary", {}, "بستهٔ تازه");
@@ -162,6 +170,7 @@ function editorialForm(load) {
     field("متن آموزشی", lesson,
       "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
     field("متن کاربرگ تمرین", worksheet),
+    field("تمرین صوتی", audio),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
     field("مدت دسترسی رایگان به روز", duration, "برای دسترسی بدون محدودیت، این فیلد را خالی بگذارید."),
