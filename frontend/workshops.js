@@ -9,6 +9,7 @@ import { workshopOrganizerRoster } from "./workshop-roster.js";
 import { workshopRound } from "./workshop-round.js";
 import { workshopAgenda } from "./workshop-agenda.js";
 import { workshopDiscussion } from "./workshop-discussion.js";
+import { renderWorkshopBroadcast, workshopBroadcastLink } from "./workshop-broadcast.js";
 import { STUDY_CASE_TITLES, studyCaseLink } from "./study-cases.js";
 import { READING_TITLES, researchReadingLink } from "./research-readings.js";
 
@@ -53,6 +54,7 @@ function academicMaterialEditor(item, material, refresh) {
 async function renderWorkshops(view, ctx) {
   const own = ctx.me.role === "therapist";
   const [, sub, identity, source] = location.hash.split("/");
+  if (sub === "live" && identity) return renderWorkshopBroadcast(view, identity, own);
   if (!own && sub === "payments") return renderWorkshopCheckouts(view, ctx.paymentSandbox, identity, source === "return");
   if (!own && sub === "certificate" && identity) return workshopCertificate(view, identity);
   if (!own && sub === "feedback" && identity) return privateRating(view, {
@@ -185,6 +187,8 @@ async function renderWorkshops(view, ctx) {
         item.group_size && h("small", {}, `تمرین گروهی تا ${fa(item.group_size)} نفر`),
         item.organizer_name && h("small", {}, item.organizer_name)),
       own ? controls(item, page) : registrationControls(item, () => load(currentPage), ctx.paymentSandbox),
+      ((own && approved && item.published_at) || (!own && item.registered))
+        && workshopBroadcastLink(item, own),
       own && approved && !item.published_at && Date.parse(item.start_at) > Date.now()
         && [CASE_MATERIAL, RESEARCH_MATERIAL].map((material) => academicMaterialEditor(item, material, () => load(page))),
       own && approved && Date.parse(item.start_at) > Date.now() && workshopAgenda(item.id, true),
