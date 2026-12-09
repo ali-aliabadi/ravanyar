@@ -238,6 +238,15 @@ def _active(grants: QuerySet[LearningPackAccess]) -> QuerySet[LearningPackAccess
     return grants.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()))
 
 
+def completed_free_lesson(
+    account: Account, identity: UUID, edition: int, *, lock: bool = False
+) -> bool:
+    grants = _active(_grants(account, identity)).filter(completed_edition=edition)
+    if lock:
+        grants = grants.select_for_update(of=("self",))
+    return grants.exists()
+
+
 def read_lesson(account: Account, identity: UUID) -> Lesson:
     grants = _grants(account, identity)
     active = _active(grants)
