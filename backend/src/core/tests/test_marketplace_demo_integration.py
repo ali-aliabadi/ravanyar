@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from core import zarinpal
 from core.crypto import blind_index
-from core.models import Account, CatalogOrderSandboxPayment, CatalogProduct, Role
+from core.models import Account, CatalogOrderSandboxPayment, CatalogProduct, CatalogSeller, Role
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 from core.tests.test_marketplace_sandbox_integration import DRAFTS, PAYMENTS, PRICE, draft_for
@@ -83,8 +83,18 @@ def test_only_the_buyer_can_cancel_an_undispatched_test_order(
     owner_phone, other_phone, admin_phone = (make_phone(number) for number in (1850, 1851, 1852))
     owner, other, admin = (sign_in(phone) for phone in (owner_phone, other_phone, admin_phone))
     Account.objects.filter(phone_index=blind_index(admin_phone)).update(role=Role.ADMIN)
+    seller = CatalogSeller.objects.create(
+        name="Synthetic publisher", kind="publisher", description="Synthetic seller profile"
+    )
+    replacement = CatalogSeller.objects.create(
+        name="Second publisher", kind="publisher", description="Synthetic replacement profile"
+    )
     product = CatalogProduct.objects.create(
-        title="Synthetic book", kind="book", price_rial=PRICE, published_at=timezone.now()
+        title="Synthetic book",
+        kind="book",
+        price_rial=PRICE,
+        published_at=timezone.now(),
+        seller_profile=seller,
     )
     draft = draft_for(owner, product)
     create = f"{DRAFTS}/{draft}/test-order"
@@ -92,17 +102,37 @@ def test_only_the_buyer_can_cancel_an_undispatched_test_order(
     queue = "/api/admin/marketplace-delivery"
     with override_settings(TEST_PHONES=frozenset({owner_phone, other_phone})):
         identity = post(create, owner, amount).json()["id"]
+        seller.refresh_from_db()
+        assert (seller.demo_order_count, seller.demo_order_total_rial) == (1, 2 * PRICE)
+        assert post(create, owner, amount).json()["id"] == identity
+        sales = {
+            item["id"]: item["demo_activity"]
+            for item in get("/api/admin/marketplace/sellers", admin).json()["items"]
+        }
+        assert sales[str(seller.pk)] == {"order_count": 1, "subtotal_rial": 2 * PRICE}
+        assert get("/api/admin/marketplace/sellers", other).status_code == 403
+        with override_settings(PRELAUNCH=False):
+            outside_staging = get("/api/admin/marketplace/sellers", admin).json()["items"]
+            assert all("demo_activity" not in item for item in outside_staging)
+        order = CatalogOrderSandboxPayment.objects.get(pk=identity)
+        assert order.demo_seller_totals_ct is not None
+        assert str(seller.pk).encode() not in order.demo_seller_totals_ct
         path = f"{PAYMENTS}/{identity}"
         cancel = f"{path}/cancel-test-order"
         assert get(path, owner).json()["demo_can_cancel"] is True
         assert post(cancel, other).status_code == 404
         assert post(cancel, admin).status_code == 403
         assert [item["id"] for item in get(queue, admin).json()["items"]] == [identity]
+        CatalogProduct.objects.filter(pk=product.pk).update(seller_profile=replacement)
         assert post(cancel, owner).status_code == 204
         receipt = get(path, owner).json()
         assert receipt["cancelled_at"] and receipt["status"] == "verified"
         assert receipt["reference"] is None and "demo_can_cancel" not in receipt
         assert post(cancel, owner).status_code == 204
+        seller.refresh_from_db()
+        replacement.refresh_from_db()
+        assert (seller.demo_order_count, seller.demo_order_total_rial) == (0, 0)
+        assert (replacement.demo_order_count, replacement.demo_order_total_rial) == (0, 0)
         assert post(create, owner, amount).json()["id"] == identity
         assert get(path, owner).json() == receipt
         assert get(queue, admin).json()["items"] == []

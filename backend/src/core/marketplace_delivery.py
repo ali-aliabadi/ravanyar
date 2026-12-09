@@ -1,18 +1,51 @@
 """Delivery tracking for verified marketplace test orders."""
 
+import json
 from typing import Literal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
 from core import marketplace_orders, zarinpal
+from core.access import authorize, seal, unseal
+from core.crypto import aad
 from core.errors import NotFoundError, WrongStateError
-from core.models import Account, CatalogOrderSandboxPayment, OrderPaymentStatus, Role
+from core.models import (
+    Account,
+    CatalogOrderSandboxPayment,
+    CatalogProduct,
+    CatalogSeller,
+    OrderPaymentStatus,
+    Purpose,
+    Role,
+)
 from core.verification import require_role
 
 type Stage = Literal["dispatched", "delivered"]
+
+
+def _attribution_location(order: CatalogOrderSandboxPayment) -> bytes:
+    return aad("core_catalogordersandboxpayment", "demo_seller_totals", order.pk)
+
+
+def _seller_subtotals(contents: marketplace_orders.DraftSnapshot) -> dict[str, int]:
+    lines = {line["id"]: line["line_total_rial"] for line in contents["items"]}
+    products = CatalogProduct.objects.filter(pk__in=lines, seller_profile_id__isnull=False)
+    totals: dict[str, int] = {}
+    for product_id, seller_id in products.values_list("pk", "seller_profile_id"):
+        key = str(seller_id)
+        totals[key] = totals.get(key, 0) + lines[str(product_id)]
+    return totals
+
+
+def _update_seller_totals(totals: dict[str, int], step: Literal[-1, 1]) -> None:
+    for seller_id, amount in sorted(totals.items()):
+        CatalogSeller.objects.filter(pk=seller_id).update(
+            demo_order_count=F("demo_order_count") + step,
+            demo_order_total_rial=F("demo_order_total_rial") + step * amount,
+        )
 
 
 @transaction.atomic
@@ -32,13 +65,21 @@ def create_demo(client: Account, draft_id: UUID, expected_amount: int) -> UUID:
     if not marketplace_orders.offer_current(snapshot):
         raise WrongStateError
     now = timezone.now()
-    return CatalogOrderSandboxPayment.objects.create(
+    order = CatalogOrderSandboxPayment(
         draft=draft,
         status=OrderPaymentStatus.VERIFIED,
         verified_at=now,
         expires_at=now,
         demo=True,
-    ).pk
+    )
+    totals = _seller_subtotals(snapshot)
+    if totals:
+        order.demo_seller_totals_ct = seal(
+            owner, _attribution_location(order), json.dumps(totals).encode()
+        )
+    order.save(force_insert=True)
+    _update_seller_totals(totals, 1)
+    return order.pk
 
 
 def _verified() -> QuerySet[CatalogOrderSandboxPayment]:
@@ -91,7 +132,7 @@ def cancel_demo(client: Account, identity: UUID) -> None:
         _verified()
         .filter(pk=identity, demo=True, draft__client=owner)
         .select_for_update(of=("self",))
-        .only("cancelled_at", "dispatched_at")
+        .only("cancelled_at", "dispatched_at", "demo_seller_totals_ct", "draft_id")
         .first()
     )
     if order is None:
@@ -99,5 +140,13 @@ def cancel_demo(client: Account, identity: UUID) -> None:
     if not marketplace_orders.demo_enabled(owner) or order.dispatched_at is not None:
         raise WrongStateError
     if order.cancelled_at is None:
+        if order.demo_seller_totals_ct is not None:
+            grant = authorize(owner, owner, Purpose.MARKETPLACE_ORDER, resource=order.draft_id)
+            totals: dict[str, int] = json.loads(
+                unseal(
+                    grant, owner, _attribution_location(order), bytes(order.demo_seller_totals_ct)
+                )
+            )
+            _update_seller_totals(totals, -1)
         order.cancelled_at = timezone.now()
         order.save(update_fields=["cancelled_at"])

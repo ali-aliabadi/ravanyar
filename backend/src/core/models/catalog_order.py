@@ -47,6 +47,7 @@ class CatalogOrderSandboxPayment(models.Model):
     gateway_mode = models.CharField(max_length=8, default="sandbox")
     gateway_account_index = models.CharField(max_length=64, blank=True, default="")
     demo = models.BooleanField(default=False)
+    demo_seller_totals_ct = models.BinaryField(null=True)
     authority_ct = models.BinaryField(null=True)
     authority_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     reference_ct = models.BinaryField(null=True)
@@ -79,6 +80,10 @@ class CatalogOrderSandboxPayment(models.Model):
                 condition=models.Q(cancelled_at__isnull=True)
                 | models.Q(demo=True, dispatched_at__isnull=True, delivered_at__isnull=True),
                 name="marketplace_cancel_only_undispatched_demo_order",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(demo=True) | models.Q(demo_seller_totals_ct__isnull=True),
+                name="marketplace_attribution_requires_demo_order",
             ),
         )
 

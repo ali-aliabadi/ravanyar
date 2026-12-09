@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
+from django.conf import settings
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
@@ -45,12 +46,26 @@ class SellerOut(SellerIn):
     id: UUID
 
 
+class DemoSellerActivity(Schema):
+    order_count: int
+    subtotal_rial: int
+
+
 class SellerDraft(SellerOut):
     published_at: datetime | None
     published_product_count: int
     draft_product_count: int
     reviewed_product_count: int
     sponsored_product_count: int
+    demo_activity: DemoSellerActivity | None = None
+
+    @staticmethod
+    def resolve_demo_activity(seller: CatalogSeller) -> DemoSellerActivity | None:
+        if not settings.PRELAUNCH:
+            return None
+        return DemoSellerActivity(
+            order_count=seller.demo_order_count, subtotal_rial=seller.demo_order_total_rial
+        )
 
 
 class CatalogIn(ProductIn):
@@ -245,7 +260,7 @@ def seller_profile(request: HttpRequest, identity: UUID) -> CatalogSeller:
     return catalog_sellers.profile(identity)
 
 
-@router.get("/admin/marketplace/sellers", response=list[SellerDraft])
+@router.get("/admin/marketplace/sellers", response=list[SellerDraft], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def seller_drafts(request: HttpRequest, response: HttpResponse) -> QuerySet[CatalogSeller]:
     response["Cache-Control"] = "no-store"
