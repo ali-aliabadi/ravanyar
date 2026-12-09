@@ -21,6 +21,8 @@ const sellerLink = (admin) => h("a", { class: "btn ghost small", href: "#marketp
 
 async function renderCatalog(view, client) {
   const services = location.hash === "#marketplace/services";
+  const sponsored = location.hash === "#marketplace/sponsored";
+  const baseFilters = services ? {} : { sponsored: String(sponsored) };
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const mode = h("select", {}, h("option", { value: "" }, "همهٔ شیوه‌ها"), options(CONTACT_MODES));
@@ -28,21 +30,25 @@ async function renderCatalog(view, client) {
     services ? item.provider_listing_revision && h("div", { class: "stack" }, saveService(item), providerReport(item))
       : client && addToCart(item.id), !services), services ? "خدمتی با این فیلترها پیدا نشد." : undefined);
   function filter(event) {
-    const filters = {};
+    const filters = { ...baseFilters };
     if (kind.value) filters.kind = kind.value;
     if (services && mode.value) filters.mode = mode.value;
     busy(event.currentTarget, () => load(1, filters));
   }
   kind.addEventListener("change", filter);
   mode.addEventListener("change", filter);
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, services ? "خدمات حرفه‌ای و خانواده" : "فروشگاه روان‌یار"),
-    h("a", { class: "btn ghost small", href: services ? "#marketplace" : "#marketplace/services" },
-      services ? "بازگشت به فروشگاه" : "خدمات حرفه‌ای و خانواده"), learningLink(false), !services && sellerLink(false),
+  const title = services ? "خدمات حرفه‌ای و خانواده" : sponsored ? "محصولات تبلیغاتی" : "فروشگاه روان‌یار";
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
+    services || sponsored
+      ? h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه")
+      : h("a", { class: "btn ghost small", href: "#marketplace/services" }, "خدمات حرفه‌ای و خانواده"),
+    !services && !sponsored && h("a", { class: "btn ghost small", href: "#marketplace/sponsored" }, "محصولات تبلیغاتی"),
+    learningLink(false), !services && sellerLink(false),
     services && h("a", { class: "btn ghost small", href: "#marketplace/services/saved" }, "خدمات ذخیره‌شده"),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
     h("div", { class: services ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
       services && field("شیوهٔ دریافت خدمت", mode)), list);
-  await load(1);
+  await load(1, baseFilters);
 }
 
 function providerReport(item) {

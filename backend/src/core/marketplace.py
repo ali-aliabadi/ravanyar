@@ -40,11 +40,15 @@ class Details:
     service_area: str
 
 
-def browse(kind: ProductKind | None, *, services: bool = False) -> QuerySet[CatalogProduct]:
+def browse(
+    kind: ProductKind | None, *, services: bool = False, sponsored: bool | None = None
+) -> QuerySet[CatalogProduct]:
     rows = CatalogProduct.objects.filter(published_at__isnull=False)
     rows = rows.filter(kind__in=SERVICE_KINDS) if services else rows.exclude(kind__in=SERVICE_KINDS)
     if kind is not None:
         rows = rows.filter(kind=kind)
+    if sponsored is not None:
+        rows = rows.filter(sponsored=sponsored)
     return rows.order_by("-published_at", "-id")
 
 
