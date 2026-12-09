@@ -1,17 +1,19 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from uuid import UUID
 
 import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
 
-from core import learning_pack_feedback
+from core import learning_pack_feedback, learning_packs
 from core.crypto import blind_index
 from core.models import (
     Account,
     LearningPackAccess,
     LearningPackEdition,
     LearningPackFeedbackReceipt,
+    Role,
 )
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
@@ -305,6 +307,58 @@ def test_free_pack_feedback_requires_a_completed_current_edition(
     assert app.delete(publish, **bearer(editor)).status_code == 204
     assert post(publish, editor).status_code == 204
     assert post(endpoint, learner, vote).status_code == 404
+
+
+@override_settings(PRELAUNCH=True)
+def test_pack_feedback_report_only_shows_a_band_after_an_edition_closes(
+    sign_in: Callable[..., str],
+) -> None:
+    admin_phone = make_phone(1775)
+    editor = sign_in(admin_phone)
+    Account.objects.filter(phone_index=blind_index(admin_phone)).update(role="admin")
+    learner = sign_in(make_phone(1776))
+    draft = {
+        **RIGHTS,
+        "title": "درس نمونه",
+        "description": "معرفی ساختگی",
+        "instructor": "مدرس نمونه",
+        "outline": "خواندن نمونه",
+        "lesson_text": "متن ساختگی",
+        "free_access": True,
+    }
+    identity = post(ADMIN, editor, draft).json()["id"]
+    publish = f"{ADMIN}/{identity}/publish"
+    path = f"{ADMIN}/{identity}/editions"
+    participants = [Account.objects.create(role=Role.CLIENT) for _ in range(13)]
+    pack_id = UUID(identity)
+
+    def vote(edition: int, helpful: int, unhelpful: int) -> None:
+        for index, participant in enumerate(participants[: helpful + unhelpful]):
+            learning_packs.claim(participant, pack_id)
+            learning_packs.finish_lesson(participant, pack_id, edition, True)
+            learning_pack_feedback.submit(
+                participant, pack_id, edition, learning_pack_feedback.VERSION, index < helpful
+            )
+
+    app = Client()
+    assert post(publish, editor).status_code == 204
+    one = f"{path}/1/feedback"
+    vote(1, 6, 4)
+    assert get(one, learner).status_code == 403
+    assert get(one, editor).json() == {"band": "collecting"}
+    assert app.delete(publish, **bearer(editor)).status_code == 204
+    assert get(one, editor).json() == {"band": "suppressed"}
+    assert post(publish, editor).status_code == 204
+    two = f"{path}/2/feedback"
+    vote(2, 8, 5)
+    assert get(two, editor).json() == {"band": "collecting"}
+    assert app.delete(publish, **bearer(editor)).status_code == 204
+    response = get(two, editor)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert response.json() == {"band": "mostly_helpful"}
+    assert get(one, editor).json() == {"band": "suppressed"}
+    with override_settings(PRELAUNCH=False):
+        assert get(two, editor).status_code == 404
 
 
 def test_learning_pack_access_expiry_is_fixed_at_claim(

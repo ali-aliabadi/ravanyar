@@ -13,6 +13,13 @@ const PAGE_SIZE = 20;
 const HASH = "#marketplace/learning-packs";
 const RIGHTS = Object.freeze({ "": "ثبت نشده", original: "مالکیت حقوق انتشار روان‌یار",
   permission: "مجوز انتشار از دارندهٔ حقوق" });
+const FEEDBACK_BANDS = {
+  collecting: "بازخورد این نسخه هنوز در حال جمع‌آوری است.",
+  suppressed: "برای نمایش نتیجه، تعداد پاسخ‌ها در هر دو گروه باید به حداقل برسد.",
+  mostly_helpful: "بیشتر پاسخ‌دهندگان، درس را مفید دانستند.",
+  mixed: "نظر پاسخ‌دهندگان دربارهٔ مفید بودن درس متفاوت بود.",
+  mostly_unhelpful: "بیشتر پاسخ‌دهندگان، درس را مفید ندانستند.",
+};
 const offerTerms = ({ price_rial, paid_access_days }) =>
   `${price_rial.toLocaleString("fa-IR")} ریال برای ${fa(paid_access_days)} روز دسترسی`;
 
@@ -344,10 +351,29 @@ function packControls(pack, page, editor, load) {
       title: "برآورد آزمایشی سهم مدرس", recipientLabel: "سهم آزمایشی مدرس", recipientField: "instructor_rial",
     }),
     !published && assignmentPanel(path, () => load(page)),
-    pack.edition > 0 && editionHistory(path));
+    pack.edition > 0 && editionHistory(path, Boolean(demo)));
 }
 
-function editionHistory(path) {
+function editionFeedback(path) {
+  const summary = h("summary", {}, "خلاصهٔ بازخورد ناشناس");
+  const status = h("p", { class: "muted", role: "status" });
+  const panel = h("details", {}, summary, status);
+  let latest = 0;
+  panel.addEventListener("toggle", () => {
+    const request = ++latest;
+    status.textContent = "";
+    if (!panel.open) return;
+    busy(summary, async () => {
+      const result = await api("GET", path);
+      if (panel.isConnected && panel.open && request === latest) {
+        status.textContent = FEEDBACK_BANDS[result.band] ?? "";
+      }
+    });
+  });
+  return panel;
+}
+
+function editionHistory(path, feedbackAvailable) {
   const summary = h("summary", {}, "سابقهٔ انتشار");
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const panel = h("details", {}, summary, list);
@@ -358,10 +384,12 @@ function editionHistory(path) {
     if (request !== latest || !panel.isConnected || !panel.open) return;
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
-    list.replaceChildren(h("ul", { class: "docs" }, items.map((item) => h("li", {},
+    list.replaceChildren(h("ul", { class: "docs" }, items.map((item) => h("li",
+      { class: feedbackAvailable && !item.price_rial && "wide" },
       h("span", {}, `نسخهٔ ${fa(item.number)}`), h("time", { datetime: item.published_at }, faDate(item.published_at)),
       h("small", {}, RIGHTS[item.rights_basis ?? ""]),
-      item.price_rial && h("small", {}, offerTerms(item)), reviewDate(item.reviewed_at), objectiveList(item.objectives)))),
+      item.price_rial && h("small", {}, offerTerms(item)), reviewDate(item.reviewed_at), objectiveList(item.objectives),
+      feedbackAvailable && !item.price_rial && editionFeedback(`${path}/editions/${item.number}/feedback`)))),
     h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }

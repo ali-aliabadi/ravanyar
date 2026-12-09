@@ -1,6 +1,7 @@
 """Anonymous staging feedback for completed free lessons."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from struct import pack, unpack
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from core.models import (
 from core.verification import require_role
 
 VERSION = "free-lesson-feedback-draft-1"
+MIN_RESPONSE_GROUP = 5
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,19 @@ class State:
     edition: int
     version: str
     submitted: bool
+
+
+class Band(StrEnum):
+    COLLECTING = "collecting"
+    SUPPRESSED = "suppressed"
+    MOSTLY_HELPFUL = "mostly_helpful"
+    MIXED = "mixed"
+    MOSTLY_UNHELPFUL = "mostly_unhelpful"
+
+
+@dataclass(frozen=True)
+class Report:
+    band: Band
 
 
 def _edition(client: Account, identity: UUID, *, lock: bool = False) -> LearningPackEdition:
@@ -73,6 +88,31 @@ def state(client: Account, identity: UUID) -> State:
         edition=edition, receipt_index=_receipt(edition, client)
     ).exists()
     return State(edition.number, VERSION, submitted)
+
+
+def report(editor: Account, identity: UUID, number: int) -> Report:
+    require_role(editor, Role.ADMIN)
+    if not settings.PRELAUNCH:
+        raise NotFoundError
+    edition = (
+        LearningPackEdition.objects.filter(pack_id=identity, number=number, price_rial=None)
+        .select_related("pack")
+        .only("pack", "number", "feedback_tally_ct", "pack__published_at", "pack__edition")
+        .first()
+    )
+    if edition is None:
+        raise NotFoundError
+    if edition.pack.published_at is not None and edition.pack.edition == edition.number:
+        return Report(Band.COLLECTING)
+    yes, no = counts(edition)
+    if min(yes, no) < MIN_RESPONSE_GROUP:
+        return Report(Band.SUPPRESSED)
+    total = yes + no
+    if yes * 5 >= total * 3:
+        return Report(Band.MOSTLY_HELPFUL)
+    if no * 5 >= total * 3:
+        return Report(Band.MOSTLY_UNHELPFUL)
+    return Report(Band.MIXED)
 
 
 @transaction.atomic

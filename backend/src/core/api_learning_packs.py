@@ -286,6 +286,17 @@ def editions(
     return learning_packs.editions(current(request).account, identity)
 
 
+@router.get(
+    "/admin/learning-packs/{identity}/editions/{number}/feedback",
+    response=learning_pack_feedback.Report,
+)
+def feedback_report(
+    request: HttpRequest, identity: UUID, number: int, response: HttpResponse
+) -> learning_pack_feedback.Report:
+    response["Cache-Control"] = "no-store"
+    return learning_pack_feedback.report(current(request).account, identity, number)
+
+
 @router.get("/admin/learning-packs/{identity}", response=DraftIn)
 def draft(request: HttpRequest, identity: UUID, response: HttpResponse) -> LearningPack:
     response["Cache-Control"] = "no-store"
