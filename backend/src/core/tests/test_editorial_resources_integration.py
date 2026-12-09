@@ -84,6 +84,7 @@ def test_withdrawal_hides_existing_exercise_links_until_reviewed_restoration(
     therapist, client, booking_id = session(sign_in, 833, timedelta(hours=-2))
     exercise_path = f"/api/therapist/exercises/{booking_id}"
     editor_path = f"{REVIEWS}/{RESOURCE}"
+    assigned_resources = "/api/me/exercises/resources"
     app = Client()
 
     def editorial() -> dict[str, object]:
@@ -95,9 +96,20 @@ def test_withdrawal_hides_existing_exercise_links_until_reviewed_restoration(
         return [item["id"] for item in get("/api/resources", client).json()]
 
     draft = {"resource_id": RESOURCE, "text": "تمرین ساختگی"}
+    assert post(exercise_path, therapist, {"text": "تمرین متنی دیگر"}).status_code == 201
     created = post(exercise_path, therapist, draft)
     assert created.status_code == 201
     entry = created.json()["id"]
+    response = get(assigned_resources, client)
+    assert response["Cache-Control"] == "no-store"
+    assert response.json()["count"] == 1
+    (assigned,) = response.json()["items"]
+    assert set(assigned) == {"id", "resource", "complete"}
+    assert assigned["id"] == entry and assigned["complete"] is False
+    assert assigned["resource"]["id"] == RESOURCE
+    assert get(assigned_resources, admin).status_code == 403
+    other = sign_in(make_phone(835))
+    assert get(assigned_resources, other).json() == {"items": [], "count": 0}
     assert (
         app.put(
             f"/api/me/exercises/{entry}", {"complete": True}, "application/json", **bearer(client)
@@ -105,10 +117,12 @@ def test_withdrawal_hides_existing_exercise_links_until_reviewed_restoration(
         == 204
     )
     review = {"catalog_fingerprint": editorial()["catalog_fingerprint"]}
+    assert get(assigned_resources, client).json()["items"][0]["complete"] is True
     assert post(f"{editor_path}/withdraw", client).status_code == 403
     assert post(f"{editor_path}/restore", client, review).status_code == 403
     assert post(f"{editor_path}/withdraw", admin).status_code == 204
     assert RESOURCE not in catalog_ids()
+    assert get(assigned_resources, client).json() == {"items": [], "count": 0}
     assert editorial()["withdrawn_at"] is not None
     assert app.delete(editor_path, **bearer(admin)).status_code == 204
     assert app.put(editor_path, review, "application/json", **bearer(admin)).status_code == 409
@@ -128,3 +142,4 @@ def test_withdrawal_hides_existing_exercise_links_until_reviewed_restoration(
     restored = get("/api/me/exercises", client).json()["items"][0]
     assert restored["resource"]["id"] == RESOURCE
     assert restored["complete"] is True
+    assert get(assigned_resources, client).json()["items"][0]["resource"]["id"] == RESOURCE

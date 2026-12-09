@@ -1,5 +1,6 @@
 import { api, busy, field, h, toast } from "./lib.js";
 import { renderArts } from "./arts.js";
+import { listingPanel } from "./catalog-listing.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
 const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت", podcast: "پادکست", video: "ویدئو", book: "کتاب" };
@@ -62,8 +63,27 @@ function learningQuestions(catalog) {
       h("div", {}, h("a", { class: "link", href: "#find" }, "یافتن درمانگر"))));
 }
 
+async function renderAssignedResources(view) {
+  const list = h("section", { class: "stack", "aria-live": "polite" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع تعیین‌شده توسط درمانگر"),
+    h("a", { class: "btn ghost small", href: "#explore" }, "بازگشت به اکسپلور")),
+    h("p", { class: "muted" }, "درمانگر همان جلسه وضعیت انجام تمرین را می‌بیند."), list);
+  const load = listingPanel(list, "/me/exercises/resources", ({ id, resource, complete }, page) => {
+    const control = h("button", { type: "button", class: "btn ghost small", onclick: () => busy(control, async () => {
+      await api("PUT", `/me/exercises/${encodeURIComponent(id)}`, { complete: !complete });
+      if (control.isConnected) await load(page);
+    }) }, complete ? "برداشتن علامت انجام‌شده" : "ثبت به‌عنوان انجام‌شده");
+    return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, resource.title),
+      h("small", { class: "muted" }, `${resource.publisher}، ${resourceLabels(resource)}`),
+      authorCredit(resource),
+      h("div", { class: "row" }, resourceLink(resource, "باز کردن منبع"), control));
+  }, "هنوز منبعی در تمرین‌های شما ثبت نشده است.");
+  await load(1);
+}
+
 async function renderExplore(view) {
   if (location.hash === "#explore/arts") return renderArts(view);
+  if (location.hash === "#explore/assigned") return renderAssignedResources(view);
   const topic = h("select", {}, h("option", { value: "all" }, "همهٔ موضوع‌ها"),
     Object.entries(TOPICS).map(([value, label]) => h("option", { value }, label)));
   const format = h("select", {}, h("option", { value: "all" }, "همهٔ قالب‌ها"),
@@ -89,7 +109,8 @@ async function renderExplore(view) {
   const hiddenList = h("ul", { class: "docs", "aria-label": "منابع پنهان‌شده از پیشنهادها", hidden: true });
   const preferences = h("details", { class: "card" }, preferenceSummary, form, hiddenList);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
-    h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی")),
+    h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی"),
+    h("a", { href: "#explore/assigned", class: "btn ghost small" }, "منابع تعیین‌شده توسط درمانگر")),
     preferences, h("div", { class: "card explore-filters" }, field("موضوع", topic), field("قالب", format),
       field("مخاطب", audience), field("سطح مطالعه", difficulty), field("زبان منبع", language)), resources);
   const [catalog, settings, reading, dismissed] = await Promise.all([
