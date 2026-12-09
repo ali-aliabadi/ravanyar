@@ -81,7 +81,11 @@ def save(admin: Account, details: Details, identity: UUID | None = None) -> UUID
         raise WrongStateError
     if any(getattr(product, name) != value for name, value in fields.items()):
         fields.update(
-            provider_reviewed_at=None, provider_review_source="", quality_reviewed_at=None
+            provider_reviewed_at=None,
+            provider_review_source="",
+            provider_credential_checked_at=None,
+            provider_credential_checked_by_id=None,
+            quality_reviewed_at=None,
         )
         product.provider_reports.all().delete()
     if details.kind in SERVICE_KINDS:
@@ -166,6 +170,22 @@ def review(admin: Account, identity: UUID, revision: str, source: ReviewSource |
     product.save(update_fields=["provider_reviewed_at", "provider_review_source"])
 
 
+@transaction.atomic
+def check_provider_credential(admin: Account, identity: UUID, revision: str, checked: bool) -> None:
+    require_role(admin, Role.ADMIN)
+    product = _lock(identity)
+    current_revision = review_revision(product)
+    if current_revision is None:
+        raise NotFoundError
+    if current_revision != revision:
+        raise WrongStateError
+    if (product.provider_credential_checked_at is not None) == checked:
+        return
+    product.provider_credential_checked_at = timezone.now() if checked else None
+    product.provider_credential_checked_by = admin if checked else None
+    product.save(update_fields=["provider_credential_checked_at", "provider_credential_checked_by"])
+
+
 def _report_role(account: Account) -> None:
     if account.role not in (Role.CLIENT, Role.THERAPIST):
         raise AccessDeniedError
@@ -224,3 +244,6 @@ def clear_reports(admin: Account, identity: UUID, revision: str) -> None:
 
 def forget(account: Account) -> None:
     ProviderListingReport.objects.filter(reporter=account).delete()
+    CatalogProduct.objects.filter(provider_credential_checked_by=account).update(
+        provider_credential_checked_by=None
+    )

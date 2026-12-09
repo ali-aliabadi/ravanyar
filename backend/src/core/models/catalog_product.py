@@ -38,6 +38,10 @@ class CatalogProduct(models.Model):
     service_area = models.CharField(max_length=100, blank=True, default="")
     provider_reviewed_at = models.DateTimeField(null=True)
     provider_review_source = models.CharField(max_length=12, blank=True, default="")
+    provider_credential_checked_at = models.DateTimeField(null=True)
+    provider_credential_checked_by = models.ForeignKey(
+        Account, on_delete=models.SET_NULL, related_name="+", null=True
+    )
     quality_reviewed_at = models.DateTimeField(null=True)
     seller_profile = models.ForeignKey(
         CatalogSeller, on_delete=models.SET_NULL, null=True, blank=True

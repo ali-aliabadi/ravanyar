@@ -80,6 +80,7 @@ class ServiceOut(ProductIn, ProductId):
     service_mode: ServiceMode
     service_area: str
     provider_reviewed_at: datetime | None
+    provider_credential_checked_at: datetime | None
     provider_listing_revision: str | None
 
     @staticmethod
@@ -106,6 +107,10 @@ class ListingRevision(Schema):
 
 class ProviderReviewIn(ListingRevision):
     source: marketplace.ReviewSource | None
+
+
+class ProviderCredentialCheckIn(ListingRevision):
+    checked: StrictBool
 
 
 class QualityReviewIn(ListingRevision):
@@ -298,6 +303,16 @@ def review_provider(
 def review_quality(request: HttpRequest, identity: UUID, payload: QualityReviewIn) -> Status[None]:
     marketplace.review_quality(
         current(request).account, identity, payload.revision, payload.reviewed
+    )
+    return Status(204, None)
+
+
+@router.put("/admin/marketplace/{identity}/provider-credential-check", response={204: None})
+def check_provider_credential(
+    request: HttpRequest, identity: UUID, payload: ProviderCredentialCheckIn
+) -> Status[None]:
+    marketplace.check_provider_credential(
+        current(request).account, identity, payload.revision, payload.checked
     )
     return Status(204, None)
 

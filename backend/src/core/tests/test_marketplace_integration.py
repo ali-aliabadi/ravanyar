@@ -4,7 +4,7 @@ import pytest
 from django.test import Client
 
 from core.crypto import blind_index
-from core.models import Account
+from core.models import Account, CatalogProduct
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post
 
@@ -275,6 +275,53 @@ def test_provider_reports_are_private_and_resolved_with_the_listing(
     assert app.delete(clear, {"revision": revision}, JSON, **bearer(admin)).status_code == 409
     assert app.delete(clear, {"revision": current}, JSON, **bearer(admin)).status_code == 204
     assert get(report, client).json()["flagged"] is False
+
+
+def test_credential_check_is_separate_from_listing_review(sign_in: Callable[..., str]) -> None:
+    admin = sign_in(make_phone(783))
+    reviewer = Account.objects.get(phone_index=blind_index(make_phone(783)))
+    Account.objects.filter(pk=reviewer.pk).update(role="admin")
+    client = sign_in(make_phone(784))
+    fields = {
+        "title": "خدمت حقوقی نمونه",
+        "description": "معرفی نمونه",
+        "seller_name": "ارائه‌دهنده نمونه",
+        "kind": "legal",
+        "provider_url": "https://example.test/legal",
+    }
+    identity = post(ADMIN, admin, fields).json()["id"]
+    path = f"{ADMIN}/{identity}"
+    action = f"{path}/provider-credential-check"
+    revision = get(ADMIN, admin).json()["items"][0]["provider_review_revision"]
+    publish = f"{path}/publish"
+    assert post(publish, admin).status_code == 204
+    catalogue = "/api/professional-services"
+    assert get(catalogue, client).json()["items"][0]["provider_credential_checked_at"] is None
+    app = Client()
+    allowed = {"revision": revision, "checked": True}
+    assert app.put(action, allowed, JSON, **bearer(client)).status_code == 403
+    assert (
+        app.put(action, allowed | {"revision": "0" * 64}, JSON, **bearer(admin)).status_code == 409
+    )
+    assert app.put(action, allowed, JSON, **bearer(admin)).status_code == 204
+    row = CatalogProduct.objects.get(pk=identity)
+    assert row.provider_credential_checked_by_id == reviewer.pk
+    assert row.provider_reviewed_at is None and row.quality_reviewed_at is None
+    assert app.put(action, allowed, JSON, **bearer(admin)).status_code == 204
+    public = get(catalogue, client).json()["items"][0]
+    assert public["provider_credential_checked_at"] and public["provider_reviewed_at"] is None
+    assert "provider_credential_checked_by" not in public
+    assert app.put(action, allowed | {"checked": False}, JSON, **bearer(admin)).status_code == 204
+    assert get(catalogue, client).json()["items"][0]["provider_credential_checked_at"] is None
+    assert app.put(action, allowed, JSON, **bearer(admin)).status_code == 204
+    assert app.delete(publish, **bearer(admin)).status_code == 204
+    updated = fields | {"provider_url": "https://example.test/changed"}
+    assert app.put(path, updated, JSON, **bearer(admin)).status_code == 204
+    assert app.put(action, allowed, JSON, **bearer(admin)).status_code == 409
+    assert post(publish, admin).status_code == 204
+    row.refresh_from_db()
+    assert row.provider_credential_checked_by_id is None
+    assert get(catalogue, client).json()["items"][0]["provider_credential_checked_at"] is None
 
 
 def test_service_formats_filter_published_listings(sign_in: Callable[..., str]) -> None:
