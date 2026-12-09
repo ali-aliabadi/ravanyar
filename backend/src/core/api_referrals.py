@@ -47,6 +47,7 @@ class ReferralDetail(ReferralEntry):
     question_only_version: str | None
     written_opinion_shared: bool
     alternative_excluded_recipient: UUID | None
+    unanswered_expiry: bool
 
 
 class ReferralPage(Schema):
@@ -144,6 +145,7 @@ def detail(request: HttpRequest, response: HttpResponse, identity: UUID) -> Refe
         question_only_version=item.question_only_version,
         written_opinion_shared=item.written_opinion_shared,
         alternative_excluded_recipient=item.alternative_excluded_recipient,
+        unanswered_expiry=item.unanswered_expiry,
     )
 
 

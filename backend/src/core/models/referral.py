@@ -23,6 +23,7 @@ class Referral(models.Model):
     shared_at = models.DateTimeField(null=True)
     accepted_at = models.DateTimeField(null=True)
     closed_at = models.DateTimeField(null=True)
+    unanswered_expired_at = models.DateTimeField(null=True)
     version = models.CharField(max_length=32, blank=True)
     status = models.CharField(
         max_length=12, choices=ReferralStatus.choices, default=ReferralStatus.PROPOSED

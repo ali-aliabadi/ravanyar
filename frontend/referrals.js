@@ -173,6 +173,7 @@ async function showDetail(panel, identity, ctx) {
     h("dl", { class: "rows" }, part("درمانگر فرستنده", item.sender), part("درمانگر گیرنده", item.recipient),
       part("تاریخ جلسه", faDateTime(item.appointment_at)),
       open && part("مهلت", faDateTime(item.expires_at))),
+    item.unanswered_expiry && h("p", { class: "muted" }, "مهلت دسترسی پیش از پذیرش ارجاع به پایان رسید."),
     item.summary && h("article", { class: "note stack" }, h("h2", {}, "خلاصهٔ انتخاب‌شده"),
       h("p", { dir: "auto" }, item.summary)),
     item.consultation_question && h("article", { class: "note stack" },
