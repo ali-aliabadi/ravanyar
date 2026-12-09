@@ -4,11 +4,11 @@ import hashlib
 import hmac
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Case, QuerySet, Value, When
 from django.utils import timezone
 
 from core import (
@@ -161,15 +161,28 @@ def logout(session: AuthSession) -> None:
     session.save(update_fields=["revoked_at"])
 
 
+def _valid_sessions(session: AuthSession, now: datetime) -> QuerySet[AuthSession]:
+    return AuthSession.objects.filter(
+        account_id=session.account_id, revoked_at=None, expires_at__gt=now
+    )
+
+
+def active_sessions(session: AuthSession) -> QuerySet[AuthSession]:
+    return (
+        _valid_sessions(session, timezone.now())
+        .only("created_at", "expires_at")
+        .annotate(is_current=Case(When(pk=session.pk, then=Value(True)), default=Value(False)))
+        .order_by("-is_current", "-created_at", "-pk")
+    )
+
+
 @transaction.atomic
 def logout_other_sessions(session: AuthSession) -> None:
     owner = Account.objects.select_for_update().filter(pk=session.account_id, is_active=True)
     if not owner.exists():
         raise AccessDeniedError
     now = timezone.now()
-    active = AuthSession.objects.filter(
-        account_id=session.account_id, revoked_at=None, expires_at__gt=now
-    )
+    active = _valid_sessions(session, now)
     if not active.select_for_update().filter(pk=session.pk).exists():
         raise AccessDeniedError
     active.exclude(pk=session.pk).update(revoked_at=now)

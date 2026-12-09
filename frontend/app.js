@@ -3,6 +3,7 @@
 import {
   $, api, busy, confirmAction, fa, faDateTime, field, h, message, setSignedOutHandler, store, toast,
 } from "./lib.js";
+import { accountSessionPanel } from "./account-sessions.js";
 import { tabs as adminTabs } from "./admin.js";
 import { watchAppointmentReminder } from "./appointment-reminder.js";
 import { forgetPlannerReminder, showPlannerReminderOn } from "./planner-reminder.js";
@@ -64,6 +65,7 @@ const DOCS = {
 
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
+const accountSessions = accountSessionPanel();
 const TABS = {
   client: [...clientTabs, referralsTab, exercisesTab, plannerTab, journalTab, exploreTab, workshopsTab, marketplaceTab, guide],
   therapist: [...therapistTabs, referralsTab, exercisesTab, journalSharesTab, workshopsTab, marketplaceTab, guide],
@@ -127,6 +129,7 @@ async function route() {
     if (await renderConsents() && location.hash === hash) show("account");
     return;
   }
+  accountSessions.close();
   view.replaceChildren(h("p", { class: "view-state", role: "status" }, "در حال بارگذاری…"));
   show("view");
   try {
@@ -142,6 +145,7 @@ async function route() {
 
 function signedOut() {
   clearDirectorySearch();
+  accountSessions.close();
   forgetPlannerReminder();
   leaveCall();
   leaveWorkshopBroadcast();
@@ -335,6 +339,8 @@ const privatePaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-p
   || hash.startsWith("#payment-reviews/appointments/");
 
 document.addEventListener("DOMContentLoaded", () => {
+  $("account-sessions").append(accountSessions.panel);
+  window.addEventListener("pagehide", accountSessions.close);
   window.addEventListener("pagehide", leaveWorkshopBroadcast);
   window.addEventListener("pagehide", leaveJournal);
   window.addEventListener("pagehide", leaveLearningPackMedia);
@@ -451,7 +457,10 @@ document.addEventListener("DOMContentLoaded", () => {
       "ورودهای دیگر این حساب لغو می‌شوند. همین نشست فعال می‌ماند.", "خروج از نشست‌های دیگر");
     if (!confirmed || !actor || me !== actor) return;
     await api("POST", "/auth/logout-others");
-    if (me === actor) toast("ورودهای دیگر این حساب لغو شدند.", true);
+    if (me === actor) {
+      toast("ورودهای دیگر این حساب لغو شدند.", true);
+      await accountSessions.refresh();
+    }
   }));
 
   $("delete").addEventListener("click", async (e) => {
