@@ -119,3 +119,48 @@ def test_follow_up_changes_require_an_own_current_saved_revision(
         http.put(saved_path, {"revision": current}, "application/json", **owner).status_code == 204
     )
     assert http.get(PATH, **owner).json()[0]["status"] == "saved"
+
+
+def test_private_service_plan_supports_update_and_older_status_clients(
+    sign_in: Callable[..., str],
+) -> None:
+    phone = make_phone(1115)
+    owner = bearer(sign_in(phone))
+    other = bearer(sign_in(make_phone(1116)))
+    http = Client()
+    listing = CatalogProduct.objects.create(
+        title="Synthetic service",
+        description="Synthetic description",
+        seller_name="Synthetic provider",
+        kind="legal",
+        provider_url="https://example.test/quote",
+        published_at=timezone.now(),
+    )
+    path = f"{PATH}/{listing.pk}"
+    status = f"{path}/status"
+    revision = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    plan = {"quoted_rial": 385010, "follow_up_on": "2027-01-24"}
+    base = {"revision": revision, "status": "contacted"}
+    assert http.put(path, {"revision": revision}, "application/json", **owner).status_code == 204
+
+    def save(payload: dict[str, object]) -> int:
+        return http.put(status, payload, "application/json", **owner).status_code
+
+    assert save(base | {"plan": plan | {"quoted_rial": True}}) == 422
+    assert save(base | {"plan": plan | {"follow_up_on": "2027-02-30"}}) == 422
+    assert save(base | {"plan": plan}) == 204
+    assert http.get(PATH, **owner).json()[0]["plan"] == plan
+    assert http.get(PATH, **other).json() == []
+    assert save(base | {"status": "saved"}) == 204
+    assert http.get(PATH, **owner).json()[0]["plan"] == plan
+    raw = Account.objects.get(phone_index=blind_index(phone)).service_shortlist_ct
+    assert raw is not None and b"2027-01-24" not in bytes(raw) and b"385010" not in bytes(raw)
+    assert save(base | {"plan": {"quoted_rial": None, "follow_up_on": None}}) == 204
+    assert "plan" not in http.get(PATH, **owner).json()[0]
+    assert save(base | {"plan": plan}) == 204
+    CatalogProduct.objects.filter(pk=listing.pk).update(title="Revised service")
+    assert "plan" not in http.get(PATH, **owner).json()[0]
+    assert save(base | {"plan": plan}) == 409
+    current = http.get(DIRECTORY, **owner).json()["items"][0]["provider_listing_revision"]
+    assert http.put(path, {"revision": current}, "application/json", **owner).status_code == 204
+    assert "plan" not in http.get(PATH, **owner).json()[0]

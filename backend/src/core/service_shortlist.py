@@ -1,8 +1,7 @@
 """Owner-held shortlist for professional directory listings."""
 
 import json
-from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from django.db import transaction
@@ -17,19 +16,25 @@ MAX_LISTINGS = 20
 type Progress = Literal["saved", "contacted", "completed"]
 
 
+class FollowUpPlan(TypedDict):
+    quoted_rial: int | None
+    follow_up_on: str | None
+
+
 class FollowUp(TypedDict):
     revision: str
     status: Progress
+    plan: NotRequired[FollowUpPlan]
 
 
 type Saved = dict[str, str | FollowUp]
 
 
-@dataclass(frozen=True)
-class Entry:
+class Entry(TypedDict):
     id: UUID
     listing: CatalogProduct | None
     status: Progress
+    plan: NotRequired[FollowUpPlan]
 
 
 def _owner(actor: Account, *, lock: bool = False) -> Account:
@@ -73,7 +78,10 @@ def entries(actor: Account) -> list[Entry]:
         listing = listings.get(identity)
         if listing is not None and marketplace.review_revision(listing) != follow_up["revision"]:
             listing = None
-        entries.append(Entry(identity, listing, follow_up["status"]))
+        entry = Entry(id=identity, listing=listing, status=follow_up["status"])
+        if listing is not None and "plan" in follow_up:
+            entry["plan"] = follow_up["plan"]
+        entries.append(entry)
     return entries
 
 
@@ -107,7 +115,13 @@ def save(actor: Account, identity: UUID, revision: str) -> None:
 
 
 @transaction.atomic
-def change_status(actor: Account, identity: UUID, revision: str, status: Progress) -> None:
+def change_status(
+    actor: Account,
+    identity: UUID,
+    revision: str,
+    status: Progress,
+    plan: FollowUpPlan | None,
+) -> None:
     owner = _owner(actor, lock=True)
     saved = _saved(owner)
     key = str(identity)
@@ -118,8 +132,15 @@ def change_status(actor: Account, identity: UUID, revision: str, status: Progres
     if follow_up["revision"] != revision:
         raise WrongStateError
     _require_current_listing(identity, revision)
-    if follow_up["status"] != status:
-        saved[key] = revision if status == "saved" else {"revision": revision, "status": status}
+    updated = follow_up.copy()
+    updated["status"] = status
+    if plan is not None:
+        if plan["quoted_rial"] is None and plan["follow_up_on"] is None:
+            updated.pop("plan", None)
+        else:
+            updated["plan"] = plan
+    if updated != follow_up:
+        saved[key] = revision if status == "saved" and "plan" not in updated else updated
         _store(owner, saved)
 
 
