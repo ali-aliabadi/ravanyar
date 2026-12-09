@@ -25,6 +25,7 @@ class LearningPackPurchase(models.Model):
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
     access_until = models.DateTimeField(null=True)
+    completed_at = models.DateTimeField(null=True)
     authority_ct = models.BinaryField(null=True)
     authority_index = models.CharField(max_length=64, unique=True, null=True)  # noqa: DJ001
     reference_ct = models.BinaryField(null=True)

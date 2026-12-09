@@ -88,6 +88,42 @@ def test_pending_pack_resume_preserves_the_accepted_quote_and_authority(
 @override_settings(
     PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
 )
+def test_completion_tracks_only_the_buyers_purchased_lesson(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, client, other, pack, _ = offer(sign_in)
+    monkeypatch.setattr("core.zarinpal.request_payment", lambda amount, callback: AUTHORITY)
+    monkeypatch.setattr("core.zarinpal.verify_payment", lambda amount, authority: REFERENCE)
+    identity = post(PURCHASES, client, {"pack_id": pack, "edition": 1}).json()["id"]
+    path = f"{PURCHASES}/{identity}"
+    action = f"{path}/completion"
+    app = Client()
+    payload = {"complete": True}
+    assert app.put(action, payload, "application/json", **bearer(client)).status_code == 409
+    assert post(f"{path}/verify", client).json()["status"] == "granted"
+    assert app.put(action, payload, "application/json", **bearer(other)).status_code == 404
+    completed = app.put(action, payload, "application/json", **bearer(client))
+    assert completed.status_code == 200 and completed["Cache-Control"] == "no-store"
+    first = completed.json()["completed_at"]
+    assert first and get(path, client).json()["completed_at"] == first
+    assert get(f"{path}/lesson", client).json()["completed_at"] == first
+    end = LearningPackPurchase.objects.get(pk=identity).access_until
+    assert end is not None
+    monkeypatch.setattr(timezone, "now", lambda: end)
+    assert get(f"{path}/lesson", client).status_code == 404
+    assert (
+        app.put(action, payload, "application/json", **bearer(client)).json()["completed_at"]
+        == first
+    )
+    cleared = app.put(action, {"complete": False}, "application/json", **bearer(client))
+    assert cleared.json() == {"completed_at": None}
+    assert "completed_at" not in get(path, client).json()
+    assert app.put(action, payload, "application/json", **bearer(client)).status_code == 409
+
+
+@override_settings(
+    PRELAUNCH=True, ZARINPAL_SANDBOX_MERCHANT_ID=MERCHANT, ZARINPAL_RETURN_URL=RETURN
+)
 def test_verified_checkout_unlocks_only_the_original_edition_for_the_buyer(
     sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

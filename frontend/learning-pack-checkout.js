@@ -11,6 +11,28 @@ const STATUS = {
 };
 const available = (receipt) => receipt.status === "granted" && Date.parse(receipt.access_until) > Date.now();
 
+function completionControl(path, initial, canMark) {
+  let completed = initial;
+  const status = h("p", { class: "muted", role: "status" });
+  const action = h("button", { class: "btn ghost small", type: "button" });
+  const panel = h("div", { class: "stack" }, status, h("div", {}, action));
+  function show() {
+    panel.hidden = !completed && !canMark;
+    status.hidden = !completed;
+    status.textContent = completed ? `درس کامل شد · ${faDateTime(completed)}` : "";
+    action.textContent = completed ? "لغو ثبت تکمیل درس" : "درس را کامل کردم";
+    action.setAttribute("aria-pressed", String(Boolean(completed)));
+  }
+  action.addEventListener("click", () => busy(action, async () => {
+    const result = await api("PUT", `${path}/completion`, { complete: !completed });
+    if (!panel.isConnected) return;
+    completed = result.completed_at;
+    show();
+  }));
+  show();
+  return panel;
+}
+
 export function packCheckout(pack, terms) {
   return h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
     const button = event.currentTarget;
@@ -61,7 +83,8 @@ export async function renderPackPurchase(view, identity, { sandbox, fromGateway,
     const lesson = await api("GET", `${path}/lesson`);
     if (panel.isConnected) panel.replaceChildren(
       h("h2", { dir: "auto" }, lesson.title), h("small", {}, `نسخهٔ ${fa(lesson.edition)}`),
-      h("p", { class: "learning-text", dir: "auto" }, lesson.text));
+      h("p", { class: "learning-text", dir: "auto" }, lesson.text),
+      completionControl(path, lesson.completed_at, true));
     return;
   }
   async function load(verify = false) {
@@ -74,6 +97,7 @@ export async function renderPackPurchase(view, identity, { sandbox, fromGateway,
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
       result.status === "review" && h("p", {}, "شناسهٔ خرید ", h("code", { dir: "ltr" }, result.id)),
       result.access_until && h("p", {}, `مهلت دسترسی ${faDateTime(result.access_until)}`),
+      result.completed_at && completionControl(path, result.completed_at, false),
       available(result) && h("a", { class: "btn primary small", href: `${receipt}/lesson` }, "باز کردن درس"),
       result.can_resume && sandbox && h("button", { class: "btn primary small", type: "button",
         onclick: (event) => {
