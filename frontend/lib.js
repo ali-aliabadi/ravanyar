@@ -68,6 +68,16 @@ export function sandboxPaymentDestination(value) {
   return destination.href;
 }
 
+export function livePaymentDestination(value) {
+  const url = new URL(value);
+  if (url.origin !== "https://payment.zarinpal.com"
+      || !/^\/pg\/StartPay\/A[A-Za-z0-9]{35}$/.test(url.pathname)
+      || url.search || url.hash || url.username || url.password) {
+    throw new Error("Invalid payment destination");
+  }
+  return url.href;
+}
+
 // body: a plain object (sent as JSON) or FormData (sent as multipart).
 export async function api(method, path, body, { raw = false } = {}) {
   const headers = { Accept: "application/json" };

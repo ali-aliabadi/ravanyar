@@ -1,14 +1,4 @@
-import { api, busy, confirmAction, fa, h, sandboxPaymentDestination, toast, toman } from "./lib.js";
-
-function livePaymentDestination(value) {
-  const url = new URL(value);
-  if (url.origin !== "https://payment.zarinpal.com"
-      || !/^\/pg\/StartPay\/A[A-Za-z0-9]{35}$/.test(url.pathname)
-      || url.search || url.hash || url.username || url.password) {
-    throw new Error("Invalid payment destination");
-  }
-  return url.href;
-}
+import { api, busy, confirmAction, fa, h, livePaymentDestination, sandboxPaymentDestination, toast, toman } from "./lib.js";
 
 export async function startAppointmentCheckout(button, profile, slot, live) {
   const title = live ? "پرداخت نوبت با زرین‌پال" : "پرداخت آزمایشی با زرین‌پال";
