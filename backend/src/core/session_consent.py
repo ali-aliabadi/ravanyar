@@ -42,11 +42,13 @@ def account_enabled(account: Account) -> bool:
     ).exists()
 
 
-def synthetic_booking(booking: Booking) -> bool:
-    if not gemini.enabled():
-        return False
+def allowlisted_pair(booking: Booking) -> bool:
     test_indexes = {blind_index(phone) for phone in settings.TEST_PHONES}
     return {booking.client.phone_index, booking.slot.therapist.phone_index} <= test_indexes
+
+
+def synthetic_booking(booking: Booking) -> bool:
+    return gemini.enabled() and allowlisted_pair(booking)
 
 
 def both_enabled(booking: Booking) -> bool:

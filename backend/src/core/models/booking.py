@@ -131,6 +131,7 @@ class SessionNote(models.Model):
     summary_ct = models.BinaryField(null=True)
     follow_up_ct = models.BinaryField(null=True)
     themes_ct = models.BinaryField(null=True)
+    demo = models.BooleanField(default=False)
     status = models.CharField(
         max_length=16, choices=NoteStatus.choices, default=NoteStatus.LISTENING
     )

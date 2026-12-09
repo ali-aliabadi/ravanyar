@@ -138,6 +138,7 @@ function nameCard(me) {
 
 const confirmedSummary = (note, bookingId) => h("div", { class: "note stack" },
   h("strong", {}, "خلاصهٔ جلسه"), h("p", {}, note.summary),
+  note.demo && h("p", { class: "muted" }, "این خلاصه نمونه‌ای ساختگی برای نمایش است."),
   note.follow_up && h("div", {}, h("strong", {}, "پیگیری جلسهٔ بعد"),
     h("p", { class: "exercise-text", dir: "auto" }, note.follow_up)),
   sessionThemesPanel(bookingId));

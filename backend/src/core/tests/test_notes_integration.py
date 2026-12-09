@@ -311,3 +311,39 @@ def test_deletion_removes_notes(
     Client().delete("/api/me", **bearer(client))
     assert not SessionNote.objects.exists()
     assert Account.objects.get(role="client").wrapped_key is None
+
+
+def test_demo_note_is_for_ended_test_appointments_and_never_uses_audio(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, client, identity = session(sign_in, 880, timedelta(hours=-3))
+    _, outsider, _ = session(sign_in, 882, timedelta(hours=-3))
+    incomplete_therapist, _, upcoming = session(sign_in, 884, timedelta(hours=1))
+    ordinary_therapist, _, ordinary = session(sign_in, 894, timedelta(hours=-3))
+    path = f"/api/bookings/{identity}/note"
+    manual = "/api/therapist/notes/manual"
+
+    def provider_unexpected(*args: object, **kwargs: object) -> str:
+        pytest.fail("The demo uses only fictional text")
+
+    monkeypatch.setattr(gemini, "transcribe", provider_unexpected)
+    monkeypatch.setattr(gemini, "summarise", provider_unexpected)
+    assert get(manual, therapist).json()[0]["demo_available"] is True
+    assert post(f"{path}/demo", outsider).status_code == 403
+    assert post(f"/api/bookings/{upcoming}/note/demo", incomplete_therapist).status_code == 409
+    assert post(f"/api/bookings/{ordinary}/note/demo", ordinary_therapist).status_code == 409
+    with pytest.MonkeyPatch.context() as launch:
+        launch.setattr(settings, "PRELAUNCH", False)
+        assert post(f"{path}/demo", therapist).status_code == 409
+    assert post(f"{path}/demo", therapist).status_code == 204
+    assert post(f"{path}/demo", therapist).status_code == 409
+    staged = get(path, therapist)
+    assert staged["Cache-Control"] == "no-store"
+    assert staged.json()["status"] == "drafted" and staged.json()["demo"] is True
+    assert staged.json()["transcript"]
+    assert get(path, client).status_code == 404
+    saved = Client().put(path, {"summary": "Edited synthetic example"}, JSON, **bearer(therapist))
+    assert saved.status_code == 204
+    confirmed = get(path, client).json()
+    assert confirmed["summary"] == "Edited synthetic example" and confirmed["demo"] is True
+    assert not SessionNote.objects.get(booking_id=identity).transcript_ct

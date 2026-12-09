@@ -33,6 +33,7 @@ class NoteItemOut(Schema):
     booking_id: UUID
     start_at: datetime
     status: str  # "drafted" or "confirmed"
+    demo_available: bool = False
 
 
 class NoteOut(Schema):
@@ -40,6 +41,7 @@ class NoteOut(Schema):
     summary: str
     transcript: str  # the therapist's only, and only until they confirm
     follow_up: str | None = None
+    demo: bool = False
 
 
 class NoteIn(Schema):
@@ -135,7 +137,7 @@ def join_call(request: HttpRequest, response: HttpResponse, booking_id: UUID) ->
     )
 
 
-@router.get("/therapist/notes", response=list[NoteItemOut])
+@router.get("/therapist/notes", response=list[NoteItemOut], exclude_defaults=True)
 def my_notes(request: HttpRequest, response: HttpResponse) -> list[NoteItemOut]:
     response["Cache-Control"] = "no-store"
     return [
@@ -144,11 +146,16 @@ def my_notes(request: HttpRequest, response: HttpResponse) -> list[NoteItemOut]:
     ]
 
 
-@router.get("/therapist/notes/manual", response=list[NoteItemOut])
+@router.get("/therapist/notes/manual", response=list[NoteItemOut], exclude_defaults=True)
 def available_manual(request: HttpRequest, response: HttpResponse) -> list[NoteItemOut]:
     response["Cache-Control"] = "no-store"
     return [
-        NoteItemOut(booking_id=b.pk, start_at=b.slot.start_at, status="manual")
+        NoteItemOut(
+            booking_id=b.pk,
+            start_at=b.slot.start_at,
+            status="manual",
+            demo_available=not getattr(b, "has_note", True) and notes.demo_eligible(b),
+        )
         for b in notes.available_for_manual(current(request).account)
     ]
 
@@ -228,7 +235,9 @@ def acknowledge_technical_review(request: HttpRequest, review_id: UUID) -> Statu
     return Status(204, None)
 
 
-@router.get("/bookings/{booking_id}/note", response=NoteOut, exclude_none=True)
+@router.get(
+    "/bookings/{booking_id}/note", response=NoteOut, exclude_none=True, exclude_defaults=True
+)
 def read_note(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> notes.NoteContents:
     response["Cache-Control"] = "no-store"
     account = current(request).account
@@ -258,6 +267,15 @@ def confirm_note(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Sta
 @router.post("/bookings/{booking_id}/note/manual", response={204: None})
 def publish_manual(request: HttpRequest, booking_id: UUID, payload: NoteIn) -> Status[None]:
     notes.publish_manual(current(request).account, booking_id, payload.summary, payload.follow_up)
+    return Status(204, None)
+
+
+@router.post("/bookings/{booking_id}/note/demo", response={204: None})
+def create_demo_note(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> Status[None]:
+    response["Cache-Control"] = "no-store"
+    notes.create_demo(current(request).account, booking_id)
     return Status(204, None)
 
 

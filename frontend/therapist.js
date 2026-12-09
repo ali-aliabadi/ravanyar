@@ -257,12 +257,13 @@ async function openNote(item, n, ctx) {
         if (item.isConnected) await ctx.rerender();
       });
     } }, "حذف پیش‌نویس");
-  const referral = note.status === "confirmed" && h("a", {
+  const referral = note.status === "confirmed" && !note.demo && h("a", {
     class: "btn ghost", href: `#referrals/create/${encodeURIComponent(n.booking_id)}`,
   }, "پیشنهاد ارجاع");
   item.append(h("div", { class: "note stack" },
     manual && h("p", { class: "muted" }, "با ثبت خلاصه، متن در پروندهٔ همین مراجع نمایش داده می‌شود."),
-    note.status === "drafted" && h("p", { class: "muted" },
+    note.demo && h("p", { class: "muted" }, "این یادداشت از یک گفت‌وگوی ساختگی برای نمایش ساخته شده است."),
+    note.status === "drafted" && !note.demo && h("p", { class: "muted" },
       "این پیش‌نویسِ هوش مصنوعی است. آن را با جلسه مقایسه و اصلاح کنید؛ تا تأیید نکنید مراجع آن را نمی‌بیند."),
     text,
     field("موضوع پیگیری جلسهٔ بعد (اختیاری)", followUp, "مراجع این متن را همراه خلاصهٔ تأییدشده می‌بیند."),
@@ -293,6 +294,11 @@ async function renderNotes(view, ctx) {
     const open = h("button", { class: "btn ghost small", type: "button",
       onclick: () => busy(open, async () => { await openNote(item, n, ctx); open.remove(); }) },
     n.status === "manual" ? "نوشتن خلاصه" : "باز کردن");
+    const demo = n.demo_available && h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, async () => {
+        await api("POST", `/bookings/${encodeURIComponent(n.booking_id)}/note/demo`);
+        if (item.isConnected) await ctx.rerender();
+      }) }, "ساخت پیش‌نویس نمونه");
     const closed = Date.parse(n.start_at) <= Date.now() && !callOpen(n.start_at);
     const assessment = closed && h("a", {
       class: "btn ghost small", href: `#notes/assessment/${encodeURIComponent(n.booking_id)}`,
@@ -305,7 +311,7 @@ async function renderNotes(view, ctx) {
     }, "امتیاز مشترک");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
       n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
-      n.status === "confirmed" && chip("تأیید شده", "ok")), open, assessment, attendance, feedback,
+      n.status === "confirmed" && chip("تأیید شده", "ok")), open, demo, assessment, attendance, feedback,
       closed && technicalReportLink(n.booking_id, "notes"));
     return item;
   });
