@@ -24,6 +24,9 @@ class ReviewItem:
 def _fingerprint(resource: Resource) -> str:
     metadata = asdict(resource)
     metadata.pop("editorial_reviewed_at")
+    for optional_credit in ("original_author", "author_credit_url"):
+        if metadata[optional_credit] is None:
+            metadata.pop(optional_credit)
     encoded = json.dumps(metadata, ensure_ascii=False, sort_keys=True, default=str).encode()
     return hashlib.sha256(encoded).hexdigest()
 

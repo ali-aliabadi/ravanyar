@@ -1,5 +1,5 @@
 import { api, busy, chip, confirmAction, faDateTime, h } from "./lib.js";
-import { resourceLabels } from "./explore.js";
+import { authorCredit, resourceLabels } from "./explore.js";
 
 const PATH = "/admin/resource-reviews";
 
@@ -24,6 +24,7 @@ async function renderResourceReviews(view) {
           () => api("POST", `${path}/withdraw`));
       return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, resource.title),
         h("p", {}, resource.description), h("small", { class: "muted" }, resource.publisher, "، ", resourceLabels(resource)),
+        authorCredit(resource),
         resource.source_date && h("small", { class: "muted" },
           resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
           h("time", { datetime: resource.source_date }, new Date(resource.source_date).toLocaleDateString("fa-IR", { timeZone: "UTC" }))),

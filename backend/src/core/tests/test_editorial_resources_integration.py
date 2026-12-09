@@ -1,9 +1,12 @@
+import hashlib
+import json
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import timedelta
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core import resources
 from core.crypto import blind_index
@@ -14,6 +17,26 @@ from core.tests.test_call_integration import get, post, session
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 REVIEWS = "/api/admin/resource-reviews"
 RESOURCE = "sleep-guide"
+
+
+def test_legacy_stamp_survives_only_unchanged_catalog_metadata(sign_in: Callable[..., str]) -> None:
+    client = sign_in(make_phone(781))
+    guide = resources.ResourceId.STRESS_GUIDE_FA
+    for identity in (RESOURCE, guide):
+        old = asdict(resources.CATALOG[identity])
+        for field in ("original_author", "author_credit_url", "editorial_reviewed_at"):
+            old.pop(field)
+        if identity == guide:
+            old["url"] = "https://who.canto.global/b/Q3UT3"
+        fingerprint = hashlib.sha256(
+            json.dumps(old, ensure_ascii=False, sort_keys=True, default=str).encode()
+        ).hexdigest()
+        ResourceEditorialReview.objects.create(
+            resource_id=identity, catalog_fingerprint=fingerprint, reviewed_at=timezone.now()
+        )
+    listed = {row["id"]: row for row in get("/api/resources", client).json()}
+    assert listed[RESOURCE]["editorial_reviewed_at"] is not None
+    assert listed[guide]["editorial_reviewed_at"] is None
 
 
 def test_explore_editorial_review_is_bound_to_catalog_version(

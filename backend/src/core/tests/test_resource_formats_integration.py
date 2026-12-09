@@ -13,14 +13,18 @@ def test_catalog_exposes_formats_and_publisher_dates(sign_in: Callable[..., str]
     response = get("/api/resources", client)
     assert response.status_code == 200
     catalog = {item["id"]: item for item in response.json()}
-    assert catalog["stress-guide-fa"]["format"] == "guide"
-    assert catalog["stress-guide-fa"]["source_date"] is None
+    guide = catalog["stress-guide-fa"]
+    assert guide["format"] == "guide" and guide["source_date"] is None
+    assert guide["url"] == "https://www.who.int/publications/i/item/9789240003927"
+    assert guide["original_author"] == "Russ Harris"
+    assert guide["author_credit_url"].startswith("https://iris.who.int/")
     assert catalog["stress-questions"]["format"] == "article"
     assert catalog["stress-questions"]["date_kind"] == "published"
     audio = catalog["sleep-audio"]
     assert audio["format"] == "audio" and audio["topic"] == "sleep"
     assert audio["source_date"] == "2024-03-02" and audio["date_kind"] == "reviewed"
     assert audio["url"].startswith("https://www.nhs.uk/")
+    assert audio["original_author"] is None
     assert audio["audience"] == "general" and audio["difficulty"] == "introductory"
     professional = catalog["community-mental-health"]
     assert professional["audience"] == "professional" and professional["difficulty"] == "in_depth"
