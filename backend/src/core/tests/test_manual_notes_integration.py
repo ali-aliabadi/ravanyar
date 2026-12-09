@@ -142,14 +142,39 @@ def test_preparation_shows_follow_up_from_only_the_immediately_prior_session(
         ).status_code
         == 204
     )
+    assignment = {"text": "تمرین نمونهٔ خصوصی"}
+    finished = f"/api/therapist/exercises/{previous}"
+    assigned = post(finished, therapist, assignment)
+    assert assigned.status_code == 201
+    assert post(finished, therapist, assignment).status_code == 201
+    assert post(f"/api/therapist/exercises/{foreign}", therapist, assignment).status_code == 201
+    assert (
+        Client()
+        .put(
+            f"/api/me/exercises/{assigned.json()['id']}",
+            {"complete": True},
+            "application/json",
+            **bearer(client),
+        )
+        .status_code
+        == 204
+    )
     upcoming = book(client, timedelta(days=2))
     path = f"/api/therapist/bookings/{upcoming}/previous-follow-up"
     result = get(path, therapist)
     assert result.status_code == 200 and result["Cache-Control"] == "no-store"
     assert result.json()["text"] == focus and result.json()["start_at"]
+    assert result.json()["exercise_progress"] == {"assigned": 2, "completed": 1}
+    assert "تمرین نمونهٔ خصوصی" not in result.content.decode()
     assert get(path, client).status_code == 403
     assert get(path, other_therapist).status_code == 404
-    book(client, timedelta(hours=-2))
+    recent = book(client, timedelta(hours=-2))
     assert get(path, therapist).json() == {"text": None, "start_at": None}
+    assert post(f"/api/therapist/exercises/{recent}", therapist, assignment).status_code == 201
+    assert get(path, therapist).json() == {
+        "text": None,
+        "start_at": None,
+        "exercise_progress": {"assigned": 1, "completed": 0},
+    }
     assert post(f"/api/bookings/{upcoming}/cancel", client).status_code == 200
     assert get(path, therapist).status_code == 409

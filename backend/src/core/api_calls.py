@@ -49,9 +49,15 @@ class NoteIn(Schema):
     )
 
 
+class ExerciseProgress(Schema):
+    assigned: int
+    completed: int
+
+
 class PreviousFollowUp(Schema):
     text: str | None
     start_at: datetime | None
+    exercise_progress: ExerciseProgress | None = None
 
 
 class TechnicalReportIn(Schema):
@@ -147,7 +153,11 @@ def available_manual(request: HttpRequest, response: HttpResponse) -> list[NoteI
     ]
 
 
-@router.get("/therapist/bookings/{booking_id}/previous-follow-up", response=PreviousFollowUp)
+@router.get(
+    "/therapist/bookings/{booking_id}/previous-follow-up",
+    response=PreviousFollowUp,
+    exclude_defaults=True,
+)
 def previous_follow_up(
     request: HttpRequest, response: HttpResponse, booking_id: UUID
 ) -> session_preparation.PreviousFollowUp:

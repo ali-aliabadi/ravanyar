@@ -48,6 +48,12 @@ class Deadline:
     label: str
 
 
+@dataclass(frozen=True)
+class Progress:
+    assigned: int
+    completed: int
+
+
 def _location(entry: Exercise) -> bytes:
     return aad("core_exercise", "payload", entry.pk)
 
@@ -194,6 +200,23 @@ def deadlines(
 def therapist_page(therapist: Account, booking_id: UUID, number: int) -> tuple[list[Entry], int]:
     booking = finished_session(therapist, booking_id)
     return _page(therapist, booking.client, Exercise.objects.filter(booking=booking), number)
+
+
+def progress(therapist: Account, booking_id: UUID) -> Progress | None:
+    booking = finished_session(therapist, booking_id)
+    entries = (
+        Exercise.objects.filter(booking=booking).only("id", "payload_ct").iterator(chunk_size=100)
+    )
+    first = next(entries, None)
+    if first is None:
+        return None
+    grant = authorize(therapist, booking.client, Purpose.EXERCISE, resource=booking.pk)
+    assigned = 1
+    completed = int(_payload(grant, booking.client, first)["complete"])
+    for entry in entries:
+        assigned += 1
+        completed += int(_payload(grant, booking.client, entry)["complete"])
+    return Progress(assigned, completed)
 
 
 @transaction.atomic
