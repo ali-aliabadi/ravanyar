@@ -2,11 +2,14 @@ import { api, busy, confirmAction, fa, faDateTime, field, h } from "./lib.js";
 import { certificatePrintControls } from "./print-certificate.js";
 
 const PROGRESS = "/me/child-centre-training";
+const ROLES = {
+  instructor: "تمرین مربی", manager: "تمرین مدیر مرکز", operations: "تمرین نیروی اجرایی",
+};
 
 const ACTIVITIES = [
   {
     title: "گوش دادن پیش از شروع بازی گروهی",
-    role: "تمرین مربی",
+    role: "instructor",
     objective: "تمرین گوش دادن و بازگویی حرف کودک با زبانی ساده.",
     story: "کودکی کنار گروه ایستاده است. وقتی دعوتش می‌کنید به بازی بپیوندد، می‌گوید هنوز نمی‌داند چه کار باید بکند.",
     choices: [
@@ -20,7 +23,7 @@ const ACTIVITIES = [
   },
   {
     title: "انتشار گزارشی از فعالیت مرکز",
-    role: "تمرین مدیر مرکز",
+    role: "manager",
     objective: "شناخت تفاوت میان ثبت یک فعالیت و اجازهٔ انتشار تصویر کودک.",
     story: "یکی از کارکنان می‌خواهد برای معرفی کارگاه، تصویر قابل‌شناسایی کودکان را در صفحهٔ عمومی مرکز منتشر کند. رضایت برای انتشار عمومی بررسی نشده است.",
     choices: [
@@ -31,6 +34,20 @@ const ACTIVITIES = [
     ],
     source: "https://www.unicef.org/media/reporting-guidelines",
     sourceLabel: "اصول اخلاقی انتشار دربارهٔ کودکان، یونیسف",
+  },
+  {
+    title: "آماده‌سازی بازی برای شیوه‌های مختلف مشارکت",
+    role: "operations",
+    objective: "آماده کردن یک راه دیداری برای توضیح بازی و فرصت تماشا پیش از شروع.",
+    story: "شما وسایل بازی را آماده می‌کنید. گروه قبلی با شنیدن توضیح شروع می‌کرد. امروز یکی از کودکان از شما می‌خواهد اول ببیند بقیه چطور بازی می‌کنند.",
+    choices: [
+      ["کارت تصویری بگذارم و از مربی بخواهم دور اول بازی را نشان بدهد.",
+        "با نمایش بازی و کارت تصویری، کودکان می‌توانند مراحل را ببینند و زمانی که آماده‌اند به گروه بپیوندند."],
+      ["فقط همان توضیح شفاهی را تکرار کنم و از همه بخواهم شروع کنند.",
+        "تکرار توضیح شفاهی امکان تماشا را فراهم نمی‌کند. نشان دادن یک دور کوتاه یا استفاده از کارت، راه دیگری برای فهمیدن مراحل می‌دهد."],
+    ],
+    source: "https://www.unicef.org/supply/documents/guidance-including-children-disabilities-education-kit-handbook",
+    sourceLabel: "راهنمای فعالیت‌های فراگیر، یونیسف",
   },
 ];
 
@@ -73,7 +90,7 @@ function activity(item) {
     type: "button", class: "btn ghost small", onclick: () => { feedback.textContent = explanation; },
   }, label));
   const card = h("details", { class: "card" }, h("summary", {}, item.title),
-    h("div", { class: "stack" }, h("small", { class: "muted" }, item.role), h("p", {}, item.objective),
+    h("div", { class: "stack" }, h("small", { class: "muted" }, ROLES[item.role]), h("p", {}, item.objective),
       h("p", {}, item.story), h("div", { class: "row", role: "group", "aria-label": "پاسخ‌های پیشنهادی" }, choices),
       feedback, h("div", {}, h("a", { class: "link", href: item.source, target: "_blank", rel: "noopener noreferrer" }, item.sourceLabel))));
   card.addEventListener("toggle", () => { if (!card.open) feedback.textContent = ""; });
@@ -126,6 +143,14 @@ function learningCheck(item, initial, updateRecordLink) {
 }
 
 export async function renderChildCentreTraining(view) {
+  const role = h("select", {}, h("option", { value: "" }, "همهٔ نقش‌ها"),
+    Object.entries(ROLES).map(([value, label]) => h("option", { value }, label)));
+  const scenarios = h("section", { class: "stack", "aria-label": "تمرین‌های کارکنان", "aria-live": "polite" });
+  function showScenarios() {
+    scenarios.replaceChildren(...ACTIVITIES.filter((item) => !role.value || item.role === role.value).map(activity));
+  }
+  role.addEventListener("change", showScenarios);
+  showScenarios();
   const checks = h("section", { class: "stack", "aria-label": "سنجش یادگیری" });
   const certificate = h("a", { class: "btn ghost small", href: "#guide/child-centres/record", hidden: true }, "گواهی تکمیل تمرین");
   const completed = new Set();
@@ -135,9 +160,9 @@ export async function renderChildCentreTraining(view) {
     certificate.hidden = completed.size !== CHECKS.length;
   }
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین کارکنان مراکز کودک"),
-    h("p", {}, "موقعیت‌های ساختگی برای تمرین گفت‌وگو و حفاظت از حریم خصوصی کودکان."),
+    h("p", {}, "موقعیت‌های ساختگی برای تمرین گفت‌وگو، حفاظت از حریم خصوصی و مشارکت در بازی."),
     h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"), certificate),
-  h("section", { class: "stack", "aria-label": "تمرین‌های کارکنان" }, ACTIVITIES.map(activity)), checks);
+  h("div", { class: "card" }, field("نقش کارکنان", role)), scenarios, checks);
   const progress = await api("GET", PROGRESS);
   if (checks.isConnected) checks.replaceChildren(...CHECKS.map((item) =>
     learningCheck(item, progress.find((row) => row.module === item.module), updateRecordLink)));
