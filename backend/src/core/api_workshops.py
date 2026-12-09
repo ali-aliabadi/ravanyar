@@ -115,6 +115,10 @@ class ReadingChoice(Schema):
     reading: WorkshopReading | None
 
 
+class WorkshopReminderOut(Schema):
+    starts_at: datetime | None
+
+
 class RegistrationOut(Schema):
     workshop_id: UUID
     title: str
@@ -287,6 +291,12 @@ def browse(
     return workshops.public_rows(
         current(request).account, audience, study_only=study_only, reading_only=reading_only
     )
+
+
+@router.get("/me/workshop-reminder", response=WorkshopReminderOut)
+def workshop_reminder(request: HttpRequest, response: HttpResponse) -> WorkshopReminderOut:
+    response["Cache-Control"] = "no-store"
+    return WorkshopReminderOut(starts_at=workshop_registration.next_start(current(request).account))
 
 
 @router.get("/me/workshop-registrations", response=list[RegistrationOut])

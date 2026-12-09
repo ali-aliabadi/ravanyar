@@ -11,6 +11,7 @@ import { researchReadingLink } from "./research-readings.js";
 import { workshopDiscussion } from "./workshop-discussion.js";
 import { hasAcademicTurns, workshopTurns } from "./workshop-turn-queue.js";
 import { workshopBroadcastLink } from "./workshop-broadcast.js";
+import { refreshWorkshopReminder, workshopReminderControl } from "./workshop-reminder.js";
 
 const PAGE_SIZE = 20;
 export const DELIVERY = { online: "آنلاین", in_person: "حضوری", hybrid: "آنلاین و حضوری" };
@@ -35,6 +36,7 @@ export function registrationControls(item, refresh, sandbox = false) {
       if (!await confirmAction("قواعد شرکت در کارگاه", text, "پذیرش و رزرو") || !action.isConnected) return;
       await api("POST", path, { version });
     }
+    refreshWorkshopReminder();
     if (action.isConnected) await refresh();
   }));
   const vacancy = item.seats_remaining;
@@ -58,7 +60,7 @@ export async function renderWorkshopRegistrations(view) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رزروهای کارگاه"),
     h("a", { class: "btn ghost small", href: WORKSHOP_CHECKOUTS }, "پرداخت‌های کارگاه"),
     h("a", { class: "btn ghost small", href: "#workshops" }, "دیدن کارگاه‌ها")),
-  h("div", { class: "card" }, field("نمایش رزروها", filter)), panel);
+  workshopReminderControl(), h("div", { class: "card" }, field("نمایش رزروها", filter)), panel);
   let latest = 0;
   filter.addEventListener("change", () => busy(null, () => load(1)));
   async function load(page) {

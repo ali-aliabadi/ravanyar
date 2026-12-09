@@ -22,6 +22,7 @@ import { resourceReviewsTab } from "./resource-reviews.js";
 import { tabs as therapistTabs } from "./therapist.js";
 import { workshopsTab } from "./workshops.js";
 import { leaveWorkshopBroadcast } from "./workshop-broadcast.js";
+import { forgetWorkshopReminder, showWorkshopReminderOn } from "./workshop-reminder.js";
 import { marketplaceTab } from "./marketplace.js";
 import { workplaceAdminTab } from "./workplace-programs.js";
 
@@ -102,6 +103,8 @@ function show(name) {
   watchAppointmentReminder(name === "view" && !inRoom ? me?.role : null);
   showPlannerReminderOn(name === "view" && me?.role === "client" && !inRoom
     && location.hash.split("/")[0] !== "#planner" && !privatePaymentScreen(location.hash));
+  showWorkshopReminderOn(name === "view" && me?.role === "client" && !inRoom
+    && !privatePaymentScreen(location.hash) && !location.hash.startsWith("#workshops/payments"));
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
   if (focus) focus.focus({ preventScroll: true });
@@ -153,6 +156,7 @@ function signedOut() {
   clearDirectorySearch();
   accountSessions.close();
   forgetPlannerReminder();
+  forgetWorkshopReminder();
   leaveCall();
   leaveWorkshopBroadcast();
   leaveJournal();
