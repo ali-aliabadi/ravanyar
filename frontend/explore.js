@@ -2,7 +2,11 @@ import { api, busy, field, h, toast } from "./lib.js";
 import { renderArts } from "./arts.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
-const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت" };
+const FORMATS = { article: "مقاله", guide: "راهنما", audio: "صوت", video: "ویدئو", book: "کتاب" };
+const PROGRESS_LABELS = {
+  audio: ["گوش دادم", "لغو ثبت شنیدن"],
+  video: ["تماشا کردم", "لغو ثبت تماشا"],
+};
 const AUDIENCES = { general: "عمومی", professional: "متخصصان" };
 const LEVELS = { introductory: "مقدماتی", in_depth: "عمیق" };
 const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
@@ -128,11 +132,10 @@ async function renderExplore(view) {
 
   function progressControls(resource) {
     const completed = progress.has(resource.id);
+    const labels = PROGRESS_LABELS[resource.format] ?? ["مطالعه کردم", "لغو ثبت مطالعه"];
     const toggle = h("button", { class: "btn ghost small", type: "button", "data-control": "read",
       disabled: updating.has(resource.id), "aria-pressed": String(completed) },
-    resource.format === "audio"
-      ? (completed ? "لغو ثبت شنیدن" : "گوش دادم")
-      : (completed ? "لغو ثبت مطالعه" : "مطالعه کردم"));
+    labels[completed ? 1 : 0]);
     const feedback = h("select", { "data-control": "feedback", disabled: updating.has(resource.id) },
       h("option", { value: "" }, "بدون بازخورد"),
       h("option", { value: "helpful" }, "مفید بود"),

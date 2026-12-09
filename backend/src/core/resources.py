@@ -18,10 +18,12 @@ from core.verification import require_role
 class ResourceId(StrEnum):
     STRESS_GUIDE_FA = "stress-guide-fa"
     STRESS_QUESTIONS = "stress-questions"
+    STRESS_VIDEO = "stress-video"
     SLEEP_GUIDE = "sleep-guide"
     SLEEP_AUDIO = "sleep-audio"
     MENTAL_HEALTH = "mental-health"
     COMMUNITY_MENTAL_HEALTH = "community-mental-health"
+    SELF_HELP_HANDBOOK = "self-help-handbook"
 
 
 class Topic(StrEnum):
@@ -34,6 +36,8 @@ class Format(StrEnum):
     ARTICLE = "article"
     GUIDE = "guide"
     AUDIO = "audio"
+    VIDEO = "video"
+    BOOK = "book"
 
 
 class Audience(StrEnum):
@@ -105,6 +109,18 @@ CATALOG: dict[str, Resource] = {
             format=Format.GUIDE,
         ),
         Resource(
+            id=ResourceId.STRESS_VIDEO,
+            topic=Topic.STRESS,
+            title="ویدئوی معرفی راهنمای مدیریت استرس",
+            publisher=_WHO,
+            language="انگلیسی",
+            description="معرفی کوتاه راهنمای مصور سازمان جهانی بهداشت دربارهٔ مدیریت استرس.",
+            url="https://www.youtube.com/watch?v=E3Cts45FNrk",
+            format=Format.VIDEO,
+            source_date=date(2020, 11, 4),
+            date_kind="published",
+        ),
+        Resource(
             id=ResourceId.MENTAL_HEALTH,
             topic=Topic.WELLBEING,
             title="آشنایی با سلامت روان",
@@ -140,6 +156,20 @@ CATALOG: dict[str, Resource] = {
             audience=Audience.PROFESSIONAL,
             difficulty=Difficulty.IN_DEPTH,
             source_date=date(2021, 6, 9),
+            date_kind="published",
+        ),
+        Resource(
+            id=ResourceId.SELF_HELP_HANDBOOK,
+            topic=Topic.WELLBEING,
+            title="کتابچهٔ اجرای برنامه‌های خودیاری روان‌شناختی",
+            publisher=_WHO,
+            language="انگلیسی",
+            description="مرجع سازمان جهانی بهداشت برای مدیران و ارائه‌دهندگان خدمات سلامت.",
+            url="https://www.who.int/publications/i/item/9789240120785",
+            format=Format.BOOK,
+            audience=Audience.PROFESSIONAL,
+            difficulty=Difficulty.IN_DEPTH,
+            source_date=date(2026, 6, 1),
             date_kind="published",
         ),
     )

@@ -30,3 +30,11 @@ def test_catalog_exposes_formats_and_publisher_dates(sign_in: Callable[..., str]
     assert professional["audience"] == "professional" and professional["difficulty"] == "in_depth"
     assert professional["url"] == "https://www.who.int/publications/i/item/9789240025707"
     assert professional["source_date"] == "2021-06-09"
+    video = catalog["stress-video"]
+    assert video["format"] == "video" and video["topic"] == "stress"
+    assert video["source_date"] == "2020-11-04" and video["date_kind"] == "published"
+    assert video["editorial_reviewed_at"] is None
+    book = catalog["self-help-handbook"]
+    assert book["format"] == "book" and book["audience"] == "professional"
+    assert book["url"] == "https://www.who.int/publications/i/item/9789240120785"
+    assert book["source_date"] == "2026-06-01" and book["date_kind"] == "published"
