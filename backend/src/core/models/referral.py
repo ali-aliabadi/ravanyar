@@ -35,6 +35,9 @@ class Referral(models.Model):
     opinion_consent_version = models.CharField(max_length=32, blank=True)
     opinion_shared_at = models.DateTimeField(null=True)
     opinion_share_version = models.CharField(max_length=32, blank=True)
+    goals_snapshot_ct = models.BinaryField(null=True)
+    goals_shared_at = models.DateTimeField(null=True)
+    goals_share_version = models.CharField(max_length=32, blank=True)
 
     class Meta:
         constraints = (
@@ -42,6 +45,20 @@ class Referral(models.Model):
                 fields=["booking", "recipient"],
                 condition=Q(status__in=[ReferralStatus.PROPOSED, ReferralStatus.SHARED]),
                 name="one_open_referral_per_pair",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        goals_snapshot_ct__isnull=True,
+                        goals_shared_at__isnull=True,
+                        goals_share_version="",
+                    )
+                    | (
+                        Q(goals_snapshot_ct__isnull=False, goals_shared_at__isnull=False)
+                        & ~Q(goals_share_version="")
+                    )
+                ),
+                name="referral_goals_snapshot_requires_consent",
             ),
         )
 

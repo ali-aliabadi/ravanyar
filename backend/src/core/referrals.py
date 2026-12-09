@@ -161,7 +161,9 @@ def case_page(actor: Account, identity: UUID, number: int) -> tuple[list[Entry],
 
 
 def _page(rows: QuerySet[Referral], actor: Account, number: int) -> tuple[list[Entry], int]:
-    ordered = rows.defer("snapshot_ct", "question_ct", "opinion_ct").order_by("-created_at", "-id")
+    ordered = rows.defer("snapshot_ct", "question_ct", "opinion_ct", "goals_snapshot_ct").order_by(
+        "-created_at", "-id"
+    )
     pagination = Paginator(ordered, 20)
     return [_metadata(item, actor) for item in pagination.get_page(number)], pagination.count
 
@@ -180,6 +182,9 @@ def _close(
         opinion_consent_version="",
         opinion_shared_at=None,
         opinion_share_version="",
+        goals_snapshot_ct=None,
+        goals_shared_at=None,
+        goals_share_version="",
     )
 
 

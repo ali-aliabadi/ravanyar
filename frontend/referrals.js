@@ -71,6 +71,49 @@ async function renderProposal(panel, ownId, submit, excluded = null) {
 
 const part = (label, name) => h("div", {}, h("dt", {}, label), h("dd", {}, name || "درمانگر"));
 
+function referralGoals(path, item, client) {
+  const endpoint = `${path}/goals`;
+  const content = h("div", { class: "stack", "aria-live": "polite" });
+  const summary = h("summary", {}, client ? "اشتراک هدف‌های شخصی" : "هدف‌های به‌اشتراک‌گذاشته‌شده");
+  const section = h("details", { class: "note stack" }, summary, content);
+  let request = 0;
+  async function load(sequence = ++request) {
+    const state = await api("GET", endpoint);
+    if (!section.isConnected || !section.open || sequence !== request) return;
+    const { version, revision, preview, shared, shared_at } = state;
+    const share = client && preview && preview !== shared && h("button", {
+      class: "btn primary small", type: "button", onclick: async (event) => {
+        const button = event.currentTarget;
+        const confirmed = await confirmAction("اشتراک همین هدف‌ها",
+          `${item.recipient} تا ${faDateTime(item.expires_at)} به متن نمایش‌داده‌شده دسترسی خواهد داشت.`,
+          "تأیید اشتراک هدف‌ها");
+        if (!confirmed || !button.isConnected) return;
+        await busy(button, async () => {
+          await api("PUT", endpoint, { version, revision });
+          if (section.isConnected && section.open) await load();
+        });
+      } }, "اشتراک همین هدف‌ها");
+    const revoke = client && shared && h("button", { class: "btn ghost small", type: "button",
+      onclick: (event) => busy(event.currentTarget, async () => {
+        await api("DELETE", endpoint);
+        if (section.isConnected && section.open) await load();
+      }) }, "پس گرفتن اشتراک هدف‌ها");
+    content.replaceChildren(shared && h("p", { class: "exercise-text", dir: "auto" }, shared),
+      shared_at && h("small", {}, `اشتراک در ${faDateTime(shared_at)}`),
+      client && preview && preview !== shared && h("div", {},
+        h("h3", {}, "پیش‌نمایش هدف‌های فعلی"), h("p", { class: "exercise-text", dir: "auto" }, preview)),
+      !preview && !shared && h("p", { class: "muted" }, client
+        ? "در پروندهٔ شخصی‌تان هنوز هدفی ثبت نشده است." : "هنوز هدفی به اشتراک گذاشته نشده است."),
+      (share || revoke) && h("div", { class: "row" }, share, revoke));
+  }
+  section.addEventListener("toggle", () => {
+    const sequence = ++request;
+    content.replaceChildren();
+    if (section.open) busy(summary, () => load(sequence));
+  });
+  return section;
+}
+
 async function showDetail(panel, identity, ctx) {
   const path = `${PATH}/${encodeURIComponent(identity)}`;
   const item = await api("GET", path);
@@ -134,6 +177,7 @@ async function showDetail(panel, identity, ctx) {
       h("p", { dir: "auto" }, item.summary)),
     item.consultation_question && h("article", { class: "note stack" },
       h("h2", {}, "پرسش برای نظر دوم"), h("p", { dir: "auto" }, item.consultation_question)),
+    item.status === "shared" && (client || canRespond) && referralGoals(path, item, client),
     (item.written_opinion_shared || (item.consultation_question && item.status === "shared"
       && item.accepted_at && (client || canRespond))) && writtenOpinion(path, client, item.sender),
     h("div", { class: "row" }, scope && field("محتوای ارجاع", scope),

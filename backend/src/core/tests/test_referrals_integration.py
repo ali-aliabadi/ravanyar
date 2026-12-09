@@ -430,3 +430,62 @@ def test_second_opinion_can_share_only_the_question_and_still_receive_a_reply(
     assert app.delete(consent, **bearer(owner)).status_code == 204
     assert get(path, recipient).status_code == 404
     assert get(opinion, sender).status_code == 404
+
+
+def test_client_goals_share_is_separate_and_bound_to_the_preview(
+    sign_in: Callable[..., str],
+) -> None:
+    sender, owner, recipient, _, payload = referral_parties(sign_in, 1730)
+    stranger = sign_in(make_phone(1733))
+    identity = post(PATH, sender, payload).json()["id"]
+    referral = f"{PATH}/{identity}"
+    goals = f"{referral}/goals"
+    profile = "/api/me/record/profile"
+    app = Client()
+    record = {
+        "goals": "Synthetic goal",
+        "background": "Private background",
+        "medications": "Private",
+    }
+
+    def update(path: str, token: str, body: dict[str, str]) -> int:
+        return app.put(path, body, JSON, **bearer(token)).status_code
+
+    assert update(profile, owner, record) == 204
+    assert get(goals, owner).status_code == 409
+    assert get(goals, recipient).status_code == 404
+    assert update(f"{referral}/consent", owner, {"version": REFERRAL_VERSION}) == 204
+    preview_response = get(goals, owner)
+    assert preview_response["Cache-Control"] == "no-store"
+    preview = preview_response.json()
+    assert preview["preview"] == record["goals"] and preview["shared"] is None
+    assert get(goals, recipient).json()["shared"] is None
+    assert get(goals, sender).status_code == 404
+    assert get(goals, stranger).status_code == 404
+
+    approval = {"version": preview["version"], "revision": preview["revision"]}
+    assert update(goals, recipient, approval) == 403
+    assert update(profile, owner, record | {"goals": "Revised synthetic goal"}) == 204
+    assert update(goals, owner, approval) == 422
+    approval["revision"] = get(goals, owner).json()["revision"]
+    assert update(goals, owner, approval) == 204
+    shared = get(goals, recipient)
+    assert shared["Cache-Control"] == "no-store"
+    assert shared.json()["shared"] == "Revised synthetic goal"
+    assert shared.json()["preview"] is None and shared.json()["revision"] is None
+    assert "Private" not in shared.content.decode()
+    stored = Referral.objects.get(pk=identity)
+    assert stored.goals_snapshot_ct is not None
+    assert b"Revised synthetic goal" not in bytes(stored.goals_snapshot_ct)
+    assert stored.goals_shared_at is not None and stored.goals_share_version == approval["version"]
+
+    assert update(profile, owner, record) == 204
+    assert get(goals, recipient).json()["shared"] == "Revised synthetic goal"
+    assert app.delete(goals, **bearer(owner)).status_code == 204
+    assert get(goals, recipient).json()["shared"] is None
+    assert get(referral, recipient).json()["summary"] == SUMMARY
+    approval["revision"] = get(goals, owner).json()["revision"]
+    assert update(goals, owner, approval) == 204
+    assert app.delete(f"{referral}/consent", **bearer(owner)).status_code == 204
+    assert get(goals, recipient).status_code == 404
+    assert Referral.objects.get(pk=identity).goals_snapshot_ct is None
