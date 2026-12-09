@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from core.errors import NotFoundError, WrongStateError
@@ -35,7 +35,17 @@ def profile(identity: UUID) -> CatalogSeller:
 
 def administration(admin: Account) -> QuerySet[CatalogSeller]:
     require_role(admin, Role.ADMIN)
-    return CatalogSeller.objects.order_by("-created_at", "-pk")
+    live = Q(catalogproduct__published_at__isnull=False)
+    return CatalogSeller.objects.annotate(
+        published_product_count=Count("catalogproduct", filter=live),
+        draft_product_count=Count("catalogproduct", filter=~live),
+        reviewed_product_count=Count(
+            "catalogproduct", filter=live & Q(catalogproduct__quality_reviewed_at__isnull=False)
+        ),
+        sponsored_product_count=Count(
+            "catalogproduct", filter=live & Q(catalogproduct__sponsored=True)
+        ),
+    ).order_by("-created_at", "-pk")
 
 
 def _lock(identity: UUID) -> CatalogSeller:

@@ -47,6 +47,10 @@ class SellerOut(SellerIn):
 
 class SellerDraft(SellerOut):
     published_at: datetime | None
+    published_product_count: int
+    draft_product_count: int
+    reviewed_product_count: int
+    sponsored_product_count: int
 
 
 class CatalogIn(ProductIn):

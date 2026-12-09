@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, field, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, field, h } from "./lib.js";
 import { listingPanel } from "./catalog-listing.js";
 import { product } from "./catalog-product.js";
 import { addToCart } from "./marketplace-cart.js";
@@ -87,7 +87,12 @@ async function administration(view) {
       active ? sellerLink(item.id) : edit, publication);
   }
 
-  const load = listingPanel(results, EDITOR, (item, page) => card(item, controls(item, page)), empty);
+  const load = listingPanel(results, EDITOR, (item, page) => card(item, h("div", { class: "stack" },
+    h("div", { class: "row" },
+      h("small", {}, `محصول منتشرشده: ${fa(item.published_product_count)}`),
+      h("small", {}, `پیش‌نویس: ${fa(item.draft_product_count)}`),
+      h("small", {}, `بازبینی‌شده: ${fa(item.reviewed_product_count)}`),
+      h("small", {}, `تبلیغاتی: ${fa(item.sponsored_product_count)}`)), controls(item, page))), empty);
   reset.addEventListener("click", () => draft());
   form.addEventListener("submit", (event) => {
     event.preventDefault();
