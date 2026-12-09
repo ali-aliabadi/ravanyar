@@ -113,6 +113,13 @@ def tasks(
     return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
 
 
+@router.get("/me/planner/tasks/overdue", response=TaskPage)
+def overdue(request: HttpRequest, response: HttpResponse, page: Page = 1) -> TaskPage:
+    response["Cache-Control"] = "no-store"
+    items, count = planner.overdue_page(current(request).account, page)
+    return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
+
+
 @router.get("/me/planner/today-reminder", response=TodayReminder)
 def today_reminder(request: HttpRequest, response: HttpResponse) -> TodayReminder:
     response["Cache-Control"] = "no-store"
