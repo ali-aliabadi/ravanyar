@@ -20,7 +20,7 @@ class MarketplaceOrderDraftIn(Schema):
     revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
 
-class AcceptLiveAmount(Schema):
+class AcceptOrderAmount(Schema):
     expected_amount: Annotated[int, Field(strict=True, ge=zarinpal.MIN_AMOUNT)]
 
 
@@ -41,6 +41,7 @@ class DraftOut(DraftDate):
     live_payment_id: UUID | None = None
     live_can_start: bool = False
     can_repeat: bool = False
+    demo_can_create: bool = False
 
 
 class SandboxStart(Schema):
@@ -59,6 +60,7 @@ class SandboxReceipt(Schema):
     reviewed_at: datetime | None
     dispatched_at: datetime | None = None
     delivered_at: datetime | None = None
+    demo: bool = False
 
 
 class DeliveryOut(Schema):
@@ -66,6 +68,7 @@ class DeliveryOut(Schema):
     verified_at: datetime
     dispatched_at: datetime | None
     delivered_at: datetime | None
+    demo: bool = False
 
 
 class DeliveryIn(Schema):
@@ -136,7 +139,7 @@ def start_sandbox(
 
 @router.post("/me/marketplace-orders/{identity}/checkout", response={201: SandboxStart})
 def start_live(
-    request: HttpRequest, response: HttpResponse, identity: UUID, payload: AcceptLiveAmount
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: AcceptOrderAmount
 ) -> Status[SandboxStart]:
     response["Cache-Control"] = "no-store"
     mode = zarinpal.Mode.LIVE
@@ -149,6 +152,17 @@ def start_live(
             id=payment, amount=amount, payment_url=zarinpal.payment_url(authority, mode=mode)
         ),
     )
+
+
+@router.post("/me/marketplace-orders/{identity}/test-order", response={201: DraftId})
+def create_test_order(
+    request: HttpRequest, response: HttpResponse, identity: UUID, payload: AcceptOrderAmount
+) -> Status[DraftId]:
+    response["Cache-Control"] = "no-store"
+    payment = marketplace_delivery.create_demo(
+        current(request).account, identity, payload.expected_amount
+    )
+    return Status(201, DraftId(id=payment))
 
 
 @router.get(
@@ -226,7 +240,7 @@ def acknowledge_payment(
     return Status(204, None)
 
 
-@router.get("/admin/marketplace-delivery", response=list[DeliveryOut])
+@router.get("/admin/marketplace-delivery", response=list[DeliveryOut], exclude_defaults=True)
 @paginate(PageNumberPagination, page_size=20)
 def delivery_queue(
     request: HttpRequest, response: HttpResponse

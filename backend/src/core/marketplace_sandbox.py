@@ -32,6 +32,7 @@ class Receipt:
     reviewed_at: datetime | None
     dispatched_at: datetime | None = None
     delivered_at: datetime | None = None
+    demo: bool = False
 
 
 @dataclass(frozen=True)
@@ -211,6 +212,7 @@ def receipt(
         row.reviewed_at,
         row.dispatched_at,
         row.delivered_at,
+        row.demo,
     )
 
 

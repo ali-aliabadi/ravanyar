@@ -27,8 +27,9 @@ export async function renderMarketplaceDelivery(view) {
         if (action.isConnected) await load(page);
       });
     } }, label);
+    const recorded = item.demo ? "ثبت سفارش شبیه‌سازی‌شده" : "تأیید پرداخت آزمایشی";
     return h("article", { class: "card stack" }, h("code", { dir: "ltr" }, item.id),
-      h("small", {}, `تأیید پرداخت آزمایشی: ${faDateTime(item.verified_at)}`),
+      h("small", {}, `${recorded}: ${faDateTime(item.verified_at)}`),
       deliveryStatus(item), !item.delivered_at && h("div", {}, action));
   }, "هنوز سفارش آزمایشی تأییدشده‌ای ثبت نشده است.");
   await load(1);

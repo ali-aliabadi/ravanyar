@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import TypedDict
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -41,6 +42,14 @@ class DraftSnapshot(TypedDict):
 
 def snapshot_location(draft: CatalogOrderDraft) -> bytes:
     return aad("core_catalogorderdraft", "snapshot", draft.pk)
+
+
+def demo_enabled(client: Account) -> bool:
+    return (
+        settings.PRELAUNCH
+        and zarinpal.marketplace_mode() is None
+        and any(client.phone_index == blind_index(phone) for phone in settings.TEST_PHONES)
+    )
 
 
 def _owned(client: Account) -> QuerySet[CatalogOrderDraft]:
@@ -167,6 +176,7 @@ def open_draft(client: Account, identity: UUID) -> dict[str, object]:
         else None,
         "live_can_start": can_start_live,
         "can_repeat": payment is not None and payment.status == OrderPaymentStatus.VERIFIED,
+        "demo_can_create": payment is None and demo_enabled(client),
         "can_delete": payment is None or payment.status == OrderPaymentStatus.FAILED,
     }
 
