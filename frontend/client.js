@@ -6,7 +6,7 @@ import {
 } from "./lib.js";
 import { callOpen, renderCall } from "./call.js";
 import { renderTechnicalReport, technicalReportLink } from "./appointment-support.js";
-import { renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
+import { refundReceiptLink, renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
 import { renderCheckoutResult, startAppointmentCheckout } from "./appointment-checkout.js";
 import { renderSessionAttendance } from "./session-attendance.js";
 import { renderSessionConsentReceipts, sessionConsentReceiptLink } from "./session-consent-receipts.js";
@@ -126,7 +126,8 @@ function recentBookingChanges(rows, now) {
     h("ul", { class: "docs" }, changes.map((b) => {
       const action = b.status === "moved" ? "جابه‌جا شده" : `لغو شده ${BY[b.cancelled_by] ?? ""}`.trim();
       return bookingRow(b, h("div", { class: "meta" }, chip(action, b.status === "cancelled" ? "off" : ""),
-        h("small", { class: "muted" }, "زمان تغییر ", h("time", { datetime: b.changed_at }, when(b.changed_at)))));
+        h("small", { class: "muted" }, "زمان تغییر ", h("time", { datetime: b.changed_at }, when(b.changed_at)))),
+        refundReceiptLink(b.refund_receipt_id));
     })));
 }
 
@@ -260,6 +261,7 @@ async function renderBookings(view, ctx) {
           href: `#bookings/attendance/${encodeURIComponent(b.id)}` }, "وضعیت برگزاری"),
         (b.status === "booked" || b.changed_at) && technicalReportLink(b.id, "bookings"),
         sessionConsentReceiptLink(b.id, "bookings"),
+        refundReceiptLink(b.refund_receipt_id),
         b.status === "booked" && b.therapist_name && h("a", {
           class: "btn ghost small", href: `#find/${encodeURIComponent(b.therapist_id)}`,
         }, "رزرو دوباره")))))] : []),

@@ -63,6 +63,7 @@ class BookingOut(Schema):
 
 class BookingHistoryOut(BookingOut):
     changed_at: datetime | None
+    refund_receipt_id: UUID | None
 
 
 class SlotChangeOut(Schema):
@@ -166,7 +167,11 @@ def move_booking(request: HttpRequest, booking_id: UUID, payload: BookIn) -> Boo
 def my_bookings(request: HttpRequest, response: HttpResponse) -> list[BookingHistoryOut]:
     response["Cache-Control"] = "no-store"
     return [
-        BookingHistoryOut(**_booking_out(b).model_dump(), changed_at=b.cancelled_at)
+        BookingHistoryOut(
+            **_booking_out(b).model_dump(),
+            changed_at=b.cancelled_at,
+            refund_receipt_id=getattr(b, "refund_receipt_id", None),  # annotated in my_bookings
+        )
         for b in booking.my_bookings(current(request).account)
     ]
 
