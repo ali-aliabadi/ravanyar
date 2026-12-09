@@ -157,8 +157,9 @@ async function renderJournal(view) {
   const text = h("textarea", { required: true, maxlength: 4000, rows: 5, dir: "auto" });
   const category = categorySelect("بدون دسته");
   const filter = categorySelect("همهٔ دسته‌ها");
+  const exactDay = h("option", { value: "day", hidden: true, disabled: true });
   const period = h("select", { name: "history_days" }, h("option", { value: "" }, "همهٔ تاریخ‌ها"),
-    [7, 28, 90].map((days) => h("option", { value: days }, `${fa(days)} روز اخیر`)));
+    [7, 28, 90].map((days) => h("option", { value: days }, `${fa(days)} روز اخیر`)), exactDay);
   const save = h("button", { class: "btn primary", type: "submit" }, "ذخیرهٔ یادداشت");
   const list = h("div", { class: "stack" });
   const detail = h("div", { hidden: true });
@@ -171,7 +172,8 @@ async function renderJournal(view) {
   let pageRequest = 0;
   let playbackUrl;
   let voice;
-  const mood = moodCheckIn();
+  let selectedDay = null;
+  const mood = moodCheckIn(openMoodDay);
   let active = true;
   cleanup = () => {
     active = false;
@@ -256,6 +258,7 @@ async function renderJournal(view) {
     const { items, count } = filter.value || period.value
       ? await api("POST", `${PATH}/browse?page=${number}`, {
         category: filter.value || null, days: Number(period.value) || null,
+        day: period.value === "day" ? selectedDay : null,
       })
       : await api("GET", `${PATH}?page=${number}`);
     if (request !== pageRequest || !panel.isConnected) return;
@@ -279,6 +282,7 @@ async function renderJournal(view) {
 
   function showLatest() {
     filter.value = "";
+    if (period.value === "day") period.value = "";
     return showPage(1);
   }
 
@@ -294,6 +298,16 @@ async function renderJournal(view) {
     period.value = "28";
     await showFilteredPage(filter);
     if (filter.isConnected) filter.focus();
+  }
+
+  async function openMoodDay(day) {
+    selectedDay = day;
+    exactDay.textContent = dayLabel(day);
+    exactDay.hidden = exactDay.disabled = false;
+    filter.value = "";
+    period.value = "day";
+    await showFilteredPage(period);
+    if (period.isConnected) period.focus();
   }
 
   form.addEventListener("submit", (event) => {

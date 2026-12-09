@@ -98,6 +98,16 @@ def test_recent_journal_windows_use_tehran_dates_and_owner_scope(
     assert entries(28, "work") == [boundary, older]
     assert entries(90) == [latest, boundary, older]
     assert app.post(browse, {"days": 365}, JSON, **headers).status_code == 422
+    entry_at(first + timedelta(days=1), "work", owner)
+    selected = {"day": (today - timedelta(days=6)).isoformat()}
+    exact = app.post(browse, selected, JSON, **headers)
+    assert exact["Cache-Control"] == "no-store"
+    assert [row["id"] for row in exact.json()["items"]] == [boundary]
+    assert BODY not in exact.content.decode()
+    assert app.post(browse, selected | {"category": "sleep"}, JSON, **headers).json()["count"] == 0
+    assert app.post(browse, selected, JSON, **bearer(other)).json()["count"] == 0
+    assert app.post(browse, selected | {"days": 7}, JSON, **headers).status_code == 422
+    assert app.post(browse, {"day": "9999-12-31"}, JSON, **headers).status_code == 422
 
 
 def test_account_deletion_removes_journal(sign_in: Callable[..., str]) -> None:
