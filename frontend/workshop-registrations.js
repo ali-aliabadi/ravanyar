@@ -43,7 +43,8 @@ export function registrationControls(item, refresh, sandbox = false) {
   return h("div", { class: "row" }, registered && chip("رزرو شده", "ok"),
     !registered && vacancy === 0 && !item.checkout_on_hold && chip("ظرفیت تکمیل", "off"),
     !registered && vacancy > 0 && h("small", {}, `${fa(vacancy)} صندلی آزاد`),
-    !registered && priced && (vacancy > 0 || item.checkout_on_hold) && (sandbox || item.live_checkout_available
+    !registered && priced && (vacancy > 0 || item.checkout_on_hold)
+    && (sandbox || item.live_checkout_available || item.demo_checkout_available
       ? workshopCheckoutButton(item) : chip("ثبت‌نام پولی فعلاً در دسترس نیست", "off")),
     (registered || (!priced && vacancy > 0)) && action, calendar);
 }

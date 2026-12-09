@@ -147,6 +147,7 @@ class WorkshopCheckout(models.Model):
     status = models.CharField(
         max_length=12, choices=CheckoutStatus.choices, default=CheckoutStatus.PENDING
     )
+    demo = models.BooleanField(default=False)
     verified_at = models.DateTimeField(null=True)
     reviewed_at = models.DateTimeField(null=True)
     reviewed_by = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="+", null=True)
@@ -165,6 +166,19 @@ class WorkshopCheckout(models.Model):
                 condition=Q(gateway_mode=zarinpal.Mode.SANDBOX, gateway_account_index="")
                 | (Q(gateway_mode=zarinpal.Mode.LIVE) & ~Q(gateway_account_index="")),
                 name="workshop_environment_requires_gateway_account",
+            ),
+            models.CheckConstraint(
+                condition=Q(demo=False)
+                | Q(
+                    gateway_mode=zarinpal.Mode.SANDBOX,
+                    gateway_account_index="",
+                    status=CheckoutStatus.BOOKED,
+                    authority_ct__isnull=True,
+                    reference_ct__isnull=True,
+                    reference_index__isnull=True,
+                    verified_at__isnull=False,
+                ),
+                name="workshop_demo_receipt_has_no_gateway_data",
             ),
         )
 

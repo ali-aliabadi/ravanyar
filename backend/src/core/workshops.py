@@ -5,12 +5,13 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from core import workshop_broadcast, workshop_payment_cancellations
+from core import workshop_broadcast, workshop_payment_cancellations, zarinpal
 from core.access import active_workshop_seats, authorize, handout_workshop_seats, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import AccessDeniedError, BadWorkshopTimeError, NotFoundError, WrongStateError
@@ -69,6 +70,14 @@ def checkout_holds(now: datetime) -> QuerySet[WorkshopCheckout]:
     )
 
 
+def demo_checkout_available(client: Account) -> bool:
+    return (
+        settings.PRELAUNCH
+        and zarinpal.workshop_mode() is None
+        and any(client.phone_index == blind_index(phone) for phone in settings.TEST_PHONES)
+    )
+
+
 def public_rows(
     client: Account,
     audience: WorkshopAudience | None = None,
@@ -93,6 +102,7 @@ def public_rows(
         listings.annotate(
             registered=Exists(current),
             checkout_on_hold=Exists(holds.filter(client=client)),
+            demo_checkout_available=Value(demo_checkout_available(client)),
             seats_remaining=F("capacity")
             - Count("registrations", filter=Q(registrations__cancelled_at=None))
             - Coalesce(Subquery(held_count), 0),

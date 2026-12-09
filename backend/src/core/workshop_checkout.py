@@ -43,6 +43,7 @@ class Receipt:
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
     seat_cancelled_at: datetime | None = None
     refund_review: workshop_payment_reviews.RefundReview | None = None
+    demo: bool = False
 
 
 def _active_buyer(identity: UUID) -> Account:
@@ -68,9 +69,7 @@ def _seal(row: WorkshopCheckout, field: str, value: str) -> bytes:
     return seal(row.client, aad("core_workshopcheckout", field, row.pk), value.encode())
 
 
-@transaction.atomic
-def _hold(client: Account, quote: Quote, mode: zarinpal.Mode) -> tuple[WorkshopCheckout, bool]:
-    buyer = _active_buyer(client.pk)
+def _quoted_workshop(quote: Quote) -> tuple[Workshop, datetime]:
     workshop = _published_workshop(quote.workshop_id)
     now = timezone.now()
     if (
@@ -82,6 +81,13 @@ def _hold(client: Account, quote: Quote, mode: zarinpal.Mode) -> tuple[WorkshopC
         raise WrongStateError
     if quote.version != workshop_registration.PARTICIPATION_VERSION:
         raise OutdatedVersionError
+    return workshop, now
+
+
+@transaction.atomic
+def _hold(client: Account, quote: Quote, mode: zarinpal.Mode) -> tuple[WorkshopCheckout, bool]:
+    buyer = _active_buyer(client.pk)
+    workshop, now = _quoted_workshop(quote)
     seats = workshop.registrations.filter(cancelled_at=None)
     if seats.filter(client=buyer).exists():
         raise WrongStateError
@@ -148,6 +154,50 @@ def start(client: Account, quote: Quote) -> tuple[WorkshopCheckout, str]:
     return row, authority
 
 
+@transaction.atomic
+def demonstrate(client: Account, quote: Quote) -> Receipt:
+    require_role(client, Role.CLIENT)
+    buyer = _active_buyer(client.pk)
+    if not workshops.demo_checkout_available(buyer):
+        raise WrongStateError
+    workshop, now = _quoted_workshop(quote)
+    seat = workshop.registrations.filter(client=buyer).first()
+    if seat is not None and seat.cancelled_at is None:
+        if seat.participation_at is None:
+            raise WrongStateError
+        current = WorkshopCheckout.objects.filter(
+            client=buyer,
+            workshop=workshop,
+            demo=True,
+            publication=quote.publication,
+            participation_at=seat.participation_at,
+            seat_cancelled_at=None,
+        ).first()
+        if current is None or _amount(current) != quote.amount:
+            raise WrongStateError
+        return _receipt(current, quote.amount)
+
+    seats = workshop.registrations.filter(cancelled_at=None)
+    holds = workshops.checkout_holds(now).filter(workshop=workshop)
+    if seats.count() + holds.count() >= workshop.capacity or holds.filter(client=buyer).exists():
+        raise WrongStateError
+    row = WorkshopCheckout(
+        client=buyer,
+        workshop=workshop,
+        publication=quote.publication,
+        participation_version=quote.version,
+        participation_at=now,
+        expires_at=min(now + HOLD, workshop.start_at),
+        demo=True,
+        status=CheckoutStatus.BOOKED,
+        verified_at=now,
+    )
+    row.amount_ct = _seal(row, "amount", str(quote.amount))
+    row.save(force_insert=True)
+    workshop_registration.confirm_locked(workshop, buyer, seat, now, quote.version)
+    return _receipt(row, quote.amount)
+
+
 def history(client: Account) -> QuerySet[WorkshopCheckout]:
     require_role(client, Role.CLIENT)
     return WorkshopCheckout.objects.filter(client=client, client__is_active=True).order_by(
@@ -209,6 +259,7 @@ def _receipt(row: WorkshopCheckout, amount: int) -> Receipt:
         zarinpal.Mode(row.gateway_mode),
         row.seat_cancelled_at,
         workshop_payment_reviews.refund_review(row),
+        row.demo,
     )
 
 
