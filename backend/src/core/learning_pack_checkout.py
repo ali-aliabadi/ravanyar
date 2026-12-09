@@ -64,6 +64,7 @@ class Lesson:
     worksheet_text: str | None = None
     audio_id: str | None = None
     video_id: str | None = None
+    worksheet_download_allowed: bool = False
 
 
 def _location(row: LearningPackPurchase, field: str) -> bytes:
@@ -320,7 +321,14 @@ def lesson(client: Account, identity: UUID) -> Lesson:
     offer = _offer(row)
     edition = (
         LearningPackEdition.objects.filter(pack_id=offer.pack_id, number=offer.edition)
-        .only("lesson_title", "lesson_snapshot", "worksheet_snapshot", "audio_id", "video_id")
+        .only(
+            "lesson_title",
+            "lesson_snapshot",
+            "worksheet_snapshot",
+            "audio_id",
+            "video_id",
+            "worksheet_download_allowed",
+        )
         .first()
     )
     if edition is None or not edition.lesson_snapshot:
@@ -333,4 +341,5 @@ def lesson(client: Account, identity: UUID) -> Lesson:
         edition.worksheet_snapshot or None,
         edition.audio_id or None,
         edition.video_id or None,
+        edition.worksheet_download_allowed and bool(edition.worksheet_snapshot),
     )

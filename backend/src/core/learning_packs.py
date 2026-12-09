@@ -42,6 +42,7 @@ class Content:
     worksheet_text: str | None = None
     audio_id: PackAudio | None = None
     video_id: PackVideo | None = None
+    worksheet_download_allowed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Lesson:
     worksheet_text: str | None = None
     audio_id: str | None = None
     video_id: str | None = None
+    worksheet_download_allowed: bool = False
 
 
 def catalog() -> QuerySet[LearningPack]:
@@ -110,6 +112,8 @@ def save(
         del fields["audio_id"]
     if content.video_id is None:
         del fields["video_id"]
+    if content.worksheet_download_allowed is None:
+        del fields["worksheet_download_allowed"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -136,7 +140,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
         return
     pack.published_at = timezone.now() if published else None
     if pack.published_at is not None:
-        if not pack.rights_basis:
+        if not pack.rights_basis or (pack.worksheet_download_allowed and not pack.worksheet_text):
             raise WrongStateError
         learning_pack_review.require_for_publication(pack)
         pack.edition += 1
@@ -152,6 +156,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             lesson_title=pack.title if pack.price_rial is not None else "",
             lesson_snapshot=pack.lesson_text if pack.price_rial is not None else "",
             worksheet_snapshot=pack.worksheet_text if pack.price_rial is not None else "",
+            worksheet_download_allowed=pack.worksheet_download_allowed,
             audio_id=pack.audio_id if pack.price_rial is not None else "",
             video_id=pack.video_id if pack.price_rial is not None else "",
         )
@@ -214,6 +219,7 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
             worksheet,
             audio,
             video,
+            Q(worksheet_download_allowed=True) & ~Q(worksheet_text="") & Exists(active),
         )
         .first()
     )

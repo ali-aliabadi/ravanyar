@@ -122,7 +122,9 @@ async function renderLesson(view, identity) {
       }) }, lesson.completed ? "برداشتن علامت تکمیل" : "علامت‌گذاری به‌عنوان تکمیل‌شده");
     panel.replaceChildren(h("h1", { dir: "auto" }, lesson.title),
       hasAccess ? h("div", { class: "stack", "data-lesson-content": "" },
-        h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text), worksheetPanel(lesson.worksheet_text),
+        h("p", { class: "learning-text", dir: "auto" }, lesson.lesson_text),
+        worksheetPanel(lesson.worksheet_text,
+          lesson.worksheet_download_allowed && `${path}/worksheet?edition=${lesson.edition}`),
         packAudio(lesson.audio_id, `${path}/audio?edition=${lesson.edition}`),
         packVideo(lesson.video_id, `${path}/video?edition=${lesson.edition}`))
         : h("p", {}, accessTerm(lesson.free_access_days)),
@@ -145,6 +147,7 @@ function editorialForm(load) {
   const objectives = h("textarea", { rows: 4, maxlength: 704, dir: "auto" });
   const lesson = textarea(8, 12000);
   const worksheet = h("textarea", { rows: 5, maxlength: 6000, dir: "auto" });
+  const worksheetDownload = h("input", { type: "checkbox", disabled: true });
   const audio = h("select", {}, h("option", { value: "" }, "بدون صوت"),
     Object.entries(PACK_AUDIO).map(([value, label]) => h("option", { value }, label)));
   const video = h("select", {}, h("option", { value: "" }, "بدون ویدئو"),
@@ -160,8 +163,13 @@ function editorialForm(load) {
     paidDays.disabled = free.checked || !price.value;
     paidDays.required = !paidDays.disabled;
   };
+  const syncDownload = () => {
+    worksheetDownload.disabled = !worksheet.value.trim();
+    if (worksheetDownload.disabled) worksheetDownload.checked = false;
+  };
   free.addEventListener("change", syncTerms);
   price.addEventListener("input", syncTerms);
+  worksheet.addEventListener("input", syncDownload);
   const inputs = { title, instructor, description, outline, lesson_text: lesson,
     worksheet_text: worksheet, audio_id: audio, video_id: video, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
@@ -173,6 +181,7 @@ function editorialForm(load) {
     field("متن آموزشی", lesson,
       "از اطلاعات مراجعان یا نمونه‌های پروندهٔ واقعی استفاده نکنید."),
     field("متن کاربرگ تمرین", worksheet),
+    h("div", { class: "checks" }, h("label", {}, worksheetDownload, "اجازهٔ دانلود کاربرگ")),
     field("تمرین صوتی", audio),
     field("تمرین ویدئویی", video),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
@@ -189,10 +198,12 @@ function editorialForm(load) {
     for (const [name, input] of Object.entries(inputs)) input.value = pack[name] ?? "";
     objectives.value = (pack.objectives ?? []).join("\n");
     free.checked = Boolean(pack.free_access);
+    worksheetDownload.checked = Boolean(pack.worksheet_download_allowed);
     duration.value = pack.free_access_days ?? "";
     price.value = pack.price_rial ?? "";
     paidDays.value = pack.paid_access_days ?? "";
     syncTerms();
+    syncDownload();
     caption.textContent = id ? "ویرایش بسته" : "بستهٔ تازه";
     section.open = true;
     title.focus();
@@ -203,6 +214,7 @@ function editorialForm(load) {
     const id = identity;
     const data = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()]));
     data.objectives = objectives.value.split("\n").map((line) => line.trim()).filter(Boolean);
+    data.worksheet_download_allowed = worksheetDownload.checked;
     data.free_access = free.checked;
     data.free_access_days = free.checked && duration.value ? Number(duration.value) : null;
     data.price_rial = !price.disabled && price.value ? Number(price.value) : null;
@@ -214,6 +226,7 @@ function editorialForm(load) {
       identity = "";
       form.reset();
       syncTerms();
+      syncDownload();
       caption.textContent = "بستهٔ تازه";
       caption.focus();
       await load();

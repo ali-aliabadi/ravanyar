@@ -107,7 +107,8 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
     if (panel.isConnected) panel.replaceChildren(
       h("h2", { dir: "auto" }, lesson.title), h("small", {}, `نسخهٔ ${fa(lesson.edition)}`),
       h("p", { class: "learning-text", dir: "auto" }, lesson.text),
-      worksheetPanel(lesson.worksheet_text),
+      worksheetPanel(lesson.worksheet_text,
+        lesson.worksheet_download_allowed && `${path}/lesson/worksheet`),
       packAudio(lesson.audio_id, `${path}/lesson/audio`),
       packVideo(lesson.video_id, `${path}/lesson/video`),
       completionControl(path, lesson.completed_at, true));

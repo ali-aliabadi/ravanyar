@@ -70,6 +70,7 @@ class Lesson(Schema):
     worksheet_text: str | None = None
     audio_id: str | None = None
     video_id: str | None = None
+    worksheet_download_allowed: bool = False
 
 
 class CompletionIn(Schema):
@@ -180,6 +181,14 @@ def lesson_audio(request: HttpRequest, identity: UUID) -> HttpResponse:
 def lesson_video(request: HttpRequest, identity: UUID) -> HttpResponse:
     lesson = learning_pack_checkout.lesson(current(request).account, identity)
     return learning_pack_media.video_response(lesson.video_id)
+
+
+@router.get("/me/learning-pack-purchases/{identity}/lesson/worksheet")
+def lesson_worksheet(request: HttpRequest, identity: UUID) -> HttpResponse:
+    lesson = learning_pack_checkout.lesson(current(request).account, identity)
+    return learning_pack_media.worksheet_response(
+        lesson.worksheet_text, lesson.worksheet_download_allowed
+    )
 
 
 @router.put("/me/learning-pack-purchases/{identity}/completion", response=Completion)

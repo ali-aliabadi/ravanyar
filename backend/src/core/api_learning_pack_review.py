@@ -38,6 +38,7 @@ class ReviewableDraft(DraftRow):
     objectives: list[str]
     lesson_text: str
     worksheet_text: str = ""
+    worksheet_download_allowed: bool = False
     audio_id: str = ""
     video_id: str = ""
     review_revision: str

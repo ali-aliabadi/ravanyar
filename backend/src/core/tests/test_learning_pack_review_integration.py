@@ -38,15 +38,19 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
         "outline": "Fixture topics",
         "lesson_text": "Private draft lesson text",
         "worksheet_text": "Original fictional worksheet",
+        "worksheet_download_allowed": True,
         "rights_basis": "original",
     }
     created = http.post(ADMIN, body, JSON, **admin)
     assert created.status_code == 201
     identity = created.json()["id"]
     path = f"{ADMIN}/{identity}"
-    legacy_update = {key: value for key, value in body.items() if key != "worksheet_text"}
+    legacy_update = {key: value for key, value in body.items() if not key.startswith("worksheet_")}
     assert http.put(path, legacy_update, JSON, **admin).status_code == 204
-    assert http.get(path, **admin).json()["worksheet_text"] == body["worksheet_text"]
+    stored = http.get(path, **admin).json()
+    assert stored["worksheet_text"] == body["worksheet_text"]
+    assert stored["worksheet_download_allowed"] is True
+    assert http.post(f"{path}/publish", **admin).status_code == 409
     preview = f"{INBOX}/{identity}"
     review_path = f"{path}/review"
     assert http.get(review_path, **learner).status_code == 403
@@ -100,6 +104,7 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
     (public,) = http.get("/api/learning-packs", **learner).json()["items"]
     assert "reviewer_id" not in public and "lesson_text" not in public
     assert "worksheet_text" not in public
+    assert "worksheet_download_allowed" not in public
 
     assert http.delete(f"{path}/publish", **admin).status_code == 204
     revision = http.get(review_path, **admin).json()["revision"]
@@ -116,6 +121,9 @@ def test_draft_review_is_bound_to_current_approved_reviewer_and_revision(
         ).status_code
         == 204
     )
+    assert http.post(f"{path}/publish", **admin).status_code == 409
+    read_only = revised | {"worksheet_download_allowed": False}
+    assert http.put(path, read_only, JSON, **admin).status_code == 204
     assert http.post(f"{path}/publish", **admin).status_code == 204
 
 
@@ -202,6 +210,8 @@ def test_reviewed_pack_media_follows_access_and_edition(
         "instructor": "Ravanyar",
         "outline": "Listening",
         "lesson_text": "An original exercise with a short cue.",
+        "worksheet_text": "تمرین نمونه",
+        "worksheet_download_allowed": True,
         "rights_basis": "original",
         "audio_id": "listening-cues-v1",
         "video_id": "visual-cues-v1",
@@ -216,14 +226,16 @@ def test_reviewed_pack_media_follows_access_and_edition(
     publish = f"{pack}/publish"
     access = f"/api/learning-packs/{identity}/access"
 
-    def approve() -> None:
+    def approve(*, downloads: bool) -> None:
         revision = http.get(review, **admin).json()["revision"]
         assignment = {"reviewer_id": str(reviewer_id), "revision": revision}
         assert http.put(review, assignment, JSON, **admin).status_code == 204
         audio = http.get(f"{reviewer_draft}/audio", **reviewer)
         assert audio.status_code == 200 and audio.content.startswith(b"RIFF")
         assert http.get(f"{reviewer_draft}/audio", **learner).status_code == 403
-        if http.get(reviewer_draft, **reviewer).json()["video_id"]:
+        preview = http.get(reviewer_draft, **reviewer).json()
+        assert preview["worksheet_download_allowed"] is downloads
+        if preview["video_id"]:
             video = http.get(f"{reviewer_draft}/video", **reviewer)
             assert video.status_code == 200 and video.content[4:8] == b"ftyp"
             assert http.get(f"{reviewer_draft}/video", **learner).status_code == 403
@@ -231,7 +243,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         assert http.put(reviewer_draft, verdict, JSON, **reviewer).status_code == 204
 
     assert http.post(publish, **admin).status_code == 409
-    approve()
+    approve(downloads=True)
     assert http.post(publish, **admin).status_code == 204
     assert http.get(f"{reviewer_draft}/audio", **reviewer).status_code == 404
     assert "audio_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
@@ -244,16 +256,20 @@ def test_reviewed_pack_media_follows_access_and_edition(
         lesson = f"{purchases}/{receipt.json()['id']}/lesson"
         url = f"{lesson}/audio"
         video_url = f"{lesson}/video"
+        worksheet_url = f"{lesson}/worksheet"
         assert http.get(url, **other).status_code == 404
         assert http.get(video_url, **other).status_code == 404
+        assert http.get(worksheet_url, **other).status_code == 404
     else:
         lesson = access
         url = f"{access}/audio?edition=1"
         video_url = f"{access}/video?edition=1"
+        worksheet_url = f"{access}/worksheet?edition=1"
         assert "audio_id" not in http.get(lesson, **learner).json()
         assert "video_id" not in http.get(lesson, **learner).json()
         assert http.get(url, **learner).status_code == 404
         assert http.get(video_url, **learner).status_code == 404
+        assert http.get(worksheet_url, **learner).status_code == 404
         assert http.post(access, **learner).status_code == 204
 
     assert http.get(url).status_code == 401
@@ -268,20 +284,35 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert played_video.status_code == 200 and played_video.content[4:8] == b"ftyp"
     assert played_video["Content-Type"] == "video/mp4"
     assert "no-store" in played_video["Cache-Control"]
+    assert http.get(worksheet_url).status_code == 401
+    assert http.get(lesson, **learner).json()["worksheet_download_allowed"] is True
+    worksheet = http.get(worksheet_url, **learner)
+    assert worksheet.status_code == 200 and worksheet.content.decode() == draft["worksheet_text"]
+    assert worksheet["Content-Type"] == "text/plain; charset=utf-8"
+    assert worksheet["Content-Disposition"] == 'attachment; filename="worksheet.txt"'
+    assert "no-store" in worksheet["Cache-Control"]
 
     assert http.delete(publish, **admin).status_code == 204
-    update = draft | {"audio_id": "listening-pauses-v1", "video_id": ""}
+    update = draft | {
+        "audio_id": "listening-pauses-v1",
+        "video_id": "",
+        "worksheet_download_allowed": False,
+    }
     assert http.put(pack, update, JSON, **admin).status_code == 204
     assert http.post(publish, **admin).status_code == 409
-    approve()
+    approve(downloads=False)
     assert http.post(publish, **admin).status_code == 204
     if paid:
         assert http.get(url, **learner).content == played.content
         assert http.get(video_url, **learner).content == played_video.content
+        assert http.get(worksheet_url, **learner).content == worksheet.content
     else:
         assert http.get(url, **learner).status_code == 404
         assert http.get(video_url, **learner).status_code == 404
         assert http.get(f"{access}/video?edition=2", **learner).status_code == 404
+        assert http.get(worksheet_url, **learner).status_code == 404
+        assert http.get(f"{access}/worksheet?edition=2", **learner).status_code == 404
+        assert http.get(lesson, **learner).json()["worksheet_text"] == draft["worksheet_text"]
         current = http.get(f"{access}/audio?edition=2", **learner)
         assert current.status_code == 200 and current.content != played.content
         assert http.delete(access, **learner).status_code == 204
