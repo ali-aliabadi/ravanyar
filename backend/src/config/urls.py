@@ -4,6 +4,7 @@ from ninja import NinjaAPI
 from ninja.errors import ValidationError
 
 from core.api import router as core_router
+from core.api_appointment_metrics import router as appointment_metrics_router
 from core.api_assessment_instruments import router as assessment_instruments_router
 from core.api_booking import router as booking_router
 from core.api_calls import router as calls_router
@@ -37,6 +38,7 @@ from core.errors import ServiceError
 # Default-deny: every route requires a session with current consent unless it opts out.
 api = NinjaAPI(title="core", version="0.1.0", auth=consented)
 api.add_router("", core_router)
+api.add_router("", appointment_metrics_router)
 api.add_router("", verification_router)
 api.add_router("", search_router)
 api.add_router("", booking_router)
