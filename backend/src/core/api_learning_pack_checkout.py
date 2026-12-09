@@ -185,9 +185,14 @@ def lesson_video(request: HttpRequest, identity: UUID) -> HttpResponse:
 
 @router.get("/me/learning-pack-purchases/{identity}/lesson/worksheet")
 def lesson_worksheet(request: HttpRequest, identity: UUID) -> HttpResponse:
-    lesson = learning_pack_checkout.lesson(current(request).account, identity)
+    account = current(request).account
+    lesson = learning_pack_checkout.lesson(account, identity)
     return learning_pack_media.worksheet_response(
-        lesson.worksheet_text, lesson.worksheet_download_allowed
+        lesson.worksheet_text,
+        lesson.worksheet_download_allowed,
+        account_id=account.pk,
+        reference=identity,
+        edition=lesson.edition,
     )
 
 
