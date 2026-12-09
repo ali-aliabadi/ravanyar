@@ -26,6 +26,12 @@ let availableSoon = false;
 let flash = ""; // shown once on the bookings tab after booking or moving
 const when = (iso) => `${faDay(iso)}، ساعت ${faTime(iso)}`;
 
+export function clearDirectorySearch() {
+  query = "";
+  specialty = "";
+  availableSoon = false;
+}
+
 const facts = (p) => h("dl", { class: "rows" },
   h("div", {}, h("dt", {}, "عنوان"), h("dd", {}, p.title)),
   p.specialties.length > 0 && h("div", {}, h("dt", {}, "تخصص"), h("dd", {}, specialtyNames(p.specialties))),
