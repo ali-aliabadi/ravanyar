@@ -342,6 +342,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const hash = location.hash;
     if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
         || /^#record\/assessments(?:\/|$)/.test(hash)
+        || hash === "#record/sharing"
         || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
         || hash === "#guide/workplace" || hash === "#workplace"
         || privatePaymentScreen(hash)
