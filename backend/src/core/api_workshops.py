@@ -292,10 +292,12 @@ def browse(
 @router.get("/me/workshop-registrations", response=list[RegistrationOut])
 @paginate(PageNumberPagination, page_size=20)
 def registration_history(
-    request: HttpRequest, response: HttpResponse
+    request: HttpRequest,
+    response: HttpResponse,
+    view: workshop_registration.HistoryView | None = None,
 ) -> QuerySet[WorkshopRegistration]:
     response["Cache-Control"] = "no-store"
-    return workshop_registration.history(current(request).account)
+    return workshop_registration.history(current(request).account, view)
 
 
 @router.get("/me/workshop-registrations/{identity}/roster-alias", response=RosterConsent)

@@ -529,6 +529,63 @@ def test_moving_draft_workshop_past_deadline_clears_it(sign_in: Callable[..., st
     assert get(handout, organizer).json() == {"text": text}
 
 
+def test_history_filters_to_active_or_finished_attended_registrations(
+    sign_in: Callable[..., str],
+) -> None:
+    organizer, active = published(sign_in, 1830)
+    client = sign_in(make_phone(1831))
+    other = sign_in(make_phone(1832))
+    _, finished = published(sign_in, 1833)
+    _, withdrawn = published(sign_in, 1834)
+    _, cancelled = published(sign_in, 1835)
+    _, missed = published(sign_in, 1836)
+    for identity in (active, finished, withdrawn, cancelled, missed):
+        assert post(f"{LIST}/{identity}/registration", client, ACKNOWLEDGEMENT).status_code == 204
+    app = Client()
+    assert app.delete(f"{LIST}/{cancelled}/registration", **bearer(client)).status_code == 204
+    now = timezone.now()
+    ended_ids = (finished, withdrawn, missed)
+    Workshop.objects.filter(pk__in=ended_ids).update(
+        start_at=now - timedelta(hours=2), end_at=now - timedelta(hours=1)
+    )
+    Workshop.objects.filter(pk=withdrawn).update(published_at=None)
+    WorkshopRegistration.objects.filter(workshop_id__in=(finished, withdrawn)).update(
+        attended_at=now - timedelta(hours=2)
+    )
+    old = Workshop.objects.get(pk=missed)
+    learner = WorkshopRegistration.objects.get(workshop=old).client
+    extra = Workshop.objects.bulk_create(
+        [
+            Workshop(
+                organizer_id=old.organizer_id,
+                title="کارگاه ساختگی",
+                description=old.description,
+                delivery=old.delivery,
+                start_at=old.start_at,
+                end_at=old.end_at,
+                capacity=old.capacity,
+                published_at=old.published_at,
+            )
+            for _ in range(21)
+        ]
+    )
+    WorkshopRegistration.objects.bulk_create(
+        [WorkshopRegistration(workshop=item, client=learner) for item in extra]
+    )
+    unfiltered = get(MY, client).json()
+    assert unfiltered["count"] == 26
+    assert all(item["workshop_id"] != finished for item in unfiltered["items"])
+    upcoming = get(f"{MY}?view=active", client)
+    assert upcoming["Cache-Control"] == "no-store"
+    assert [item["workshop_id"] for item in upcoming.json()["items"]] == [active]
+    attended = get(f"{MY}?view=attended", client)
+    assert [item["workshop_id"] for item in attended.json()["items"]] == [finished]
+    assert attended.json()["count"] == 1
+    assert get(f"{MY}?view=attended", other).json()["count"] == 0
+    assert get(f"{MY}?view=active", organizer).status_code == 403
+    assert get(f"{MY}?view=unknown", client).status_code == 422
+
+
 def test_workshop_reservation_records_current_participation_rules(
     sign_in: Callable[..., str],
 ) -> None:

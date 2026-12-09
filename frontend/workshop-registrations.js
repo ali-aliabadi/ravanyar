@@ -1,4 +1,4 @@
-import { api, busy, chip, confirmAction, fa, faDateTime, faDay, faTime, h } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDateTime, faDay, faTime, field, h } from "./lib.js";
 import { calendarReminderDownload } from "./calendar-reminder-download.js";
 import { workshopBreakoutExercise, workshopFollowUp, workshopHandout, workshopInstructions, workshopRecap } from "./workshop-instructions.js";
 import { attendanceCode, workshopRunning } from "./workshop-attendance.js";
@@ -51,15 +51,23 @@ export function registrationControls(item, refresh, sandbox = false) {
 }
 
 export async function renderWorkshopRegistrations(view) {
+  const filter = h("select", { name: "workshop_history" }, h("option", { value: "" }, "همهٔ رزروها"),
+    h("option", { value: "active" }, "پیش رو و در حال برگزاری"),
+    h("option", { value: "attended" }, "پایان‌یافته با حضور ثبت‌شده"));
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رزروهای کارگاه"),
     h("a", { class: "btn ghost small", href: WORKSHOP_CHECKOUTS }, "پرداخت‌های کارگاه"),
-    h("a", { class: "btn ghost small", href: "#workshops" }, "دیدن کارگاه‌ها")), panel);
+    h("a", { class: "btn ghost small", href: "#workshops" }, "دیدن کارگاه‌ها")),
+  h("div", { class: "card" }, field("نمایش رزروها", filter)), panel);
   let latest = 0;
+  filter.addEventListener("change", () => busy(null, () => load(1)));
   async function load(page) {
     const request = ++latest;
-    const { items, count } = await api("GET", `/me/workshop-registrations?page=${page}`);
+    const query = new URLSearchParams({ page });
+    if (filter.value) query.set("view", filter.value);
+    const { items, count } = await api("GET", `/me/workshop-registrations?${query}`);
     if (request !== latest || !panel.isConnected) return;
+    if (page > 1 && (page - 1) * PAGE_SIZE >= count) return load(page - 1);
     const rows = items.map((item) => {
       const ended = Date.parse(item.end_at) <= Date.now();
       const attended = Boolean(item.attended_at) && item.status !== "cancelled";
@@ -98,7 +106,7 @@ export async function renderWorkshopRegistrations(view) {
     const go = (next, label) => h("button", { type: "button", class: "btn ghost small",
       onclick: (event) => busy(event.currentTarget, () => load(next)) }, label);
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
-      : h("p", { class: "muted" }, "هنوز کارگاهی رزرو نکرده‌اید."),
+      : h("p", { class: "muted" }, filter.value ? "رزروی در این فهرست پیدا نشد." : "هنوز کارگاهی رزرو نکرده‌اید."),
       h("div", { class: "row" }, page > 1 && go(page - 1, "صفحهٔ قبل"),
         page * PAGE_SIZE < count && go(page + 1, "صفحهٔ بعد")));
   }
