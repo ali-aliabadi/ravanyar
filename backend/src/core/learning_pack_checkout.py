@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
 from core import learning_pack_gateway, zarinpal
@@ -163,6 +163,11 @@ def _reserve(
     quote = {"pack": str(pack_id), "edition": number, "amount": offer.amount, "days": offer.days}
     row.offer_ct = seal(owner, _location(row, "offer"), json.dumps(quote).encode())
     row.save(force_insert=True)
+    if demo:
+        LearningPack.objects.filter(pk=pack_id).update(
+            demo_activation_count=F("demo_activation_count") + 1,
+            demo_activation_subtotal_rial=F("demo_activation_subtotal_rial") + offer.amount,
+        )
     return row, offer, True
 
 
