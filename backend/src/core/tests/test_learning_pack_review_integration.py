@@ -287,7 +287,18 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert http.get(worksheet_url).status_code == 401
     assert http.get(lesson, **learner).json()["worksheet_download_allowed"] is True
     worksheet = http.get(worksheet_url, **learner)
-    assert worksheet.status_code == 200 and worksheet.content.decode() == draft["worksheet_text"]
+    assert worksheet.status_code == 200
+    text, code_line = worksheet.content.decode().strip().split("\n\n")
+    assert text == draft["worksheet_text"]
+    prefix, code = code_line.rsplit(" ", 1)
+    assert prefix == "Ravanyar"
+    assert code.startswith("RV-") and len(code) == 27
+    assert learner_phone not in code_line
+    assert http.get(worksheet_url, **learner).content == worksheet.content
+    if not paid:
+        assert http.post(access, **other).status_code == 204
+        other_copy = http.get(worksheet_url, **other)
+        assert other_copy.status_code == 200 and other_copy.content != worksheet.content
     assert worksheet["Content-Type"] == "text/plain; charset=utf-8"
     assert worksheet["Content-Disposition"] == 'attachment; filename="worksheet.txt"'
     assert "no-store" in worksheet["Cache-Control"]
@@ -317,3 +328,10 @@ def test_reviewed_pack_media_follows_access_and_edition(
         assert current.status_code == 200 and current.content != played.content
         assert http.delete(access, **learner).status_code == 204
         assert http.get(f"{access}/audio?edition=2", **learner).status_code == 404
+        assert http.delete(publish, **admin).status_code == 204
+        assert http.put(pack, draft, JSON, **admin).status_code == 204
+        approve(downloads=True)
+        assert http.post(publish, **admin).status_code == 204
+        assert http.post(access, **learner).status_code == 204
+        third_copy = http.get(f"{access}/worksheet?edition=3", **learner)
+        assert third_copy.status_code == 200 and third_copy.content != worksheet.content

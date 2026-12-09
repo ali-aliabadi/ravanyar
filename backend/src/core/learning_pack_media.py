@@ -6,9 +6,11 @@ from array import array
 from functools import lru_cache
 from math import pi, sin
 from pathlib import Path
+from uuid import UUID
 
 from django.http import HttpResponse
 
+from core.crypto import blind_index
 from core.errors import NotFoundError
 from core.models.learning_pack import PackAudio, PackVideo
 
@@ -75,9 +77,13 @@ def video_response(identity: str | None) -> HttpResponse:
     return _private_response(_visual_cues(), "video/mp4")
 
 
-def worksheet_response(text: str | None, allowed: bool) -> HttpResponse:
+def worksheet_response(
+    text: str | None, allowed: bool, *, account_id: UUID, reference: UUID, edition: int
+) -> HttpResponse:
     if not allowed or not text:
         raise NotFoundError
-    response = _private_response(text.encode(), "text/plain; charset=utf-8")
+    code = blind_index(f"learning-pack-worksheet-copy:{account_id}:{reference}:{edition}")[:24]
+    content = f"{text}\n\nRavanyar RV-{code}\n"
+    response = _private_response(content.encode(), "text/plain; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="worksheet.txt"'
     return response

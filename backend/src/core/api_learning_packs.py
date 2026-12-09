@@ -159,11 +159,16 @@ def lesson_video(request: HttpRequest, identity: UUID, edition: int) -> HttpResp
 
 @router.get("/learning-packs/{identity}/access/worksheet")
 def lesson_worksheet(request: HttpRequest, identity: UUID, edition: int) -> HttpResponse:
-    lesson = learning_packs.read_lesson(current(request).account, identity)
+    account = current(request).account
+    lesson = learning_packs.read_lesson(account, identity)
     if lesson.edition != edition:
         raise NotFoundError
     return learning_pack_media.worksheet_response(
-        lesson.worksheet_text, lesson.worksheet_download_allowed
+        lesson.worksheet_text,
+        lesson.worksheet_download_allowed,
+        account_id=account.pk,
+        reference=identity,
+        edition=lesson.edition,
     )
 
 
