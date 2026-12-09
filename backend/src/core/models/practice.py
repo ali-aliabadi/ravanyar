@@ -51,6 +51,7 @@ class TherapistProfile(models.Model):
     display_name = models.CharField(max_length=80, blank=True)
     title = models.CharField(max_length=80, blank=True)
     bio = models.TextField(max_length=2000, blank=True)
+    experience_years = models.PositiveSmallIntegerField(null=True)
     specialties = ArrayField(
         models.CharField(max_length=32, choices=Specialty.choices), size=5, default=list, blank=True
     )

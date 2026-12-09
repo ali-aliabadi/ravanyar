@@ -31,7 +31,7 @@ from core.models import (
 MAX_BYTES = 5 * 1024 * 1024
 # The file's own first bytes decide its type; the browser's claim is ignored.
 MAGIC = {b"%PDF-": "application/pdf", b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n": "image/png"}
-PUBLIC_FIELDS = ("display_name", "title", "bio", "specialties")
+PUBLIC_FIELDS = ("display_name", "title", "bio", "specialties", "experience_years")
 EDITABLE = (Review.DRAFT, Review.REJECTED, Review.APPROVED)
 
 
@@ -142,6 +142,11 @@ def decide(admin: Account, therapist_id: UUID, reason: RejectReason | None) -> T
 def forget(account: Account) -> None:
     """Account deletion: the published text is plaintext, so it is blanked, not shredded."""
     TherapistProfile.objects.filter(account=account).update(
-        display_name="", title="", bio="", specialties=[], status=Review.DRAFT
+        display_name="",
+        title="",
+        bio="",
+        specialties=[],
+        experience_years=None,
+        status=Review.DRAFT,
     )
     MentorListing.objects.filter(profile_id=account.pk).delete()

@@ -36,6 +36,10 @@ class PublicProfileOut(Schema):
         return profile.account_id
 
 
+class PublicProfileDetail(PublicProfileOut):
+    experience_years: int | None
+
+
 class MentorOut(Schema):
     id: UUID
     display_name: str
@@ -77,6 +81,6 @@ def search_therapists(
     return search.search(payload.q, payload.specialty, available_soon=payload.available_soon)
 
 
-@router.get("/therapists/{therapist_id}", response=PublicProfileOut)
-def public_profile(request: HttpRequest, therapist_id: UUID) -> PublicProfileOut:
-    return PublicProfileOut.model_validate(search.public_profile(therapist_id))
+@router.get("/therapists/{therapist_id}", response=PublicProfileDetail)
+def public_profile(request: HttpRequest, therapist_id: UUID) -> PublicProfileDetail:
+    return PublicProfileDetail.model_validate(search.public_profile(therapist_id))

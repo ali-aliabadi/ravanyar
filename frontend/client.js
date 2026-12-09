@@ -34,6 +34,8 @@ export function clearDirectorySearch() {
 
 const facts = (p) => h("dl", { class: "rows" },
   h("div", {}, h("dt", {}, "عنوان"), h("dd", {}, p.title)),
+  p.experience_years != null && h("div", {}, h("dt", {}, "سابقهٔ حرفه‌ای"),
+    h("dd", {}, `${fa(p.experience_years)} سال`)),
   p.specialties.length > 0 && h("div", {}, h("dt", {}, "تخصص"), h("dd", {}, specialtyNames(p.specialties))),
   h("div", {}, h("dt", {}, "هزینهٔ هر جلسه"), h("dd", {}, p.fee_rial ? toman(p.fee_rial) : "—")));
 

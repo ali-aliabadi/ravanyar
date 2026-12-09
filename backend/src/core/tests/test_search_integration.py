@@ -139,7 +139,7 @@ def test_public_profile_hides_unapproved(sign_in: Callable[..., str]) -> None:
     shown, hidden = profile(bio="معرفی"), profile(Review.SUBMITTED)
     response = client.get(f"/api/therapists/{shown.pk}", **bearer(token))
     assert response.status_code == 200
-    assert set(response.json()) == PUBLIC
+    assert set(response.json()) == PUBLIC | {"experience_years"}
     for therapist_id in (hidden.pk, uuid4()):
         response = client.get(f"/api/therapists/{therapist_id}", **bearer(token))
         assert (response.status_code, response.json()) == (404, {"detail": "not_found"})
