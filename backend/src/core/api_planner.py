@@ -120,6 +120,13 @@ def overdue(request: HttpRequest, response: HttpResponse, page: Page = 1) -> Tas
     return TaskPage(items=[TaskOut.model_validate(item) for item in items], count=count)
 
 
+@router.get("/me/planner/exercises/overdue", response=list[DeadlineOut])
+def overdue_exercises(request: HttpRequest, response: HttpResponse) -> list[DeadlineOut]:
+    response["Cache-Control"] = "no-store"
+    items = planner.overdue_exercises(current(request).account)
+    return [DeadlineOut.model_validate(item) for item in items]
+
+
 @router.get("/me/planner/today-reminder", response=TodayReminder)
 def today_reminder(request: HttpRequest, response: HttpResponse) -> TodayReminder:
     response["Cache-Control"] = "no-store"

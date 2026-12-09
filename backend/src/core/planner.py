@@ -19,6 +19,8 @@ from core.models import Account, Booking, BookingStatus, PersonalTask, Purpose, 
 from core.planner_dates import agenda_bounds, tehran_today, validate_deadline
 from core.verification import require_role
 
+_OVERDUE_DAYS = timedelta(days=7)
+
 
 class Priority(StrEnum):
     NORMAL = "normal"
@@ -174,7 +176,7 @@ def page(
 
 
 def overdue_page(owner: Account, number: int) -> tuple[list[Entry], int]:
-    tasks = _dated_tasks(owner, _owned(owner), tehran_today() - timedelta(days=7))
+    tasks = _dated_tasks(owner, _owned(owner), tehran_today() - _OVERDUE_DAYS)
     grant = authorize(owner, owner, Purpose.PLANNER)
     unfinished = []
     for task in tasks.iterator():
@@ -183,6 +185,11 @@ def overdue_page(owner: Account, number: int) -> tuple[list[Entry], int]:
             unfinished.append(Entry(task.pk, series_id=task.series_id, **payload))
     pagination = Paginator(unfinished, 20)
     return list(pagination.get_page(number)), pagination.count
+
+
+def overdue_exercises(owner: Account) -> list[exercises.Deadline]:
+    earliest, start, end = agenda_bounds(tehran_today() - _OVERDUE_DAYS)
+    return [item for item in exercises.deadlines(owner, earliest, start, end) if not item.complete]
 
 
 def _set_details(

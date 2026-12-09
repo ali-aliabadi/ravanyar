@@ -1,5 +1,6 @@
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -17,6 +18,7 @@ from core.models import (
     Slot,
     Workshop,
 )
+from core.planner_dates import at_tehran_time, tehran_today
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import post, session
 from core.tests.test_workshop_registration_integration import ACKNOWLEDGEMENT, published
@@ -72,6 +74,42 @@ def test_agenda_uses_tehran_boundaries_and_existing_permissions(
     assert app.get(path, query, **bearer(other)).json() == {"appointments": [], "exercises": []}
     assert app.get(path, query, **bearer(therapist)).status_code == 403
     assert app.get(path, {"week": "9999-12-31"}, **bearer(client)).status_code == 422
+
+
+def test_recent_overdue_exercises_are_private_and_exclude_completed_assignments(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, booking_id = session(sign_in, 566, timedelta(days=-10))
+    other = sign_in(make_phone(568))
+    today = tehran_today()
+    assignment = f"/api/therapist/exercises/{booking_id}"
+    created_at = at_tehran_time(today - timedelta(days=8), time.min)
+    with patch.object(timezone, "now", return_value=created_at):
+        ids = {}
+        for offset in (-8, -7, -1, 0):
+            result = post(
+                assignment,
+                therapist,
+                {"text": "تمرین ساختگی", "due_on": (today + timedelta(days=offset)).isoformat()},
+            )
+            assert result.status_code == 201
+            ids[offset] = result.json()["id"]
+        undated = post(assignment, therapist, {"text": "بدون مهلت"})
+        assert undated.status_code == 201
+
+    app = Client()
+    path = "/api/me/planner/exercises/overdue"
+    response = app.get(path, **bearer(client))
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert [row["id"] for row in response.json()] == [ids[-7], ids[-1]]
+    assert app.get(path, **bearer(other)).json() == []
+    assert app.get(path, **bearer(therapist)).status_code == 403
+    assert app.get(path).status_code == 401
+    completion = app.put(
+        f"/api/me/exercises/{ids[-1]}", {"complete": True}, "application/json", **bearer(client)
+    )
+    assert completion.status_code == 204
+    assert [row["id"] for row in app.get(path, **bearer(client)).json()] == [ids[-7]]
 
 
 def test_agenda_only_includes_owned_confirmed_academic_sessions(
