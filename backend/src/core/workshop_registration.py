@@ -82,6 +82,17 @@ def history(owner: Account, view: HistoryView | None = None) -> QuerySet[Worksho
     )
 
 
+def next_start(owner: Account) -> datetime | None:
+    require_role(owner, Role.CLIENT)
+    return (
+        active_workshop_seats(owner)
+        .filter(workshop__start_at__gt=timezone.now())
+        .order_by("workshop__start_at")
+        .values_list("workshop__start_at", flat=True)
+        .first()
+    )
+
+
 def calendar(owner: Account, identity: UUID, minutes_before: int = 30) -> str:
     seat = history(owner).filter(workshop_id=identity).first()
     if seat is None:
