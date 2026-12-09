@@ -34,10 +34,11 @@ export function workshopRecap(path, edit = false) {
     edit, label: "مرور آموزشی گفت‌وگو", fieldLabel: "نکته‌های آموزشی", limit: 2000,
     hint: "با ذخیره، این نکته‌ها به افراد دارای رزرو و حضور ثبت‌شده نمایش داده می‌شوند. نام، نقل‌قول یا اطلاعات پروندهٔ واقعی را وارد نکنید. برای حذف، متن را خالی کنید و ذخیره بزنید.",
     empty: "هنوز مروری ثبت نشده است.", saveLabel: "ذخیره و اشتراک مرور", saved: "مرور آموزشی ذخیره شد.",
+    studyDraft: true,
   });
 }
 
-function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved, followUp }) {
+function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveLabel, saved, followUp, studyDraft }) {
   const summary = h("summary", {}, label);
   const content = h("div", { class: "stack" });
   const details = h("details", {}, summary, content);
@@ -52,6 +53,8 @@ function workshopText(path, { edit, label, fieldLabel, hint, limit, empty, saveL
       if (!edit) {
         content.append(h("p", { class: "workshop-text", dir: "auto" }, text || empty));
         if (followUp && revision) content.append(handoutCompletion(path, revision, completed));
+        if (studyDraft && text) content.append(h("div", { class: "row" },
+          h("a", { class: "btn ghost small", href: "#planner/new/study" }, "برنامه‌ریزی مرور کارگاه")));
         return;
       }
       const input = h("textarea", { rows: 3, dir: "auto", maxlength: limit });
