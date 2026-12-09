@@ -16,7 +16,7 @@ from core import (
     record_timeline,
     trusted_contact,
 )
-from core.access import VISIBLE_CLINICAL_READS, own_clinical_history
+from core.access import VISIBLE_CLINICAL_READS, HistoryDays, own_clinical_history
 from core.auth import current
 from core.crypto import latin_digits
 from core.models import AccessLog, Purpose, Review, TherapistProfile
@@ -322,12 +322,13 @@ class ClinicalRead(Schema):
 
 
 class AccessHistoryFilter(Schema):
-    purpose: Purpose
+    purpose: Purpose | None = None
+    days: HistoryDays | None = None
 
     @field_validator("purpose")
     @classmethod
-    def visible_purpose(cls, value: Purpose) -> Purpose:
-        if value not in VISIBLE_CLINICAL_READS:
+    def visible_purpose(cls, value: Purpose | None) -> Purpose | None:
+        if value is not None and value not in VISIBLE_CLINICAL_READS:
             raise ValueError("Choose a purpose visible in clinical access history")
         return value
 
@@ -345,7 +346,7 @@ def filter_access_history(
     request: HttpRequest, response: HttpResponse, payload: AccessHistoryFilter
 ) -> QuerySet[AccessLog]:
     response["Cache-Control"] = "no-store"
-    return own_clinical_history(current(request).account, payload.purpose)
+    return own_clinical_history(current(request).account, payload.purpose, days=payload.days)
 
 
 @router.get("/me/record/profile", response=RecordProfile)
