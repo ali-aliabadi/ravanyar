@@ -21,7 +21,7 @@ function moodCounts(items, end) {
     h("tbody", {}, rows));
 }
 
-export function moodCheckIn() {
+export function moodCheckIn(openDay) {
   const body = h("div", { class: "stack planner-form" });
   const panel = h("details", { class: "card" }, h("summary", {}, "حال روزانه"), body);
   let latest = 0;
@@ -64,8 +64,11 @@ export function moodCheckIn() {
           if (panel.isConnected && panel.open) await load(end);
         });
       });
+      const notes = h("button", { class: "btn ghost small", type: "button",
+        "aria-label": `یادداشت‌های ${dayLabel(item.day)}`,
+        onclick: () => openDay(item.day) }, "یادداشت‌های این روز");
       return h("li", {}, h("div", { class: "row" }, h("time", { datetime: item.day }, dayLabel(item.day)),
-        chip(LABELS[item.label])), remove);
+        chip(LABELS[item.label])), h("div", { class: "row" }, notes, remove));
     });
     const nav = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);

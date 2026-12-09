@@ -1,5 +1,5 @@
 from datetime import date, datetime, time
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
 from django.conf import settings
@@ -8,7 +8,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import File, Router, Schema, Status
 from ninja.files import UploadedFile
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from core import journal, journal_sharing, mood
 from core.auth import current
@@ -47,6 +47,13 @@ class CategoryChoice(Schema):
 class BrowseIn(Schema):
     category: journal.Category | None = None
     days: journal.HistoryDays | None = None
+    day: date | None = None
+
+    @model_validator(mode="after")
+    def one_period(self) -> Self:
+        if self.days is not None and self.day is not None:
+            raise ValueError("Choose one date or a date range")
+        return self
 
 
 class ActivityWindow(Schema):
@@ -123,7 +130,9 @@ def browse(
     request: HttpRequest, response: HttpResponse, payload: BrowseIn
 ) -> QuerySet[JournalEntry]:
     response["Cache-Control"] = "no-store"
-    return journal.list_dates(current(request).account, payload.category, days=payload.days)
+    return journal.list_dates(
+        current(request).account, payload.category, days=payload.days, day=payload.day
+    )
 
 
 @router.get("/me/journal/activity", response=list[ActivityWindow])

@@ -14,7 +14,13 @@ from django.utils import timezone
 from core.access import Grant, authorize, seal, unexpired_journal_grants, unseal
 from core.calendar_files import Frequency, private_event
 from core.crypto import aad, blind_index
-from core.errors import AccessDeniedError, BadAudioError, NotFoundError, WrongStateError
+from core.errors import (
+    AccessDeniedError,
+    BadAudioError,
+    BadDeadlineError,
+    NotFoundError,
+    WrongStateError,
+)
 from core.models import (
     Account,
     JournalAudioFormat,
@@ -24,7 +30,7 @@ from core.models import (
     Purpose,
     Role,
 )
-from core.planner_dates import at_tehran_time, tehran_today, validate_deadline
+from core.planner_dates import at_tehran_time, history_bounds, tehran_today, validate_deadline
 from core.verification import require_role
 
 AUDIO_LIMIT = 2 * 1024 * 1024
@@ -122,19 +128,26 @@ def _apply_category(entry: JournalEntry, category: Category | None) -> None:
 
 
 def list_dates(
-    owner: Account, category: Category | None = None, *, days: HistoryDays | None = None
+    owner: Account,
+    category: Category | None = None,
+    *,
+    days: HistoryDays | None = None,
+    day: date | None = None,
 ) -> QuerySet[JournalEntry]:
     require_role(owner, Role.CLIENT)
     authorize(owner, owner, Purpose.JOURNAL)
     entries = JournalEntry.objects.filter(owner=owner, owner__is_active=True)
     if category is not None:
         entries = entries.filter(category_index=_category_index(owner, category))
-    if days is not None:
-        end = tehran_today() + timedelta(days=1)
-        entries = entries.filter(
-            created_at__gte=at_tehran_time(end - timedelta(days=days), time.min),
-            created_at__lt=at_tehran_time(end, time.min),
-        )
+    if day is not None:
+        if day.year < 2 or day > tehran_today():
+            raise BadDeadlineError
+        start = at_tehran_time(day, time.min)
+        end = at_tehran_time(day + timedelta(days=1), time.min)
+        entries = entries.filter(created_at__gte=start, created_at__lt=end)
+    elif days is not None:
+        start, end = history_bounds(days)
+        entries = entries.filter(created_at__gte=start, created_at__lt=end)
     return entries.defer("body_ct", "audio_ct", "category_ct").order_by("-created_at", "-id")
 
 
