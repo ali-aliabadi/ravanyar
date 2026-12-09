@@ -1,3 +1,4 @@
+import { showStudyProgress, studyProgressButton } from "./academic-study-progress.js";
 import { h } from "./lib.js";
 
 const CASES = [
@@ -30,17 +31,20 @@ export function studyCaseLink(id) {
     STUDY_CASE_TITLES[id]);
 }
 
-export function renderStudyCases(view, selected, learner) {
+export async function renderStudyCases(view, selected, learner) {
   const entries = CASES.map((item) => {
     const questions = h("ol", { class: "steps stack" }, item.questions.map((question) => h("li", {}, question)));
-    const body = h("div", { class: "stack" }, h("p", {}, item.scenario), h("h2", {}, "پرسش‌های گفت‌وگو"), questions);
+    const body = h("div", { class: "stack" }, h("p", {}, item.scenario), h("h2", {}, "پرسش‌های گفت‌وگو"), questions,
+      learner && h("div", {}, studyProgressButton(item.id)));
     return h("details", { class: "card", open: selected === item.id }, h("summary", {}, item.title), body);
   });
+  const panel = h("section", { class: "stack", "aria-label": "روایت‌های آموزشی" }, entries);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطالعهٔ موردی آموزشی"),
     h("p", {}, "این روایت‌های ساختگی برای گفت‌وگوی آموزشی دربارهٔ موقعیت‌ها و فرضیه‌های مختلف نوشته شده‌اند."),
     h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"),
       h("a", { class: "btn ghost small", href: "#workshops" }, "کارگاه‌های آموزشی"),
       learner && h("a", { class: "btn ghost small", href: "#workshops/study-cases" }, "گروه‌های مطالعهٔ موردی"),
       h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی"))),
-  h("section", { class: "stack", "aria-label": "روایت‌های آموزشی" }, entries));
+  panel);
+  if (learner) await showStudyProgress(panel);
 }

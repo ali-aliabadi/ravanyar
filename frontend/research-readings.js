@@ -1,3 +1,4 @@
+import { showStudyProgress, studyProgressButton } from "./academic-study-progress.js";
 import { fa, h } from "./lib.js";
 
 const READINGS = [
@@ -56,7 +57,7 @@ export function researchReadingLink(id) {
     READING_TITLES[id]);
 }
 
-function reading(item, selected) {
+function reading(item, selected, learner) {
   return h("details", { class: "card", open: item.id === selected }, h("summary", {}, item.title), h("div", { class: "stack" },
     h("h2", { dir: "ltr", lang: "en" }, item.original),
     h("p", { dir: "ltr", lang: "en" }, `${item.authors} · ${item.journal}`),
@@ -67,14 +68,18 @@ function reading(item, selected) {
       h("dt", {}, term, " · ", h("bdi", { lang: "en", dir: "ltr" }, english)),
       h("dd", {}, explanation)))),
     h("h3", {}, "پرسش برای بحث"), h("p", {}, item.prompt),
-    h("div", {}, h("a", { class: "btn ghost small", href: item.source, target: "_blank", rel: "noopener noreferrer" }, "مقالهٔ اصلی"))));
+    h("div", { class: "row" }, h("a", { class: "btn ghost small", href: item.source, target: "_blank", rel: "noopener noreferrer" }, "مقالهٔ اصلی"),
+      learner && studyProgressButton(item.id))));
 }
 
-export function renderResearchReadings(view, selected, learner) {
+export async function renderResearchReadings(view, selected, learner) {
+  const panel = h("section", { class: "stack", "aria-label": "مقاله‌ها" },
+    READINGS.map((item) => reading(item, selected, learner)));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "مطالعهٔ پژوهش‌های روان‌شناسی"),
     h("p", {}, "یادداشت‌های فارسی، اصطلاحات و پرسش‌های بحث دربارهٔ روش‌های پژوهش."),
     h("div", { class: "row" }, h("a", { class: "btn ghost small", href: "#guide" }, "بازگشت به راهنما"),
       learner && h("a", { class: "btn ghost small", href: "#workshops/research" }, "گروه‌های مطالعهٔ پژوهش"),
       h("a", { class: "btn ghost small", href: "#guide/mentors" }, "فهرست راهنمایان آموزشی"))),
-  h("section", { class: "stack", "aria-label": "مقاله‌ها" }, READINGS.map((item) => reading(item, selected))));
+  panel);
+  if (learner) await showStudyProgress(panel);
 }
