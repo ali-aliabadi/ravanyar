@@ -44,6 +44,7 @@ class WorkshopPaymentReceipt(Schema):
     expires_at: datetime
     reviewed_at: datetime | None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    seat_cancelled_at: datetime | None = None
 
 
 class WorkshopPaymentReview(Schema):

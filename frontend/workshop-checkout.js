@@ -53,6 +53,7 @@ export async function renderWorkshopCheckouts(view, identity, { sandbox, liveVer
         h("p", { role: "status" }, receipt.reviewed_at ? "بررسی پرداخت ثبت شد" : STATUS[receipt.status]),
         h("p", {}, `${fa(receipt.amount)} ریال`),
         receipt.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(receipt.reference))),
+        receipt.seat_cancelled_at && h("p", {}, `رزرو صندلی در ${faDateTime(receipt.seat_cancelled_at)} لغو شد.`),
         receipt.status === "pending" && h("p", {}, `مهلت نگهداری صندلی ${faDateTime(receipt.expires_at)}`),
         canVerify(receipt) && h("button", { class: "btn ghost small", type: "button",
           onclick: (event) => busy(event.currentTarget, verify) }, "بررسی دوبارهٔ پرداخت"),
