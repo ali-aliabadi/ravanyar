@@ -1,5 +1,6 @@
 import { api, busy, confirmAction, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
 import { instrumentPicker } from "./assessment-instruments.js";
+import { resourceLink } from "./explore.js";
 
 const CLIENT = "/me/record/assessments";
 const CLINICIAN = "/therapist/assessments";
@@ -11,7 +12,8 @@ function resultCard(item, action) {
     item.instrument_version && h("small", { dir: "auto" }, `نسخهٔ ابزار ${item.instrument_version}`),
     h("time", { datetime: item.assessed_on },
       new Date(item.assessed_on).toLocaleDateString("fa-IR", { timeZone: "UTC" })),
-    h("p", { class: "transcript", dir: "auto" }, item.result), action);
+    h("p", { class: "transcript", dir: "auto" }, item.result),
+    item.resource && h("div", {}, resourceLink(item.resource, item.resource.title)), action);
 }
 
 export async function renderClientAssessments(view) {
@@ -83,12 +85,17 @@ export async function renderAssessmentEditor(view, booking) {
   const panel = h("section", { class: "card stack" }, h("p", { role: "status" }, "در حال بارگذاری…"));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "نتیجهٔ ارزیابی جلسه"),
     h("a", { class: "btn ghost small", href: "#notes" }, "بازگشت به خلاصه‌ها")), panel);
-  const { start_at, assessment } = await api("GET", path);
+  const [{ start_at, assessment }, catalog] = await Promise.all([
+    api("GET", path), api("GET", "/resources").catch(() => null),
+  ]);
   if (!panel.isConnected) return;
   const instrument = h("input", { maxlength: 120, required: true, dir: "auto" });
   const version = h("input", { maxlength: 80, dir: "auto" });
   const date = h("input", { type: "date", max: tehranDay(Date.now()), required: true });
   const result = h("textarea", { rows: 5, maxlength: 2000, required: true, dir: "auto" });
+  const resource = catalog && h("select", {}, h("option", { value: "" }, "بدون منبع"),
+    catalog.map((item) => h("option", { value: item.id }, item.title)));
+  if (resource) resource.value = assessment?.resource?.id ?? "";
   const save = h("button", { type: "submit", class: "btn primary small" }, "ثبت در پروندهٔ مراجع");
   const remove = h("button", { type: "button", class: "btn danger small" }, "حذف نتیجه");
   instrument.value = assessment?.instrument ?? "";
@@ -103,6 +110,7 @@ export async function renderAssessmentEditor(view, booking) {
   });
   const form = h("form", { class: "stack" }, picker, field("نام ابزار ارزیابی", instrument),
     field("نسخهٔ ابزار (اختیاری)", version), field("تاریخ انجام ارزیابی", date), field("نتیجه به قلم درمانگر", result),
+    resource && field("منبع آموزشی پیشنهادی", resource),
     h("div", { class: "row" }, save, remove));
   panel.replaceChildren(h("p", {}, `جلسهٔ ${faDay(start_at)}، ساعت ${faTime(start_at)}`),
     h("p", { class: "muted" }, "با ثبت نتیجه، مراجع همین جلسه آن را در پروندهٔ خود می‌بیند."), form);
@@ -111,6 +119,7 @@ export async function renderAssessmentEditor(view, booking) {
     event.preventDefault();
     const payload = { instrument: instrument.value.trim(), instrument_version: version.value.trim(),
       assessed_on: date.value, result: result.value.trim() };
+    if (resource) payload.resource_id = resource.value || null;
     busy(save, async () => {
       remove.disabled = true;
       try {
@@ -135,6 +144,7 @@ export async function renderAssessmentEditor(view, booking) {
         version.value = "";
         date.value = tehranDay(start_at);
         result.value = "";
+        if (resource) resource.value = "";
         remove.hidden = true;
         instrument.focus();
         toast("نتیجه حذف شد.", true);
