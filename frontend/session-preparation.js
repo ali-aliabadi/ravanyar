@@ -1,4 +1,4 @@
-import { api, busy, faDay, h } from "./lib.js";
+import { api, busy, fa, faDay, h } from "./lib.js";
 
 export function previousFollowUpPanel(bookingId) {
   const summary = h("summary", {}, "موضوع پیگیری از جلسهٔ قبل");
@@ -18,6 +18,9 @@ export function previousFollowUpPanel(bookingId) {
         ? h("div", { class: "note stack" }, h("time", { datetime: result.start_at }, faDay(result.start_at)),
           h("p", { class: "exercise-text", dir: "auto" }, result.text))
         : h("p", { class: "muted" }, "برای جلسهٔ قبلی موضوع پیگیری ثبت نشده است."));
+      const progress = result.exercise_progress;
+      if (progress) content.append(h("p", {},
+        `${fa(progress.completed)} از ${fa(progress.assigned)} تمرین جلسهٔ قبل به‌عنوان انجام‌شده ثبت شده است.`));
     });
   });
   return panel;
