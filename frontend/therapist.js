@@ -13,6 +13,7 @@ import { recurringThemesPanel, sessionThemesPanel } from "./session-themes.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
 import { renderSessionAttendance } from "./session-attendance.js";
+import { renderSessionConsentReceipts, sessionConsentReceiptLink } from "./session-consent-receipts.js";
 import { renderSharedFeedback, renderSharedFeedbackInbox } from "./session-feedback.js";
 
 export const STATUS = {
@@ -163,6 +164,7 @@ function slotItem(s, ctx) {
     }, "ورود به جلسه"),
     s.state === "booked" && future && !callOpen(s.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
     s.state === "booked" && s.booking_id && callOpen(s.start_at) && technicalReportLink(s.booking_id, "slots"),
+    s.state === "booked" && s.booking_id && sessionConsentReceiptLink(s.booking_id, "slots"),
     s.state === "booked" && s.booking_id && h("a", { class: "btn ghost small",
       href: `#slots/prepare/${encodeURIComponent(s.booking_id)}` }, "آمادگی برای جلسه"),
     s.state === "open" && future && act("حذف زمان", "این زمان از فهرست زمان‌های آزاد حذف شود؟", "حذف",
@@ -174,6 +176,7 @@ function slotItem(s, ctx) {
 async function renderSlots(view, ctx) {
   const [, sub, bookingId] = location.hash.split("/"); // #slots/call/<booking>
   if (sub === "call") return renderCall(view, bookingId, "slots");
+  if (sub === "consent" && bookingId) return renderSessionConsentReceipts(view, bookingId, "slots");
   if (sub === "support" && bookingId) return renderTechnicalReport(view, bookingId, "slots");
   if (sub === "prepare" && bookingId) {
     view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "آمادگی برای جلسه"),
@@ -280,6 +283,7 @@ async function renderNotes(view, ctx) {
   const [, sub, booking] = location.hash.split("/");
   if (sub === "assessment" && booking) return renderAssessmentEditor(view, booking);
   if (sub === "attendance" && booking) return renderSessionAttendance(view, booking, true);
+  if (sub === "consent" && booking) return renderSessionConsentReceipts(view, booking, "notes");
   if (sub === "feedback" && booking) return renderSharedFeedback(view, booking);
   if (sub === "shared-feedback") {
     return booking ? renderSharedFeedback(view, booking, true) : renderSharedFeedbackInbox(view);
@@ -315,6 +319,7 @@ async function renderNotes(view, ctx) {
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
       n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
       n.status === "confirmed" && chip("تأیید شده", "ok")), open, demo, assessment, attendance, feedback,
+      sessionConsentReceiptLink(n.booking_id, "notes"),
       closed && technicalReportLink(n.booking_id, "notes"));
     return item;
   });

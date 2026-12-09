@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
+from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints
@@ -17,7 +18,7 @@ from core import (
     session_themes,
 )
 from core.auth import current
-from core.models import Role
+from core.models import Role, SessionAiConsent
 
 router = Router()
 
@@ -115,6 +116,12 @@ class BookingConsentIn(Schema):
     version: str | None = Field(default=None, max_length=32)
 
 
+class BookingConsentReceipt(Schema):
+    version: str
+    given_at: datetime
+    withdrawn_at: datetime | None
+
+
 @router.get("/bookings/{booking_id}/ai-consent", response=ConsentState)
 def booking_consent(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> ConsentState:
     response["Cache-Control"] = "no-store"
@@ -130,6 +137,14 @@ def update_booking_consent(
         current(request).account, booking_id, payload.enabled, payload.version
     )
     return ConsentState.model_validate(state)
+
+
+@router.get("/bookings/{booking_id}/ai-consent/history", response=list[BookingConsentReceipt])
+def booking_consent_history(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID
+) -> QuerySet[SessionAiConsent]:
+    response["Cache-Control"] = "no-store"
+    return session_consent.history(current(request).account, booking_id)
 
 
 @router.get("/bookings/{booking_id}/call", response=CallOut)

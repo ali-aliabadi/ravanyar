@@ -9,6 +9,7 @@ import { renderTechnicalReport, technicalReportLink } from "./appointment-suppor
 import { renderPaymentReceipts, renderPendingPayments } from "./payment-receipts.js";
 import { renderCheckoutResult, startAppointmentCheckout } from "./appointment-checkout.js";
 import { renderSessionAttendance } from "./session-attendance.js";
+import { renderSessionConsentReceipts, sessionConsentReceiptLink } from "./session-consent-receipts.js";
 import { accessHistoryPanel } from "./record-access.js";
 import { recordProfilePanel } from "./record-profile.js";
 import { renderRecordTimeline } from "./record-timeline.js";
@@ -196,6 +197,7 @@ async function renderBookings(view, ctx) {
   if (sub === "feedback" && bookingId) return renderSessionFeedback(view, bookingId);
   if (sub === "feedback-share" && bookingId) return renderFeedbackShare(view, bookingId);
   if (sub === "attendance" && bookingId) return renderSessionAttendance(view, bookingId, false);
+  if (sub === "consent" && bookingId) return renderSessionConsentReceipts(view, bookingId, "bookings");
   if (sub === "support" && bookingId) return renderTechnicalReport(view, bookingId, "bookings");
   const [all, me] = await Promise.all([api("GET", "/me/bookings"), api("GET", "/me")]); // latest first
   const now = Date.now();
@@ -231,6 +233,7 @@ async function renderBookings(view, ctx) {
             onclick: () => { location.hash = `bookings/call/${b.id}`; } }, "ورود به جلسه"),
           !callOpen(b.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
           callOpen(b.start_at) && technicalReportLink(b.id, "bookings"),
+          sessionConsentReceiptLink(b.id, "bookings"),
           new Date(b.start_at) > now && h("button", { class: "btn ghost small",
             onclick: () => { location.hash = `find/${b.therapist_id}/move/${b.id}`; } }, "جابه‌جایی"),
           new Date(b.start_at) > now && exportCalendar(b),
@@ -247,6 +250,7 @@ async function renderBookings(view, ctx) {
         b.status === "booked" && h("a", { class: "btn ghost small",
           href: `#bookings/attendance/${encodeURIComponent(b.id)}` }, "وضعیت برگزاری"),
         b.status === "booked" && technicalReportLink(b.id, "bookings"),
+        sessionConsentReceiptLink(b.id, "bookings"),
         b.status === "booked" && b.therapist_name && h("a", {
           class: "btn ghost small", href: `#find/${encodeURIComponent(b.therapist_id)}`,
         }, "رزرو دوباره")))))] : []),

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from core import gemini
@@ -82,6 +82,15 @@ def _state(booking: Booking, account: Account) -> State:
 def state(account: Account, booking_id: UUID) -> State:
     booking, _ = participant(account, booking_id)
     return _state(booking, account)
+
+
+def history(account: Account, booking_id: UUID) -> QuerySet[SessionAiConsent]:
+    booking, _ = participant(account, booking_id)
+    return (
+        SessionAiConsent.objects.filter(booking=booking, account=account)
+        .only("version", "given_at", "withdrawn_at")
+        .order_by("-given_at", "-pk")
+    )
 
 
 @transaction.atomic
