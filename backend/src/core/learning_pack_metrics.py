@@ -28,6 +28,7 @@ def for_month(admin: Account, first_day: date, last_day: date) -> Report:
     counts = LearningPackPurchase.objects.filter(
         client__is_active=True,
         gateway_mode=zarinpal.Mode.SANDBOX,
+        demo=False,
         created_at__gte=start,
         created_at__lt=end,
     ).aggregate(

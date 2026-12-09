@@ -2,13 +2,13 @@ from datetime import datetime
 from typing import Annotated, Self
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Value
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
-from core import learning_packs, zarinpal
+from core import learning_pack_gateway, learning_packs, zarinpal
 from core.auth import current
 from core.models import LearningPack, LearningPackEdition
 
@@ -63,6 +63,7 @@ class PackSummary(PackOverview, PackId):
     edition: int
     sandbox_checkout_available: bool = False
     live_checkout_available: bool = False
+    demo_checkout_available: bool = False
     reviewed_at: datetime | None = None
 
     @staticmethod
@@ -74,6 +75,12 @@ class PackSummary(PackOverview, PackId):
         return (
             getattr(pack, "has_priced_lesson", False)
             and zarinpal.learning_pack_mode() == zarinpal.Mode.LIVE
+        )
+
+    @staticmethod
+    def resolve_demo_checkout_available(pack: LearningPack) -> bool:
+        return bool(
+            getattr(pack, "test_checkout", False) and getattr(pack, "has_priced_lesson", False)
         )
 
     @staticmethod
@@ -114,8 +121,10 @@ class LessonCompletion(Schema):
 
 @router.get("/learning-packs", response=list[PackSummary])
 @paginate(PageNumberPagination, page_size=20)
-def browse(request: HttpRequest) -> QuerySet[LearningPack]:
-    return learning_packs.catalog()
+def browse(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack]:
+    response["Cache-Control"] = "no-store"
+    available = learning_pack_gateway.demo_available(current(request).account)
+    return learning_packs.catalog().annotate(test_checkout=Value(available))
 
 
 @router.get("/learning-packs/{identity}/access", response=LessonOut, exclude_defaults=True)

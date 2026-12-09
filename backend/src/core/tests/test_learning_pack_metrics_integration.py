@@ -34,13 +34,16 @@ def attempt(
     *,
     granted: date | None = None,
     completed: date | None = None,
+    demo: bool = False,
 ) -> None:
     row = LearningPackPurchase(
         client=owner,
         offer_index=blind_index("synthetic-learning-metrics"),
         expires_at=timezone.now() + timedelta(minutes=10),
         status=PackPurchaseStatus.GRANTED if granted else PackPurchaseStatus.PENDING,
+        demo=demo,
         verified_at=at_tehran_time(granted, time.min) if granted else None,
+        access_until=at_tehran_time(granted + timedelta(days=1), time.min) if granted else None,
         completed_at=at_tehran_time(completed, time.min) if completed else None,
     )
     row.offer_ct = seal(owner, aad("core_learningpackpurchase", "offer", row.pk), b"{}")
@@ -59,6 +62,7 @@ def test_learning_metrics_suppress_small_client_samples(
     for subject in subjects[:4]:
         for _ in range(3):
             attempt(subject)
+    attempt(subjects[4], granted=date(2026, 11, 5), demo=True)
     assert get(PATH, admin).json()["learning"] == {
         "attempts": None,
         "granted_percent": None,

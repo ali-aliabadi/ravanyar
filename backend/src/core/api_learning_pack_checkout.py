@@ -32,12 +32,19 @@ class LearningPackCheckoutStarted(Schema):
     payment_url: str
 
 
+class LearningPackDemoIn(Schema):
+    pack_id: UUID
+    edition: Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+    expected_amount: Annotated[int, Field(strict=True, gt=0)]
+
+
 class PurchaseSummary(Schema):
     id: UUID
     status: PackPurchaseStatus
     created_at: datetime
     access_until: datetime | None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    demo: bool = False
 
 
 class LearningPackPaymentReceipt(Schema):
@@ -51,6 +58,7 @@ class LearningPackPaymentReceipt(Schema):
     can_resume: bool = False
     completed_at: datetime | None = None
     gateway_mode: zarinpal.Mode = zarinpal.Mode.SANDBOX
+    demo: bool = False
 
 
 class Lesson(Schema):
@@ -94,6 +102,21 @@ def start(
     return Status(201, LearningPackCheckoutStarted.model_validate(started))
 
 
+@router.post(
+    "/me/learning-pack-purchases/test-order",
+    response={201: LearningPackPaymentReceipt},
+    exclude_defaults=True,
+)
+def demonstrate(
+    request: HttpRequest, response: HttpResponse, payload: LearningPackDemoIn
+) -> Status[LearningPackPaymentReceipt]:
+    response["Cache-Control"] = "no-store"
+    receipt = learning_pack_checkout.demonstrate(
+        current(request).account, payload.pack_id, payload.edition, payload.expected_amount
+    )
+    return Status(201, LearningPackPaymentReceipt.model_validate(receipt))
+
+
 @router.post("/me/learning-pack-purchases/{identity}/resume", response=LearningPackCheckoutStarted)
 def resume(
     request: HttpRequest, response: HttpResponse, identity: UUID
@@ -108,7 +131,7 @@ def resume(
 def history(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPackPurchase]:
     response["Cache-Control"] = "no-store"
     return learning_pack_checkout.history(current(request).account).only(
-        "id", "status", "created_at", "access_until", "gateway_mode"
+        "id", "status", "created_at", "access_until", "gateway_mode", "demo"
     )
 
 

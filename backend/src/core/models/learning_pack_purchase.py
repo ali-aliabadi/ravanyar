@@ -27,6 +27,7 @@ class LearningPackPurchase(models.Model):
     status = models.CharField(
         max_length=12, choices=PackPurchaseStatus.choices, default=PackPurchaseStatus.PENDING
     )
+    demo = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     verified_at = models.DateTimeField(null=True)
@@ -46,6 +47,21 @@ class LearningPackPurchase(models.Model):
                 condition=models.Q(gateway_mode=zarinpal.Mode.SANDBOX, gateway_account_index="")
                 | (models.Q(gateway_mode=zarinpal.Mode.LIVE) & ~models.Q(gateway_account_index="")),
                 name="learning_pack_environment_requires_gateway_account",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(demo=False)
+                | models.Q(
+                    gateway_mode=zarinpal.Mode.SANDBOX,
+                    gateway_account_index="",
+                    status=PackPurchaseStatus.GRANTED,
+                    authority_ct__isnull=True,
+                    authority_index__isnull=True,
+                    reference_ct__isnull=True,
+                    reference_index__isnull=True,
+                    verified_at__isnull=False,
+                    access_until__isnull=False,
+                ),
+                name="learning_pack_demo_receipt_has_no_gateway_data",
             ),
         )
 

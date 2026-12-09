@@ -12,6 +12,7 @@ const STATUS = {
 };
 const available = (receipt) => receipt.status === "granted" && Date.parse(receipt.access_until) > Date.now();
 const isLive = (receipt) => receipt.gateway_mode === "live";
+const statusText = (receipt) => receipt.demo ? "دسترسی آزمایشی ثبت شد" : STATUS[receipt.status];
 const destination = (live, url) => live ? livePaymentDestination(url) : sandboxPaymentDestination(url);
 
 function completionControl(path, initial, canMark) {
@@ -38,25 +39,33 @@ function completionControl(path, initial, canMark) {
 
 export function packCheckout(pack, terms) {
   const live = pack.live_checkout_available;
+  const demo = pack.demo_checkout_available;
   return h("button", { class: "btn ghost small", type: "button", onclick: async (event) => {
     const button = event.currentTarget;
-    const title = live ? "خرید بسته با زرین‌پال" : "پرداخت آزمایشی بسته";
-    const details = `${pack.title} · نسخهٔ ${fa(pack.edition)} · ${terms}`;
-    const confirmed = await confirmAction(title, details, live ? "رفتن به درگاه پرداخت" : "رفتن به درگاه آزمایشی");
+    const title = demo ? "دسترسی آزمایشی بسته" : live ? "خرید بسته با زرین‌پال" : "پرداخت آزمایشی بسته";
+    const notice = demo ? "\nهزینه‌ای دریافت نمی‌شود." : "";
+    const details = `${pack.title} · نسخهٔ ${fa(pack.edition)} · ${terms}${notice}`;
+    const confirmed = await confirmAction(title, details,
+      demo ? "تأیید دسترسی آزمایشی" : live ? "رفتن به درگاه پرداخت" : "رفتن به درگاه آزمایشی");
     if (!confirmed || !button.isConnected) return;
     await busy(button, async () => {
       let intent;
       try {
-        intent = await api("POST", PATH, { pack_id: pack.id, edition: pack.edition, expected_amount: pack.price_rial });
+        intent = await api("POST", demo ? `${PATH}/test-order` : PATH,
+          { pack_id: pack.id, edition: pack.edition, expected_amount: pack.price_rial });
       } catch (error) {
         if (error.detail === "payment_amount_changed") return toast("قیمت بسته تغییر کرده است. فهرست بسته‌ها را دوباره باز کنید.");
         throw error;
       }
       if (!button.isConnected) return;
       if (intent.amount !== pack.price_rial) throw new Error("The quoted price changed");
+      if (demo) {
+        location.hash = `${PACK_PURCHASES}/${encodeURIComponent(intent.id)}`;
+        return;
+      }
       location.assign(destination(live, intent.payment_url));
     });
-  } }, live ? "خرید بسته" : "خرید آزمایشی");
+  } }, demo ? "باز کردن بسته به‌صورت آزمایشی" : live ? "خرید بسته" : "خرید آزمایشی");
 }
 
 export async function renderPackPurchases(view) {
@@ -71,8 +80,8 @@ export async function renderPackPurchases(view) {
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
     const rows = items.map((item) => h("li", {},
-      h("div", { class: "meta" }, h("strong", {}, STATUS[item.status]),
-        !isLive(item) && h("small", {}, "پرداخت آزمایشی"),
+      h("div", { class: "meta" }, h("strong", {}, statusText(item)),
+        !isLive(item) && !item.demo && h("small", {}, "پرداخت آزمایشی"),
         h("time", { datetime: item.created_at }, faDateTime(item.created_at))),
       h("a", { class: "btn ghost small", href: `${PACK_PURCHASES}/${encodeURIComponent(item.id)}` }, "جزئیات خرید")));
     panel.replaceChildren(rows.length ? h("ul", { class: "docs" }, rows)
@@ -109,13 +118,13 @@ export async function renderPackPurchase(view, identity, { sandbox, liveVerifica
     if (!panel.isConnected) return;
     const live = isLive(result);
     const label = result.status === "review" && result.reviewed_at
-      ? "بررسی پرداخت ثبت شده است" : STATUS[result.status];
+      ? "بررسی پرداخت ثبت شده است" : statusText(result);
     panel.replaceChildren(
-      !live && h("small", { class: "muted" }, "پرداخت آزمایشی"),
+      !live && h("small", { class: "muted" }, result.demo ? "هزینه‌ای دریافت نشد" : "پرداخت آزمایشی"),
       wasCancelled && result.status === "pending" &&
         h("p", {}, "پرداخت در درگاه کامل نشد. اگر پرداخت کرده‌اید، وضعیت را بررسی کنید."),
       h("p", { role: "status" }, label),
-      h("p", {}, `نسخهٔ ${fa(result.edition)} · ${result.amount.toLocaleString("fa-IR")} ریال`),
+      h("p", {}, `نسخهٔ ${fa(result.edition)} · ${result.demo ? "مبلغ نمایشی: " : ""}${fa(result.amount)} ریال`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
       result.status === "review" && h("p", {}, "شناسهٔ خرید ", h("code", { dir: "ltr" }, result.id)),
       result.access_until && h("p", {}, `مهلت دسترسی ${faDateTime(result.access_until)}`),
