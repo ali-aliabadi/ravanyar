@@ -63,21 +63,22 @@ function sessionConsent(bookingId, signal) {
     status, change);
 }
 
-export function renderCall(view, identity, backHash, { academic = false } = {}) {
+export function renderCall(view, identity, backHash, { academic = false, rejoining = false } = {}) {
   leaveCall();
   callAttempt = new AbortController();
   const { signal } = callAttempt;
   const consent = academic ? null : sessionConsent(identity, signal);
   const route = academic ? "/mentoring-requests" : "/bookings";
   const title = h("h1", { tabindex: -1 }, academic ? "آمادگی برای جلسهٔ آموزشی" : "آمادگی برای جلسهٔ آنلاین");
-  const microphone = h("input", { type: "checkbox", checked: true });
-  const camera = h("input", { type: "checkbox", checked: true });
+  const microphone = h("input", { type: "checkbox", checked: !rejoining });
+  const camera = h("input", { type: "checkbox", checked: !rejoining });
+  const prepareAgain = () => renderCall(view, identity, backHash, { academic, rejoining: true });
   const join = h("button", { class: "btn primary", type: "button" }, "ورود به جلسه");
   join.addEventListener("click", () => busy(join, async () => {
     const devices = { audio: microphone.checked, video: camera.checked };
     try {
       const call = await api("GET", `${route}/${encodeURIComponent(identity)}/call`);
-      if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices);
+      if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices, prepareAgain);
     } catch (error) {
       if (!signal.aborted) throw error;
     }
@@ -96,7 +97,7 @@ export function renderCall(view, identity, backHash, { academic = false } = {}) 
   title.focus({ preventScroll: true });
 }
 
-async function connectCall(view, call, backHash, consent, signal, devices) {
+async function connectCall(view, call, backHash, consent, signal, devices, prepareAgain) {
   const LK = await loadMediaClient();
   if (signal.aborted) return;
   const other = { client: "درمانگر", therapist: "مراجع", learner: "راهنما", mentor: "یادگیرنده" }[call.role];
@@ -105,6 +106,7 @@ async function connectCall(view, call, backHash, consent, signal, devices) {
   const waiting = h("p", { class: "muted waiting" }, `منتظر ورود ${other}…`);
   const remote = h("div", { class: "video remote", "aria-label": `تصویر ${other}` }, waiting);
   const local = h("div", { class: "video local", "aria-label": "تصویر شما", hidden: true });
+  const stage = h("div", { class: "stage" }, remote, local);
   const helper = consent && h("p", { class: "assistant", hidden: true },
     chip("دستیار یادداشت در جلسه است", "warn"),
     " گفت‌وگو برای خلاصهٔ جلسه نوشته می‌شود و درمانگر خلاصه را بازبینی می‌کند.");
@@ -112,9 +114,17 @@ async function connectCall(view, call, backHash, consent, signal, devices) {
   const mic = h("button", { class: "btn ghost", type: "button", disabled: true }, "روشن کردن صدا");
   const cam = h("button", { class: "btn ghost", type: "button", disabled: true }, "روشن کردن دوربین");
   const leave = h("button", { class: "btn danger", type: "button" }, "خروج از جلسه");
+  const closesAt = Date.parse(call.closes_at);
+  const retry = h("button", { class: "btn primary", type: "button", hidden: true, onclick: () => {
+    if (Date.now() < closesAt) prepareAgain();
+  } }, "بازگشت به آمادگی جلسه");
   const room = new LK.Room({ adaptiveStream: true, dynacast: true });
   const publisher = room.localParticipant;
   activeRoom = room;
+  const hideRoom = () => {
+    stage.hidden = mic.hidden = cam.hidden = unblock.hidden = true;
+    if (helper) helper.hidden = true;
+  };
   const people = () => [...room.remoteParticipants.values()];
   const refresh = () => {
     if (helper) helper.hidden = !people().some((p) => p.identity === "assistant");
@@ -132,9 +142,12 @@ async function connectCall(view, call, backHash, consent, signal, devices) {
   room.on(LK.RoomEvent.Reconnecting, () => { status.textContent = "اتصال قطع شد، در حال اتصال دوباره…"; });
   room.on(LK.RoomEvent.Reconnected, () => { status.textContent = "متصل"; });
   room.on(LK.RoomEvent.Disconnected, () => {
-    if (!signal.aborted) status.textContent = "از جلسه خارج شدید.";
+    if (signal.aborted) return;
+    status.textContent = "اتصال جلسه قطع شد.";
+    hideRoom();
+    retry.hidden = Date.now() >= closesAt;
   });
-  room.on(LK.RoomEvent.AudioPlaybackStatusChanged, () => { unblock.hidden = room.canPlaybackAudio; });
+  room.on(LK.RoomEvent.AudioPlaybackStatusChanged, () => { unblock.hidden = stage.hidden || room.canPlaybackAudio; });
   room.on(LK.RoomEvent.LocalTrackPublished, (pub) => {
     if (pub.kind === "video") local.replaceChildren(pub.track.attach());
   });
@@ -156,14 +169,18 @@ async function connectCall(view, call, backHash, consent, signal, devices) {
     h("div", { class: "hero" }, title, status),
     helper, unblock,
     consent,
-    h("div", { class: "stage" }, remote, local),
-    h("div", { class: "row" }, mic, cam, leave),
+    stage,
+    h("div", { class: "row" }, mic, cam, retry, leave),
   );
   title.focus({ preventScroll: true });
   refresh();
   leave.addEventListener("click", () => { leaveCall(); location.hash = backHash; });
-  closeTimer = setTimeout(() => { leaveCall(); status.textContent = "زمان جلسه تمام شد."; },
-    new Date(call.closes_at).getTime() - Date.now());
+  closeTimer = setTimeout(() => {
+    leaveCall();
+    status.textContent = "زمان جلسه تمام شد.";
+    hideRoom();
+    retry.hidden = true;
+  }, closesAt - Date.now());
   function showDevices() {
     mic.textContent = publisher.isMicrophoneEnabled ? "بی‌صدا کردن" : "روشن کردن صدا";
     cam.textContent = publisher.isCameraEnabled ? "خاموش کردن دوربین" : "روشن کردن دوربین";
