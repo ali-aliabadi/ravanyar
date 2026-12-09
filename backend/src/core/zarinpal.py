@@ -55,6 +55,10 @@ def workshop_mode() -> Mode | None:
     return _checkout_mode(settings.ZARINPAL_LIVE_WORKSHOP_CHECKOUT)
 
 
+def marketplace_mode() -> Mode | None:
+    return _checkout_mode(settings.ZARINPAL_LIVE_MARKETPLACE_CHECKOUT)
+
+
 def _checkout_mode(allow_live: bool) -> Mode | None:
     if live_enabled() and allow_live and settings.ZARINPAL_LIVE_RETURN_URL:
         return Mode.LIVE

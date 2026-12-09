@@ -1,16 +1,23 @@
-import { api, busy, confirmAction, fa, faDateTime, h, sandboxPaymentDestination } from "./lib.js";
+import { api, busy, confirmAction, fa, faDateTime, h, livePaymentDestination, sandboxPaymentDestination } from "./lib.js";
 import { deliveryStatus } from "./marketplace-delivery.js";
 import { listingPanel } from "./catalog-listing.js";
 import { priceLabel } from "./marketplace-cart.js";
 
 const PATH = "/me/marketplace-orders";
 const BASE = "#marketplace/orders";
-const PAYMENTS = "/me/marketplace-sandbox-payments";
-const STATUS = {
+const SANDBOX_STATUS = {
   pending: "در انتظار تأیید پرداخت آزمایشی",
   failed: "پرداخت آزمایشی آغاز نشد",
   verified: "پرداخت آزمایشی تأیید شد",
   review: "پرداخت آزمایشی نیاز به بررسی دارد",
+  reviewed: "بررسی پرداخت آزمایشی ثبت شد",
+};
+const LIVE_STATUS = {
+  pending: "در انتظار تأیید پرداخت",
+  failed: "پرداخت آغاز نشد",
+  verified: "پرداخت تأیید شد",
+  review: "پرداخت نیاز به بررسی دارد",
+  reviewed: "بررسی پرداخت ثبت شد",
 };
 const link = (href, label) => h("a", { class: "btn ghost small", href }, label);
 
@@ -21,17 +28,22 @@ async function openDraft(view, identity, sandbox) {
     link(BASE, "بازگشت به پیش‌نویس‌ها")), panel);
   const draft = await api("GET", path);
   if (!panel.isConnected) return;
+  const live = draft.live_can_start === true;
+  const title = live ? "پرداخت سفارش" : "پرداخت آزمایشی سفارش";
   const checkout = h("button", { class: "btn primary small", type: "button", onclick: async () => {
-    if (!await confirmAction("پرداخت آزمایشی سفارش",
-      `مبلغ آزمایشی ${priceLabel(draft.subtotal_rial)} است.`, "رفتن به درگاه آزمایشی")
-      || !checkout.isConnected) return;
+    const amount = priceLabel(draft.subtotal_rial);
+    const message = live ? `برای پرداخت ${amount} به درگاه زرین‌پال می‌روید.` : `مبلغ آزمایشی ${amount} است.`;
+    const action = live ? "رفتن به درگاه پرداخت" : "رفتن به درگاه آزمایشی";
+    if (!await confirmAction(title, message, action) || !checkout.isConnected) return;
     await busy(checkout, async () => {
-      const intent = await api("POST", `${path}/sandbox`);
+      const intent = live ? await api("POST", `${path}/checkout`, { expected_amount: draft.subtotal_rial })
+        : await api("POST", `${path}/sandbox`);
       if (!checkout.isConnected) return;
       if (intent.amount !== draft.subtotal_rial) throw new Error("The quoted price changed");
-      location.assign(sandboxPaymentDestination(intent.payment_url));
+      const destination = live ? livePaymentDestination : sandboxPaymentDestination;
+      location.assign(destination(intent.payment_url));
     });
-  } }, "پرداخت آزمایشی");
+  } }, live ? "پرداخت سفارش" : "پرداخت آزمایشی");
   const remove = h("button", { class: "btn danger small", type: "button", onclick: async () => {
     if (!await confirmAction("حذف پیش‌نویس", "این پیش‌نویس از حساب شما حذف می‌شود.", "حذف")
         || !remove.isConnected) return;
@@ -47,7 +59,9 @@ async function openDraft(view, identity, sandbox) {
       h("span", {}, priceLabel(item.line_total_rial))))),
     h("strong", {}, `جمع پیش‌نویس ${fa(draft.subtotal_rial.toLocaleString("fa-IR"))} ریال`),
     h("div", { class: "row" },
-      sandbox && draft.sandbox_can_start && draft.subtotal_rial >= 1000 && checkout,
+      (live || (sandbox && draft.sandbox_can_start)) && draft.subtotal_rial >= 1000 && checkout,
+      draft.live_payment_id && link(`${BASE}/live-payment/${encodeURIComponent(draft.live_payment_id)}`,
+        "وضعیت پرداخت"),
       draft.sandbox_payment_id && link(`${BASE}/payment/${encodeURIComponent(draft.sandbox_payment_id)}`,
         "وضعیت پرداخت آزمایشی"),
       draft.can_delete && remove));
@@ -64,24 +78,25 @@ export async function renderOrderDrafts(view, identity, sandbox) {
   await load(1);
 }
 
-export async function renderOrderReceipt(view, identity, sandbox, fromGateway) {
-  const path = `${PAYMENTS}/${encodeURIComponent(identity)}`;
+export async function renderOrderReceipt(view, identity, { live, enabled, fromGateway }) {
+  const payments = live ? "/me/marketplace-payments" : "/me/marketplace-sandbox-payments";
+  const path = `${payments}/${encodeURIComponent(identity)}`;
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پرداخت آزمایشی سفارش"),
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, live ? "پرداخت سفارش" : "پرداخت آزمایشی سفارش"),
     link(BASE, "بازگشت به پیش‌نویس‌ها")), panel);
   async function load(verify = false) {
     const result = await api(verify ? "POST" : "GET", verify ? `${path}/verify` : path);
     if (!panel.isConnected) return;
     const check = h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(true)) }, "بررسی دوبارهٔ پرداخت");
-    const label = result.status === "review" && result.reviewed_at
-      ? "بررسی پرداخت آزمایشی ثبت شد" : STATUS[result.status];
+    const status = live ? LIVE_STATUS : SANDBOX_STATUS;
+    const label = result.status === "review" && result.reviewed_at ? status.reviewed : status[result.status];
     panel.replaceChildren(h("p", { role: "status" }, label),
-      h("p", {}, `مبلغ آزمایشی ${priceLabel(result.amount)}`),
+      h("p", {}, `${live ? "مبلغ پرداخت" : "مبلغ آزمایشی"} ${priceLabel(result.amount)}`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
-      result.status === "verified" && deliveryStatus(result),
-      h("div", { class: "row" }, sandbox && result.status === "pending" && check,
+      !live && result.status === "verified" && deliveryStatus(result),
+      h("div", { class: "row" }, enabled && result.status === "pending" && check,
         link(`${BASE}/${encodeURIComponent(result.draft_id)}`, "دیدن پیش‌نویس")));
   }
-  await load(sandbox && fromGateway);
+  await load(enabled && fromGateway);
 }

@@ -31,6 +31,11 @@ def test_return_query_discards_untrusted_fields_and_ambiguity() -> None:
         f"workshop_checkout={CHECKOUT}&status=OK".encode()
     )
     assert _checkout_return_query(f"{learning}&{workshop}".encode()) == b""
+    marketplace = f"marketplace_checkout={CHECKOUT}&Authority={FOREIGN}&Status=NOK"
+    assert _checkout_return_query(marketplace.encode()) == (
+        f"marketplace_checkout={CHECKOUT}&status=NOK".encode()
+    )
+    assert _checkout_return_query(f"{workshop}&{marketplace}".encode()) == b""
 
 
 @override_settings(PRELAUNCH=False, MOCK_STAGING=False, ZARINPAL_LIVE_MERCHANT_ID="test")

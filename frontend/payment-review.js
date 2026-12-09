@@ -3,6 +3,7 @@ import { api, busy, confirmAction, fa, faDateTime, h } from "./lib.js";
 const APPOINTMENTS = "/admin/payment-reviews";
 const PACKS = "/admin/learning-pack-payment-reviews";
 const WORKSHOPS = "/admin/workshop-payment-reviews";
+const MARKETPLACE = "/admin/marketplace-payment-reviews";
 const RECONCILIATION = {
   appointments: { endpoint: APPOINTMENTS, back: "#payment-reviews", title: "مطابقت پرداخت نوبت" },
   packs: { endpoint: PACKS, back: "#payment-reviews/packs", title: "مطابقت پرداخت بستهٔ آموزشی" },
@@ -12,7 +13,7 @@ const SECTIONS = [
   ["", "نوبت‌ها", APPOINTMENTS],
   ["/packs", "بسته‌های آموزشی", PACKS],
   ["/workshops", "کارگاه‌ها", WORKSHOPS],
-  ["/marketplace", "فروشگاه", "/admin/marketplace-payment-reviews"],
+  ["/marketplace", "فروشگاه", MARKETPLACE],
 ];
 const PAGE_SIZE = 20;
 
@@ -25,7 +26,7 @@ async function renderReviews(view) {
   const body = h("section", { class: "card stack", "aria-live": "polite" });
   const title = path === APPOINTMENTS ? "بررسی پرداخت نوبت"
     : path === PACKS ? "بررسی پرداخت بسته‌های آموزشی"
-      : path === WORKSHOPS ? "بررسی پرداخت کارگاه" : "بررسی پرداخت آزمایشی";
+      : path === WORKSHOPS ? "بررسی پرداخت کارگاه" : "بررسی پرداخت فروشگاه";
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
     h("div", { class: "row" }, SECTIONS.map(([suffix, label, endpoint]) => h("a", {
       class: `btn ${path === endpoint ? "primary" : "ghost"} small`, href: `#payment-reviews${suffix}`,
@@ -46,7 +47,7 @@ async function renderReviews(view) {
       }));
       return h("li", {}, h("div", { class: "meta" },
         path === APPOINTMENTS && h("strong", {}, `${fa(item.amount.toLocaleString("fa-IR"))} ریال`),
-        detailPath && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
+        (detailPath || path === MARKETPLACE) && h("small", {}, live ? "پرداخت واقعی" : "پرداخت آزمایشی"),
         item.refund_requested_at && h("small", {}, "درخواست بررسی بازپرداخت رزرو لغوشده"),
         item.verified_at && h("small", {}, faDateTime(item.verified_at)),
         h("code", { dir: "ltr" }, item.id)),

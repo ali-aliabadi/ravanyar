@@ -240,7 +240,10 @@ export const marketplaceTab = { id: "marketplace", label: "فروشگاه", rend
   });
   if (client && page === "cart") return renderMarketplaceCart(view);
   if (client && page === "orders") {
-    if (identity === "payment" && payment) return renderOrderReceipt(view, payment, paymentSandbox, source === "return");
+    const live = identity === "live-payment";
+    if ((live || identity === "payment") && payment) {
+      return renderOrderReceipt(view, payment, { live, enabled: live || paymentSandbox, fromGateway: source === "return" });
+    }
     return renderOrderDrafts(view, identity, paymentSandbox);
   }
   if (page === "sellers") return renderCatalogSellers(view, { admin, client, identity });
