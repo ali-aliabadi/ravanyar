@@ -163,6 +163,12 @@ def logout(request: HttpRequest) -> Status[None]:
     return Status(204, None)
 
 
+@router.post("/auth/logout-others", response={204: None})
+def logout_others(request: HttpRequest) -> Status[None]:
+    services.logout_other_sessions(current(request))
+    return Status(204, None)
+
+
 @router.get("/me", response=MeOut, exclude_defaults=True)
 def me(request: HttpRequest, response: HttpResponse) -> MeOut:
     response["Cache-Control"] = "no-store"
