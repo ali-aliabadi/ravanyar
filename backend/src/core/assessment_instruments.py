@@ -1,5 +1,6 @@
 """Reviewed publisher references for an assessment's name and edition."""
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from django.db.models import QuerySet
@@ -10,6 +11,13 @@ from core.errors import AccessDeniedError, NotFoundError
 from core.models import Account, AssessmentInstrument, Review, Role, TherapistProfile
 from core.models.assessment_instrument import AssessmentAgeGroup, AssessmentPurpose
 from core.verification import require_role
+
+
+@dataclass(frozen=True)
+class Evidence:
+    source_url: str
+    population: str
+    interpretation: str
 
 
 def editorial(admin: Account) -> QuerySet[AssessmentInstrument]:
@@ -45,6 +53,7 @@ def register(
     source_url: str,
     purpose: AssessmentPurpose | None,
     age_group: AssessmentAgeGroup | None,
+    evidence: Evidence | None,
 ) -> UUID:
     require_role(admin, Role.ADMIN)
     defaults = {
@@ -57,6 +66,12 @@ def register(
         defaults["purpose"] = purpose
     if age_group is not None:
         defaults["age_group"] = age_group
+    if evidence is not None:
+        defaults.update(
+            evidence_url=evidence.source_url,
+            evidence_population=evidence.population,
+            interpretation=evidence.interpretation,
+        )
     reference, _ = AssessmentInstrument.objects.update_or_create(
         name=name, edition=edition, defaults=defaults
     )

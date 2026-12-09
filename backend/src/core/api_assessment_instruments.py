@@ -6,7 +6,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
-from pydantic import HttpUrl, StrictBool, StringConstraints, model_validator
+from pydantic import AfterValidator, HttpUrl, StrictBool, StringConstraints, model_validator
 
 from core import assessment_instruments
 from core.auth import current
@@ -17,23 +17,36 @@ router = Router()
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+def public_https(url: HttpUrl) -> HttpUrl:
+    if url.scheme != "https" or url.username or url.password:
+        raise ValueError("Use a public HTTPS source without embedded credentials")
+    return url
+
+
+PublicSource = Annotated[HttpUrl, AfterValidator(public_https)]
+
+
 class ReferenceFields(Schema):
     name: Title
     edition: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     publisher: Title
 
 
+class EvidenceIn(Schema):
+    source_url: PublicSource
+    population: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
+    interpretation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
 class Registration(ReferenceFields):
-    source_url: HttpUrl
+    source_url: PublicSource
     rights_reviewed: StrictBool
     purpose: AssessmentPurpose | None = None
     age_group: AssessmentAgeGroup | None = None
+    evidence: EvidenceIn | None = None
 
     @model_validator(mode="after")
-    def reviewed_public_source(self) -> Self:
-        url = self.source_url
-        if url.scheme != "https" or url.username or url.password:
-            raise ValueError("Use a public HTTPS source without embedded credentials")
+    def rights_confirmed(self) -> Self:
         if not self.rights_reviewed:
             raise ValueError("Record the rights review before publishing this reference")
         return self
@@ -43,11 +56,26 @@ class ReferenceId(Schema):
     id: UUID
 
 
+class EvidenceOut(Schema):
+    source_url: str
+    population: str
+    interpretation: str
+
+
 class Reference(ReferenceFields, ReferenceId):
     source_url: str
     reviewed_at: datetime
     purpose: AssessmentPurpose
     age_group: AssessmentAgeGroup
+    evidence: EvidenceOut | None
+
+    @staticmethod
+    def resolve_evidence(row: AssessmentInstrument) -> assessment_instruments.Evidence | None:
+        if not row.evidence_url:
+            return None
+        return assessment_instruments.Evidence(
+            row.evidence_url, row.evidence_population, row.interpretation
+        )
 
 
 class EditorialReference(Reference):
@@ -77,6 +105,15 @@ def editorial(request: HttpRequest, response: HttpResponse) -> QuerySet[Assessme
 
 @router.post("/admin/assessment-instruments", response={201: ReferenceId})
 def register(request: HttpRequest, payload: Registration) -> Status[ReferenceId]:
+    evidence = None
+    if payload.evidence is not None:
+        evidence = assessment_instruments.Evidence(
+            str(payload.evidence.source_url),
+            payload.evidence.population,
+            payload.evidence.interpretation,
+        )
+    elif "evidence" in payload.model_fields_set:
+        evidence = assessment_instruments.Evidence("", "", "")
     identity = assessment_instruments.register(
         current(request).account,
         name=payload.name,
@@ -85,6 +122,7 @@ def register(request: HttpRequest, payload: Registration) -> Status[ReferenceId]
         source_url=str(payload.source_url),
         purpose=payload.purpose,
         age_group=payload.age_group,
+        evidence=evidence,
     )
     return Status(201, ReferenceId(id=identity))
 

@@ -25,6 +25,9 @@ class AssessmentInstrument(models.Model):
     edition = models.CharField(max_length=80)
     publisher = models.CharField(max_length=120)
     source_url = models.URLField(max_length=2048)
+    evidence_url = models.URLField(max_length=2048, blank=True, default="")
+    evidence_population = models.CharField(max_length=240, blank=True, default="")
+    interpretation = models.CharField(max_length=500, blank=True, default="")
     purpose = models.CharField(
         max_length=16, choices=AssessmentPurpose, default=AssessmentPurpose.UNSPECIFIED
     )

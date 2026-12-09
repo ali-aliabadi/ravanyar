@@ -15,6 +15,15 @@ function options(labels) {
   return Object.entries(labels).map(([value, label]) => h("option", { value }, label));
 }
 
+function evidenceNotes(evidence) {
+  return evidence && h("details", {},
+    h("summary", {}, "شواهد و تفسیر"),
+    h("div", { class: "stack" },
+      evidence.population && h("p", { dir: "auto" }, "جمعیت بررسی‌شده: ", evidence.population),
+      evidence.interpretation && h("p", { dir: "auto" }, "شرایط تفسیر: ", evidence.interpretation),
+      h("a", { href: evidence.source_url, target: "_blank", rel: "noopener noreferrer" }, "منبع شواهد")));
+}
+
 function referenceList(path, controls, filters = () => ({})) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   let latest = 0;
@@ -30,7 +39,8 @@ function referenceList(path, controls, filters = () => ({})) {
         h("small", { dir: "auto" }, `نسخهٔ ${item.edition} · ${item.publisher}`),
         h("small", {}, `هدف: ${PURPOSES[item.purpose] ?? PURPOSES.unspecified}`
           + ` · گروه سنی: ${AGE_GROUPS[item.age_group] ?? AGE_GROUPS.unspecified}`),
-        h("time", { datetime: item.reviewed_at }, `بازبینی ${faDate(item.reviewed_at)}`)),
+        h("time", { datetime: item.reviewed_at }, `بازبینی ${faDate(item.reviewed_at)}`),
+        evidenceNotes(item.evidence)),
         h("div", { class: "row" },
           h("a", { class: "btn ghost small", href: item.source_url, target: "_blank", rel: "noopener noreferrer" },
             "منبع ناشر"), controls(item, load)))))
@@ -70,11 +80,22 @@ async function renderRegister(view) {
   const source = h("input", { type: "url", required: true, maxlength: 2048, dir: "ltr" });
   const purpose = h("select", {}, options(PURPOSES));
   const ageGroup = h("select", {}, options(AGE_GROUPS));
+  const evidenceUrl = h("input", { type: "url", maxlength: 2048, dir: "ltr" });
+  const population = h("input", { maxlength: 240, dir: "auto" });
+  const interpretation = h("textarea", { maxlength: 500, rows: 3, dir: "auto" });
+  function requireEvidenceSource() {
+    evidenceUrl.required = Boolean(population.value.trim() || interpretation.value.trim());
+  }
+  population.addEventListener("input", requireEvidenceSource);
+  interpretation.addEventListener("input", requireEvidenceSource);
   const reviewed = h("input", { type: "checkbox", required: true });
   const save = h("button", { type: "submit", class: "btn primary small" }, "ثبت مرجع");
   const form = h("form", { class: "stack" }, field("نام ابزار", name), field("نسخه", edition),
     field("ناشر", publisher), field("نشانی عمومی منبع", source),
     h("div", { class: "row" }, field("هدف", purpose), field("گروه سنی", ageGroup)),
+    field("نشانی شواهد اعتبار ابزار", evidenceUrl),
+    field("جمعیت بررسی‌شده در شواهد", population),
+    field("شرایط تخصصی تفسیر", interpretation),
     h("div", { class: "checks" }, h("label", {}, reviewed, "حقوق ارجاع به این نسخه را بررسی کرده‌ام.")),
     h("div", {}, save));
   const editor = h("details", { class: "card" }, h("summary", {}, "ثبت مرجع ارزیابی"), form);
@@ -86,6 +107,10 @@ async function renderRegister(view) {
       source.value = item.source_url;
       purpose.value = item.purpose ?? "unspecified";
       ageGroup.value = item.age_group ?? "unspecified";
+      evidenceUrl.value = item.evidence?.source_url ?? "";
+      population.value = item.evidence?.population ?? "";
+      interpretation.value = item.evidence?.interpretation ?? "";
+      requireEvidenceSource();
       reviewed.checked = false;
       editor.open = true;
       name.focus();
@@ -107,11 +132,14 @@ async function renderRegister(view) {
     event.preventDefault();
     const payload = { name: name.value.trim(), edition: edition.value.trim(), publisher: publisher.value.trim(),
       source_url: source.value.trim(), rights_reviewed: reviewed.checked,
-      purpose: purpose.value, age_group: ageGroup.value };
+      purpose: purpose.value, age_group: ageGroup.value,
+      evidence: evidenceUrl.value ? { source_url: evidenceUrl.value.trim(),
+        population: population.value.trim(), interpretation: interpretation.value.trim() } : null };
     busy(save, async () => {
       await api("POST", ADMIN, payload);
       if (!form.isConnected) return;
       form.reset();
+      requireEvidenceSource();
       editor.open = false;
       await load();
     });
