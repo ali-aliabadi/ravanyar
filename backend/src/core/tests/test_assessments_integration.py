@@ -136,3 +136,38 @@ def test_assessment_resource_is_selected_by_the_therapist_and_respects_withdrawa
     assert "resource" not in get(OWN, owner).json()["items"][0]
     assert "resource" not in get(path, clinician).json()["assessment"]
     assert save(payload | {"resource_id": resource}) == 409
+
+
+def test_professional_report_is_visible_only_in_the_treating_editors_scope(
+    sign_in: Callable[..., str],
+) -> None:
+    therapist, client, identity = session(sign_in, 1797, timedelta(hours=-3))
+    other, _, _ = session(sign_in, 1799, timedelta(hours=-3))
+    path = f"{CLINICIAN}/{identity}"
+    app = Client()
+    result: dict[str, object] = {
+        "instrument": "Synthetic instrument",
+        "assessed_on": tehran_today().isoformat(),
+        "result": "Synthetic client summary",
+    }
+    report = {"scores": "Subscale A 6", "interpretation": "Synthetic technical interpretation"}
+
+    def save(payload: dict[str, object], token: str = therapist) -> int:
+        return app.put(path, payload, "application/json", **bearer(token)).status_code
+
+    assert save(result | {"professional": report}, client) == 403
+    assert save(result | {"professional": report}, other) == 404
+    assert save(result | {"professional": report}) == 204
+    own = get(OWN, client)
+    assert own.json()["items"] == [result]
+    assert b"Subscale A" not in own.content
+    assert get(path, client).status_code == 403
+    result_with_report = get(path, therapist)
+    assert result_with_report["Cache-Control"] == "no-store"
+    assert result_with_report.json()["professional"] == report
+    assert b"Subscale A" not in bytes(AssessmentResult.objects.get().payload_ct)
+
+    assert save(result | {"result": "Changed plain-language summary"}) == 204
+    assert get(path, therapist).json()["professional"] == report
+    assert save(result | {"professional": None}) == 204
+    assert "professional" not in get(path, therapist).json()

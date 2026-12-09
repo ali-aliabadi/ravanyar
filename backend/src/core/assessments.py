@@ -30,9 +30,16 @@ class Result:
 
 
 @dataclass(frozen=True)
+class ProfessionalReport:
+    scores: str
+    interpretation: str
+
+
+@dataclass(frozen=True)
 class AppointmentResult:
     start_at: datetime
     assessment: Result | None
+    professional: ProfessionalReport | None = None
 
 
 def _location(row: AssessmentResult) -> bytes:
@@ -46,10 +53,7 @@ def _payload(grant: Grant, owner: Account, row: AssessmentResult) -> dict[str, s
     return payload
 
 
-def _read(
-    grant: Grant, owner: Account, row: AssessmentResult, resources: dict[str, Resource]
-) -> Result:
-    payload = _payload(grant, owner, row)
+def _result(payload: dict[str, str], resources: dict[str, Resource]) -> Result:
     return Result(
         payload["instrument"],
         date.fromisoformat(payload["assessed_on"]),
@@ -79,7 +83,8 @@ def save(
     result: Result,
     *,
     resource_id: ResourceId | None,
-    update_resource: bool,
+    professional: ProfessionalReport | None,
+    fields_to_update: set[str],
 ) -> None:
     booking = _lock_appointment(therapist, booking_id)
     if result.assessed_on > tehran_today():
@@ -92,14 +97,22 @@ def save(
         "result": result.result,
         "instrument_version": result.instrument_version,
     }
+    previous: dict[str, str] = {}
+    if existing is not None and not {"resource_id", "professional"} <= fields_to_update:
+        grant = authorize(therapist, booking.client, Purpose.ASSESSMENT, resource=booking.pk)
+        previous = _payload(grant, booking.client, existing)
     if resource_id is not None:
         require_published(resource_id)
         payload["resource_id"] = resource_id
-    elif not update_resource and existing is not None:
-        grant = authorize(therapist, booking.client, Purpose.ASSESSMENT, resource=booking.pk)
-        previous = _payload(grant, booking.client, existing).get("resource_id")
-        if previous:
-            payload["resource_id"] = previous
+    elif "resource_id" not in fields_to_update and previous.get("resource_id"):
+        payload["resource_id"] = previous["resource_id"]
+    if professional is not None and (professional.scores or professional.interpretation):
+        payload["reported_scores"] = professional.scores
+        payload["professional_interpretation"] = professional.interpretation
+    elif "professional" not in fields_to_update:
+        for key in ("reported_scores", "professional_interpretation"):
+            if key in previous:
+                payload[key] = previous[key]
     row.payload_ct = seal(
         booking.client, _location(row), json.dumps(payload, ensure_ascii=False).encode()
     )
@@ -119,7 +132,11 @@ def for_appointment(therapist: Account, booking_id: UUID) -> AppointmentResult:
         return AppointmentResult(booking.slot.start_at, None)
     grant = authorize(therapist, booking.client, Purpose.ASSESSMENT, resource=booking.pk)
     resources = {str(resource.id): resource for resource in catalog()}
-    return AppointmentResult(booking.slot.start_at, _read(grant, booking.client, row, resources))
+    payload = _payload(grant, booking.client, row)
+    scores = payload.get("reported_scores", "")
+    interpretation = payload.get("professional_interpretation", "")
+    professional = ProfessionalReport(scores, interpretation) if scores or interpretation else None
+    return AppointmentResult(booking.slot.start_at, _result(payload, resources), professional)
 
 
 def for_client(client: Account, page: int) -> tuple[list[Result], int]:
@@ -131,7 +148,7 @@ def for_client(client: Account, page: int) -> tuple[list[Result], int]:
         return [], pages.count
     grant = authorize(client, client, Purpose.ASSESSMENT)
     resources = {str(resource.id): resource for resource in catalog()}
-    return [_read(grant, client, row, resources) for row in selected], pages.count
+    return [_result(_payload(grant, client, row), resources) for row in selected], pages.count
 
 
 def forget(account: Account) -> None:
