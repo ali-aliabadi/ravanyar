@@ -263,6 +263,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         if preview["video_id"]:
             video = http.get(f"{reviewer_draft}/video", **reviewer)
             assert video.status_code == 200 and video.content[4:8] == b"ftyp"
+            assert "X-Ravanyar-Video-Code" not in video
             assert http.get(f"{reviewer_draft}/video", **learner).status_code == 403
         verdict = {"revision": revision, "approved": True}
         assert http.put(reviewer_draft, verdict, JSON, **reviewer).status_code == 204
@@ -324,6 +325,10 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert played_video.status_code == 200 and played_video.content[4:8] == b"ftyp"
     assert played_video["Content-Type"] == "video/mp4"
     assert "no-store" in played_video["Cache-Control"]
+    video_copy = played_video["X-Ravanyar-Video-Code"]
+    assert video_copy.startswith("RVV-") and len(video_copy) == 28
+    assert learner_phone not in video_copy
+    assert http.get(video_url, **learner)["X-Ravanyar-Video-Code"] == video_copy
     assert http.get(worksheet_url).status_code == 401
     assert http.get(lesson, **learner).json()["worksheet_download_allowed"] is True
     worksheet = http.get(worksheet_url, **learner)
@@ -337,6 +342,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert http.get(worksheet_url, **learner).content == worksheet.content
     if not paid:
         assert http.post(access, **other).status_code == 204
+        assert http.get(video_url, **other)["X-Ravanyar-Video-Code"] != video_copy
         other_copy = http.get(worksheet_url, **other)
         assert other_copy.status_code == 200 and other_copy.content != worksheet.content
     assert worksheet["Content-Type"] == "text/plain; charset=utf-8"

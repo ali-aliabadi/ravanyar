@@ -77,6 +77,15 @@ def video_response(identity: str | None) -> HttpResponse:
     return _private_response(_visual_cues(), "video/mp4")
 
 
+def learner_video_response(
+    identity: str | None, *, account_id: UUID, reference: UUID, edition: int
+) -> HttpResponse:
+    response = video_response(identity)
+    code = blind_index(f"learning-pack-video-copy:{account_id}:{reference}:{edition}")[:24]
+    response["X-Ravanyar-Video-Code"] = f"RVV-{code}"
+    return response
+
+
 def worksheet_response(
     text: str | None, allowed: bool, *, account_id: UUID, reference: UUID, edition: int
 ) -> HttpResponse:

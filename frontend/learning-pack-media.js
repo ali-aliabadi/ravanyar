@@ -24,16 +24,19 @@ function packPlayer(title, path, kind, label, instruction) {
     const src = URL.createObjectURL(clip);
     const player = h(kind, { class: "learning-pack-media", controls: true, playsinline: true,
       src, "aria-label": title });
+    const code = kind === "video" && response.headers.get("X-Ravanyar-Video-Code");
+    const playback = code ? h("div", { class: "learning-video-player" }, player,
+      h("code", { class: "learning-video-code", dir: "ltr", title: "شناسهٔ نسخهٔ شخصی" }, code)) : player;
     releaseMedia = () => {
       player.pause();
       player.removeAttribute("src");
       player.load();
-      player.remove();
+      playback.remove();
       URL.revokeObjectURL(src);
       load.hidden = false;
     };
     load.hidden = true;
-    panel.append(player);
+    panel.append(playback);
     player.focus();
   }) }, label);
   panel.append(h("h2", {}, title), ...(instruction ? [h("p", {}, instruction)] : []), load);
