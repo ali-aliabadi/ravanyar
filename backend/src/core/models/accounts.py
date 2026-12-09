@@ -31,6 +31,7 @@ class Account(AbstractBaseUser):
     record_profile_ct = models.BinaryField(null=True)
     trusted_contact_ct = models.BinaryField(null=True)
     marketplace_cart_ct = models.BinaryField(null=True)
+    marketplace_sponsor_topic_ct = models.BinaryField(null=True)
     centre_training_ct = models.BinaryField(null=True)
     service_shortlist_ct = models.BinaryField(null=True)
     appointment_sms_hours = models.PositiveSmallIntegerField(
@@ -96,6 +97,7 @@ class Purpose(models.TextChoices):
     LEARNING_PURCHASE = "learning_purchase"
     LEARNING_PAYMENT_RECONCILIATION = "learning_payment_reconciliation"
     MARKETPLACE_CART = "marketplace_cart"
+    MARKETPLACE_PREFERENCES = "marketplace_preferences"
     MARKETPLACE_ORDER = "marketplace_order"
     MARKETPLACE_PAYMENT_RECONCILE = "marketplace_payment_reconcile"
     CENTRE_TRAINING = "centre_training"

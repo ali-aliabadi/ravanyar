@@ -11,6 +11,7 @@ import { renderServiceShortlist, saveService } from "./service-shortlist.js";
 const PATH = "/marketplace";
 const ADMIN = `/admin${PATH}`;
 const SERVICES = "/professional-services";
+const SPONSORED_PREFERENCE = "/me/marketplace-sponsored-topic";
 const REVIEW_SOURCES = { "": "ثبت نشده", website: "وب‌سایت ارائه‌دهنده", registry: "فهرست عمومی حرفه‌ای" };
 const SPONSOR_TOPICS = { parenting: "فرزندپروری", communication: "ارتباط و گفت‌وگو",
   education: "آموزش و یادگیری", work: "محیط کار" };
@@ -28,20 +29,59 @@ async function renderCatalog(view, client) {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const kind = h("select", {}, h("option", { value: "" }, "همهٔ گروه‌ها"), options(services ? SERVICE_KINDS : KINDS));
   const mode = h("select", {}, h("option", { value: "" }, "همهٔ شیوه‌ها"), options(CONTACT_MODES));
-  const topic = sponsored && h("select", {}, h("option", { value: "" }, "همهٔ موضوع‌ها"), options(SPONSOR_TOPICS));
+  const topic = sponsored && h("select", { disabled: client },
+    h("option", { value: "" }, "همهٔ موضوع‌ها"), options(SPONSOR_TOPICS));
+  const saveTopic = h("button", { type: "button", class: "btn ghost small", disabled: true }, "ذخیرهٔ موضوع");
+  const clearTopic = h("button", { type: "button", class: "btn ghost small", hidden: true }, "پاک کردن موضوع ذخیره‌شده");
+  const preferences = sponsored && client && h("div", { class: "row", hidden: true }, saveTopic, clearTopic);
+  let savedTopic = "";
+  let savingTopic = false;
   const load = listingPanel(list, services ? SERVICES : PATH, (item) => product(item,
     services ? item.provider_listing_revision && h("div", { class: "stack" }, saveService(item), providerReport(item))
       : client && addToCart(item.id), !services), services ? "خدمتی با این فیلترها پیدا نشد." : undefined);
-  function filter(event) {
+  function query() {
     const filters = { ...baseFilters };
     if (kind.value) filters.kind = kind.value;
     if (services && mode.value) filters.mode = mode.value;
     if (topic && topic.value) filters.sponsor_topic = topic.value;
-    busy(event.currentTarget, () => load(1, filters));
+    return filters;
+  }
+  function syncPreferenceControls() {
+    if (!preferences) return;
+    saveTopic.disabled = savingTopic || !topic.value || topic.value === savedTopic;
+    clearTopic.disabled = savingTopic;
+    clearTopic.hidden = !savedTopic;
+  }
+  function filter(event) {
+    syncPreferenceControls();
+    busy(event.currentTarget, () => load(1, query()));
+  }
+  function persistTopic(value) {
+    if (savingTopic) return;
+    savingTopic = true;
+    syncPreferenceControls();
+    busy(null, async () => {
+      try {
+        await api("PUT", SPONSORED_PREFERENCE, { sponsor_topic: value });
+        if (!list.isConnected) return;
+        savedTopic = value;
+        if (!value) {
+          topic.value = "";
+          await load(1, query());
+        }
+      } finally {
+        savingTopic = false;
+        syncPreferenceControls();
+      }
+    });
   }
   kind.addEventListener("change", filter);
   mode.addEventListener("change", filter);
   if (topic) topic.addEventListener("change", filter);
+  if (preferences) {
+    saveTopic.addEventListener("click", () => persistTopic(topic.value));
+    clearTopic.addEventListener("click", () => persistTopic(""));
+  }
   const title = services ? "خدمات حرفه‌ای و خانواده" : sponsored ? "محصولات تبلیغاتی" : "فروشگاه روان‌یار";
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, title),
     services || sponsored
@@ -52,8 +92,19 @@ async function renderCatalog(view, client) {
     services && h("a", { class: "btn ghost small", href: "#marketplace/services/saved" }, "خدمات ذخیره‌شده"),
     !services && client && h("a", { class: "btn ghost small", href: "#marketplace/cart" }, "سبد خرید")),
     h("div", { class: services || topic ? "card explore-filters" : "card" }, field(services ? "نوع خدمت" : "نوع محصول", kind),
-      services && field("شیوهٔ دریافت خدمت", mode), topic && field("موضوع محصول تبلیغاتی", topic)), list);
-  await load(1, baseFilters);
+      services && field("شیوهٔ دریافت خدمت", mode), topic && field("موضوع محصول تبلیغاتی", topic), preferences), list);
+  if (preferences) {
+    const current = await api("GET", SPONSORED_PREFERENCE).catch(() => null);
+    if (!list.isConnected) return;
+    topic.disabled = false;
+    if (current) {
+      savedTopic = current.sponsor_topic;
+      topic.value = savedTopic;
+      preferences.hidden = false;
+      syncPreferenceControls();
+    }
+  }
+  await load(1, query());
 }
 
 function providerReport(item) {

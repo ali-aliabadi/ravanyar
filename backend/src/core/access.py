@@ -341,6 +341,7 @@ def _allowed(actor: Account, subject: Account, purpose: Purpose, resource: UUID 
         )
     if purpose in (
         Purpose.MARKETPLACE_CART,
+        Purpose.MARKETPLACE_PREFERENCES,
         Purpose.MARKETPLACE_ORDER,
         Purpose.WORKSHOP_DISCUSSION,
     ):
