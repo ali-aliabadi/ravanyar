@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Annotated
 from uuid import UUID
 
@@ -7,6 +7,7 @@ from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import exercises
+from core.api_calendar_files import ReminderIn, calendar_attachment
 from core.auth import current
 from core.resources import Resource, ResourceId
 
@@ -117,3 +118,11 @@ def assigned_resources(
 def complete(request: HttpRequest, entry_id: UUID, payload: CompletionIn) -> Status[None]:
     exercises.set_completion(current(request).account, entry_id, payload.complete)
     return Status(204, None)
+
+
+@router.post("/me/exercises/{entry_id}/calendar")
+def reminder(request: HttpRequest, entry_id: UUID, payload: ReminderIn) -> HttpResponse:
+    contents = exercises.reminder(
+        current(request).account, entry_id, time.fromisoformat(payload.at), payload.minutes_before
+    )
+    return calendar_attachment(contents, "exercise-reminder.ics")

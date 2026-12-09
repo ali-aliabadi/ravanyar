@@ -1,4 +1,5 @@
-import { api, busy, chip, confirmAction, download, fa, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
+import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay, toast } from "./lib.js";
+import { calendarReminder } from "./calendar-reminder-download.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 import { plannerReminderControl } from "./planner-reminder.js";
 import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
@@ -19,23 +20,6 @@ function seriesProgress(seriesId) {
     if (output.isConnected) output.textContent = `${fa(completed)} از ${fa(total)} کار انجام شده`;
   }));
   return h("div", { class: "row" }, show, output);
-}
-
-function calendarReminder(path, { title = "یادآور تقویم", filename = "reminder.ics" } = {}) {
-  const at = h("input", { type: "time", required: true });
-  const offset = h("select", {}, h("option", { value: 0 }, "در زمان انتخاب‌شده"),
-    h("option", { value: 15 }, "۱۵ دقیقه قبل"), h("option", { value: 30 }, "۳۰ دقیقه قبل"),
-    h("option", { value: 60 }, "یک ساعت قبل"));
-  const save = h("button", { type: "submit", class: "btn ghost small" }, "دریافت فایل تقویم");
-  const form = h("form", { class: "stack" }, field("ساعت یادآوری (تهران)", at),
-    field("زمان اعلان تقویم", offset), h("div", {}, save));
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    busy(save, () => download(`${path}/calendar`, filename, {
-      method: "POST", body: { at: at.value, minutes_before: Number(offset.value) },
-    }));
-  });
-  return h("details", {}, h("summary", {}, title), form);
 }
 
 function seriesEditor(item, reload) {

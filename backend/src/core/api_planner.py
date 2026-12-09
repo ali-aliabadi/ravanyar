@@ -7,6 +7,7 @@ from ninja import Router, Schema, Status
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from core import planner, planner_calendar, workshop_agenda
+from core.api_calendar_files import ReminderIn, calendar_attachment
 from core.auth import current
 from core.planner import Cadence, Priority
 
@@ -62,11 +63,6 @@ class SeriesProgress(Schema):
     total: int
 
 
-class ReminderIn(Schema):
-    at: Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
-    minutes_before: Annotated[int, Field(strict=True, ge=0, le=1440)]
-
-
 class AppointmentOut(Schema):
     start_at: datetime
 
@@ -120,14 +116,7 @@ def calendar(request: HttpRequest, task_id: UUID, payload: ReminderIn) -> HttpRe
     event = planner_calendar.task_calendar(
         current(request).account, task_id, time.fromisoformat(payload.at), payload.minutes_before
     )
-    return _calendar_file(event, "reminder.ics")
-
-
-def _calendar_file(contents: str, filename: str) -> HttpResponse:
-    response = HttpResponse(contents, content_type="text/calendar; charset=utf-8")
-    response["Cache-Control"] = "no-store"
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return response
+    return calendar_attachment(event, "reminder.ics")
 
 
 @router.post("/me/planner/tasks", response={201: TaskId})
@@ -185,7 +174,7 @@ def export_series_calendar(
     calendar = planner_calendar.series_calendar(
         current(request).account, series_id, time.fromisoformat(payload.at), payload.minutes_before
     )
-    return _calendar_file(calendar, "plan-reminders.ics")
+    return calendar_attachment(calendar, "plan-reminders.ics")
 
 
 @router.delete("/me/planner/series/{series_id}", response={204: None})

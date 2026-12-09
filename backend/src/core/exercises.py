@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from itertools import chain
 from typing import NotRequired, TypedDict
 from uuid import UUID
@@ -14,11 +14,12 @@ from django.utils import timezone
 
 from core.access import Grant, authorize, seal, unseal
 from core.booking import SESSION
-from core.crypto import aad
+from core.calendar_files import private_event
+from core.crypto import aad, blind_index
 from core.editorial_resources import catalog, require_published
 from core.errors import BadDeadlineError, NotFoundError, WrongStateError
 from core.models import Account, Booking, BookingStatus, Exercise, Purpose, Review, Role
-from core.planner_dates import tehran_today, validate_deadline
+from core.planner_dates import at_tehran_time, tehran_today, validate_deadline
 from core.resources import Resource, ResourceId
 from core.verification import require_role
 
@@ -270,8 +271,7 @@ def progress(therapist: Account, booking_id: UUID) -> Progress | None:
     return Progress(assigned, completed)
 
 
-@transaction.atomic
-def set_completion(client: Account, entry_id: UUID, complete: bool) -> None:
+def _lock_owned_entry(client: Account, entry_id: UUID) -> Exercise:
     require_role(client, Role.CLIENT)
     entry = (
         Exercise.objects.select_for_update(of=("self",))
@@ -281,6 +281,36 @@ def set_completion(client: Account, entry_id: UUID, complete: bool) -> None:
     )
     if entry is None:
         raise NotFoundError
+    return entry
+
+
+@transaction.atomic
+def reminder(client: Account, entry_id: UUID, at: time, minutes_before: int) -> str:
+    entry = _lock_owned_entry(client, entry_id)
+    owner = entry.booking.client
+    grant = authorize(client, owner, Purpose.EXERCISE)
+    payload = _payload(grant, owner, entry)
+    due_on = payload.get("due_on")
+    if not due_on or payload["complete"]:
+        raise WrongStateError
+    start = at_tehran_time(date.fromisoformat(due_on), at)
+    now = timezone.now()
+    if start <= now:
+        raise WrongStateError
+    alias = blind_index(f"exercise-calendar:{client.pk}:{entry_id}")[:32]
+    return private_event(
+        uid=f"{alias}@planner.invalid",
+        summary="Exercise reminder",
+        product="Exercise Calendar",
+        created=now,
+        start=start,
+        reminder_minutes=minutes_before,
+    )
+
+
+@transaction.atomic
+def set_completion(client: Account, entry_id: UUID, complete: bool) -> None:
+    entry = _lock_owned_entry(client, entry_id)
     owner = entry.booking.client
     grant = authorize(client, owner, Purpose.EXERCISE)
     payload = _payload(grant, owner, entry)
