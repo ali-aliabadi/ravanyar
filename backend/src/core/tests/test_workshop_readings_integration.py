@@ -14,8 +14,10 @@ from core.workshop_registration import PARTICIPATION_VERSION
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 
 
+@pytest.mark.parametrize("slug", ["many-labs-2", "preregistration"])
 def test_academic_workshop_links_only_a_reviewed_reading_and_keeps_case_link(
     sign_in: Callable[..., str],
+    slug: str,
 ) -> None:
     owner = therapist(sign_in, 984)
     other_organizer = therapist(sign_in, 985)
@@ -35,7 +37,7 @@ def test_academic_workshop_links_only_a_reviewed_reading_and_keeps_case_link(
     app = Client()
     choice = f"{path}/{study_id}/reading"
     case = f"{path}/{study_id}/study-case"
-    reading = {"reading": "many-labs-2"}
+    reading = {"reading": slug}
     assert (
         app.put(choice, reading, "application/json", **bearer(other_organizer)).status_code == 404
     )
@@ -57,7 +59,7 @@ def test_academic_workshop_links_only_a_reviewed_reading_and_keeps_case_link(
         app.put(choice, {"reading": None}, "application/json", **bearer(owner)).status_code == 409
     )
     (item,) = get(filter_path, learner).json()["items"]
-    assert item["id"] == study_id and item["research_reading"] == "many-labs-2"
+    assert item["id"] == study_id and item["research_reading"] == slug
     assert item["study_case"] == "new-job"
     assert get("/api/workshops", learner).json()["count"] == 2
     assert app.delete(f"{path}/{study_id}/publish", **bearer(owner)).status_code == 204

@@ -37,6 +37,7 @@ class StudyCase(models.TextChoices):
 class WorkshopReading(models.TextChoices):
     REPRODUCIBILITY = "reproducibility"
     MANY_LABS_2 = "many-labs-2"
+    PREREGISTRATION = "preregistration"
 
 
 class Workshop(models.Model):
