@@ -9,7 +9,7 @@ const PROGRESS_LABELS = {
   podcast: LISTENING_LABELS,
   video: ["تماشا کردم", "لغو ثبت تماشا"],
 };
-const AUDIENCES = { general: "عمومی", professional: "متخصصان" };
+const AUDIENCES = { general: "عمومی", caregivers: "والدین و مراقبان", professional: "متخصصان" };
 const LEVELS = { introductory: "مقدماتی", in_depth: "عمیق" };
 const SOURCE_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" });
 const REVIEW_DATE = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
@@ -72,6 +72,7 @@ async function renderExplore(view) {
     Object.entries(AUDIENCES).map(([value, label]) => h("option", { value }, label)));
   const difficulty = h("select", {}, h("option", { value: "all" }, "همهٔ سطح‌ها"),
     Object.entries(LEVELS).map(([value, label]) => h("option", { value }, label)));
+  const language = h("select", { disabled: true }, h("option", { value: "" }, "همهٔ زبان‌ها"));
   const recommended = h("option", { value: "recommended" }, "موضوع‌های انتخابی شما");
   const resources = h("section", { class: "directory-grid", "aria-label": "منابع آموزشی", "aria-live": "polite" });
   const choices = Object.entries(TOPICS).map(([value, label]) => {
@@ -90,12 +91,16 @@ async function renderExplore(view) {
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
     h("a", { href: "#explore/arts", class: "btn ghost small" }, "هنر و روان‌شناسی")),
     preferences, h("div", { class: "card explore-filters" }, field("موضوع", topic), field("قالب", format),
-      field("مخاطب", audience), field("سطح مطالعه", difficulty)), resources);
+      field("مخاطب", audience), field("سطح مطالعه", difficulty), field("زبان منبع", language)), resources);
   const [catalog, settings, reading, dismissed] = await Promise.all([
     api("GET", "/resources"), api("GET", PREFERENCES), api("GET", PROGRESS).catch(() => null),
     api("GET", DISMISSALS),
   ]);
   if (!resources.isConnected) return;
+  const languages = [...new Set(catalog.map((resource) => resource.language).filter(Boolean))];
+  language.append(...languages.sort((a, b) => a.localeCompare(b, "fa"))
+    .map((value) => h("option", { value }, value)));
+  language.disabled = languages.length < 2;
   const questions = learningQuestions(catalog);
   if (questions) preferences.before(questions);
   inputs.disabled = save.disabled = false;
@@ -169,6 +174,7 @@ async function renderExplore(view) {
       if (format.value !== "all" && format.value !== resource.format) return false;
       if (audience.value !== "all" && audience.value !== resource.audience) return false;
       if (difficulty.value !== "all" && difficulty.value !== resource.difficulty) return false;
+      if (language.value && language.value !== resource.language) return false;
       if (topic.value === "recommended") return saved.has(resource.topic) && !hidden.has(resource.id);
       return topic.value === "all" || resource.topic === topic.value;
     });
@@ -221,7 +227,7 @@ async function renderExplore(view) {
     }
   }
 
-  for (const select of [topic, format, audience, difficulty]) select.addEventListener("change", filter);
+  for (const select of [topic, format, audience, difficulty, language]) select.addEventListener("change", filter);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     busy(save, () => persist(choices.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value)));

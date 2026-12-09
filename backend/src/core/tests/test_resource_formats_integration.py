@@ -46,3 +46,8 @@ def test_catalog_exposes_formats_and_publisher_dates(sign_in: Callable[..., str]
         "episode-2-the-body-keeps-the-score-loneliness-and-your-health"
     )
     assert podcast["editorial_reviewed_at"] is None
+    caregivers = catalog["teen-support-fa"]
+    assert caregivers["language"] == "فارسی" and caregivers["audience"] == "caregivers"
+    assert caregivers["source_date"] == "2025-08-17" and caregivers["date_kind"] == "published"
+    assert caregivers["url"].startswith("https://www.unicef.org/iran/")
+    assert caregivers["editorial_reviewed_at"] is None

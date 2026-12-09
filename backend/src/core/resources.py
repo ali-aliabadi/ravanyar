@@ -22,6 +22,7 @@ class ResourceId(StrEnum):
     SLEEP_GUIDE = "sleep-guide"
     SLEEP_AUDIO = "sleep-audio"
     MENTAL_HEALTH = "mental-health"
+    TEEN_SUPPORT_FA = "teen-support-fa"
     LONELINESS_PODCAST = "loneliness-podcast"
     COMMUNITY_MENTAL_HEALTH = "community-mental-health"
     SELF_HELP_HANDBOOK = "self-help-handbook"
@@ -44,6 +45,7 @@ class Format(StrEnum):
 
 class Audience(StrEnum):
     GENERAL = "general"
+    CAREGIVERS = "caregivers"
     PROFESSIONAL = "professional"
 
 
@@ -159,6 +161,21 @@ CATALOG: dict[str, Resource] = {
             ),
             format=Format.PODCAST,
             source_date=date(2026, 8, 24),
+            date_kind="published",
+        ),
+        Resource(
+            id=ResourceId.TEEN_SUPPORT_FA,
+            topic=Topic.WELLBEING,
+            title="حمایت از سلامت روان نوجوانان",
+            publisher="یونیسف ایران",
+            language="فارسی",
+            description="مطلب فارسی برای والدین و مراقبان دربارهٔ ارتباط و حمایت در دوران نوجوانی.",
+            url=(
+                "https://www.unicef.org/iran/داستان/سلامت-روان-نوجوانان-چگونه-از-آنها-حمایت-کنیم؟"
+            ),
+            format=Format.ARTICLE,
+            audience=Audience.CAREGIVERS,
+            source_date=date(2025, 8, 17),
             date_kind="published",
         ),
         Resource(
