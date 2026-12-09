@@ -24,6 +24,7 @@ from core.resources import Resource, ResourceId
 from core.verification import require_role
 
 MAX_REPEAT_DAYS = 61
+MAX_REPEAT_WEEKS = 1 + (MAX_REPEAT_DAYS - 1) // 7
 
 
 class Payload(TypedDict):
@@ -125,13 +126,22 @@ def assign(
     due_on: date | None = None,
     *,
     repeat_days: int = 1,
+    repeat_weeks: int = 1,
 ) -> UUID:
     booking = finished_session(therapist, booking_id)
     validate_deadline(due_on)
-    if not 1 <= repeat_days <= MAX_REPEAT_DAYS or (repeat_days > 1 and due_on is None):
+    if (
+        not 1 <= repeat_days <= MAX_REPEAT_DAYS
+        or not 1 <= repeat_weeks <= MAX_REPEAT_WEEKS
+        or (repeat_days > 1 and repeat_weeks > 1)
+    ):
+        raise BadDeadlineError
+    occurrences = max(repeat_days, repeat_weeks)
+    interval = 7 if repeat_weeks > 1 else 1
+    if occurrences > 1 and due_on is None:
         raise BadDeadlineError
     if due_on is not None:
-        validate_deadline(due_on + timedelta(days=repeat_days - 1))
+        validate_deadline(due_on + timedelta(days=(occurrences - 1) * interval))
     # Account deletion locks its account row before removing exercises.
     accounts = {
         account.pk: account
@@ -147,10 +157,10 @@ def assign(
         require_published(resource_id)
         payload["resource_id"] = resource_id
     entries = []
-    for offset in range(repeat_days):
+    for offset in range(occurrences):
         entry = Exercise(booking=booking)
         if due_on is not None:
-            payload["due_on"] = (due_on + timedelta(days=offset)).isoformat()
+            payload["due_on"] = (due_on + timedelta(days=offset * interval)).isoformat()
         entry.payload_ct = _sealed(owner, entry, payload)
         entries.append(entry)
     Exercise.objects.bulk_create(entries)

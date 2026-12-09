@@ -71,33 +71,41 @@ async function renderExercises(view, { me }) {
   const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
     catalog.map((item) => h("option", { value: item.id }, item.title)));
   const due = h("select", { name: "due_on" });
-  const repeat = h("input", { type: "checkbox" });
-  const days = h("input", { type: "number", min: 2, max: MAX_DAILY_OCCURRENCES, step: 1, required: true });
-  const countField = field("تعداد روزها", days);
+  const repeat = h("select", { name: "repeat" },
+    h("option", { value: "once" }, "یک‌بار"),
+    h("option", { value: "daily" }, "روزانه"),
+    h("option", { value: "weekly" }, "هفتگی"));
+  const count = h("input", { name: "occurrences", type: "number", min: 2, step: 1, required: true });
+  const countField = field("تعداد دفعات", count);
+  const occurrenceCount = () => repeat.value === "once" ? 1 : Number(count.value);
   function deadlineChoices(day) {
-    days.disabled = countField.hidden = !repeat.checked;
-    due.required = repeat.checked;
-    const span = repeat.checked ? Math.max(2, Math.min(MAX_DAILY_OCCURRENCES, Number(days.value) || 2)) - 1 : 0;
+    const recurring = repeat.value !== "once";
+    const interval = repeat.value === "weekly" ? 7 : 1;
+    const limit = 1 + Math.floor((MAX_DAILY_OCCURRENCES - 1) / interval);
+    count.max = String(limit);
+    count.disabled = countField.hidden = !recurring;
+    due.required = recurring;
+    const occurrences = recurring ? Math.max(2, Math.min(limit, Math.floor(occurrenceCount()) || 2)) : 1;
+    const span = (occurrences - 1) * interval;
     deadlineOptions(due, day, span);
   }
   repeat.addEventListener("change", () => {
-    days.value = repeat.checked ? "2" : "";
+    count.value = repeat.value === "once" ? "" : "2";
     deadlineChoices(due.value);
   });
-  days.addEventListener("change", () => deadlineChoices(due.value));
+  count.addEventListener("input", () => deadlineChoices(due.value));
   deadlineChoices("");
   resource.addEventListener("change", () => { text.required = !resource.value; });
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
   const form = h("form", { class: "stack" }, field("متن تمرین", text),
-    field("منبع آموزشی", resource), field("روز پایان مهلت (تهران)", due),
-    h("div", { class: "checks" }, h("label", {}, repeat, "تکرار روزانه از مهلت انتخاب‌شده")),
+    field("منبع آموزشی", resource), field("تکرار تمرین", repeat), field("نخستین مهلت انجام (تهران)", due),
     countField, h("div", {}, send));
   const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", () => {
     choose();
     text.value = "";
     resource.value = "";
-    repeat.checked = false;
+    repeat.value = "once";
     deadlineChoices("");
     text.required = true;
     list.replaceChildren();
@@ -108,17 +116,19 @@ async function renderExercises(view, { me }) {
     const value = text.value.trim();
     const resourceId = resource.value;
     const deadline = due.value;
-    const occurrences = repeat.checked ? Number(days.value) : 1;
+    const cadence = repeat.value;
+    const occurrences = occurrenceCount();
     if (!value && !resourceId) return;
     const target = path;
     busy(send, async () => {
       await api("POST", target, { text: value, resource_id: resourceId || null,
-        due_on: deadline || null, repeat_days: occurrences });
+        due_on: deadline || null, repeat_days: cadence === "daily" ? occurrences : 1,
+        repeat_weeks: cadence === "weekly" ? occurrences : 1 });
       if (path !== target || !panel.isConnected) return;
       if (text.value.trim() === value) text.value = "";
       if (resource.value === resourceId) resource.value = "";
-      if (due.value === deadline && (repeat.checked ? Number(days.value) : 1) === occurrences) {
-        repeat.checked = false;
+      if (due.value === deadline && repeat.value === cadence && occurrenceCount() === occurrences) {
+        repeat.value = "once";
         deadlineChoices("");
       }
       text.required = !resource.value;

@@ -49,23 +49,24 @@ def test_exercises_reject_future_cancelled_and_unrelated_appointments(
     assert post(path, therapist, {"text": TEXT}).status_code == 409
 
 
-def test_daily_exercises_assign_all_dates_and_complete_independently(
-    sign_in: Callable[..., str],
+@pytest.mark.parametrize(("field", "interval"), [("repeat_days", 1), ("repeat_weeks", 7)])
+def test_recurring_exercises_assign_all_dates_and_complete_independently(
+    sign_in: Callable[..., str], field: str, interval: int
 ) -> None:
     therapist, client, booking_id = session(sign_in, 1756, timedelta(hours=-2))
     stranger = sign_in(make_phone(1758))
     path = f"/api/therapist/exercises/{booking_id}"
     today = tehran_today()
-    recurrence = {"text": TEXT, "repeat_days": 3}
+    recurrence = {"text": TEXT, field: 3}
     assert post(path, therapist, recurrence).status_code == 422
     assert (
-        post(
-            path, therapist, recurrence | {"due_on": today.isoformat(), "repeat_days": True}
-        ).status_code
+        post(path, therapist, recurrence | {"due_on": today.isoformat(), field: True}).status_code
         == 422
     )
     beyond = (today + timedelta(days=59)).isoformat()
     assert post(path, therapist, recurrence | {"due_on": beyond}).status_code == 422
+    mixed = {"text": TEXT, "due_on": today.isoformat(), "repeat_days": 2, "repeat_weeks": 2}
+    assert post(path, therapist, mixed).status_code == 422
     assert not Exercise.objects.exists()
 
     actual = post(path, therapist, recurrence | {"due_on": today.isoformat()})
@@ -74,7 +75,7 @@ def test_daily_exercises_assign_all_dates_and_complete_independently(
         get("/api/me/exercises", client).json()["items"], key=lambda item: item["due_on"]
     )
     assert [item["due_on"] for item in periods] == [
-        (today + timedelta(days=offset)).isoformat() for offset in range(3)
+        (today + timedelta(days=offset * interval)).isoformat() for offset in range(3)
     ]
     assert periods[0]["id"] == actual.json()["id"]
     assert len({item["id"] for item in periods}) == 3

@@ -53,6 +53,7 @@ class AssignIn(Schema):
     resource_id: ResourceId | None = None
     due_on: date | None = None
     repeat_days: Annotated[int, Field(strict=True, ge=1, le=exercises.MAX_REPEAT_DAYS)] = 1
+    repeat_weeks: Annotated[int, Field(strict=True, ge=1, le=exercises.MAX_REPEAT_WEEKS)] = 1
 
     @model_validator(mode="after")
     def has_content(self) -> "AssignIn":
@@ -83,6 +84,7 @@ def assign(request: HttpRequest, booking_id: UUID, payload: AssignIn) -> Status[
         payload.resource_id,
         payload.due_on,
         repeat_days=payload.repeat_days,
+        repeat_weeks=payload.repeat_weeks,
     )
     return Status(201, ExerciseId(id=assigned))
 
