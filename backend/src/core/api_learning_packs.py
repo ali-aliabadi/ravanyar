@@ -12,7 +12,7 @@ from core import learning_pack_gateway, learning_pack_media, learning_packs, zar
 from core.auth import current
 from core.errors import NotFoundError
 from core.models import LearningPack, LearningPackEdition
-from core.models.learning_pack import PackAudio, PackVideo
+from core.models.learning_pack import PackArtsTopic, PackAudio, PackVideo
 
 router = Router()
 type Objective = Annotated[
@@ -44,6 +44,7 @@ class DraftIn(PackOverview):
     audio_id: PackAudio | None = None
     video_id: PackVideo | None = None
     worksheet_download_allowed: StrictBool | None = None
+    arts_topic: PackArtsTopic | None = None
     worksheet_text: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000)] | None
     ) = None
@@ -107,6 +108,7 @@ class EditionOut(Schema):
     reviewed_at: datetime | None = None
     price_rial: int | None = None
     paid_access_days: int | None = None
+    arts_topic: PackArtsTopic = PackArtsTopic.NONE
 
 
 class LessonOut(Schema):
@@ -120,6 +122,7 @@ class LessonOut(Schema):
     audio_id: str | None = None
     video_id: str | None = None
     worksheet_download_allowed: bool = False
+    arts_topic: str | None = None
 
 
 class LessonCompletion(Schema):
@@ -129,10 +132,12 @@ class LessonCompletion(Schema):
 
 @router.get("/learning-packs", response=list[PackSummary])
 @paginate(PageNumberPagination, page_size=20)
-def browse(request: HttpRequest, response: HttpResponse) -> QuerySet[LearningPack]:
+def browse(
+    request: HttpRequest, response: HttpResponse, arts_topic: PackArtsTopic | None = None
+) -> QuerySet[LearningPack]:
     response["Cache-Control"] = "no-store"
     available = learning_pack_gateway.demo_available(current(request).account)
-    return learning_packs.catalog().annotate(test_checkout=Value(available))
+    return learning_packs.catalog(arts_topic).annotate(test_checkout=Value(available))
 
 
 @router.get("/learning-packs/{identity}/access", response=LessonOut, exclude_defaults=True)

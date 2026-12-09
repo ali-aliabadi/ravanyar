@@ -71,6 +71,7 @@ class Lesson(Schema):
     audio_id: str | None = None
     video_id: str | None = None
     worksheet_download_allowed: bool = False
+    arts_topic: str | None = None
 
 
 class CompletionIn(Schema):

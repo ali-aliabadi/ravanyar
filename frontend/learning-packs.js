@@ -3,6 +3,7 @@ import { PACK_PURCHASES, packCheckout, renderPackPurchase, renderPackPurchases }
 import { REVIEW_HASH, assignmentPanel, renderPackReviews } from "./learning-pack-reviews.js";
 import { worksheetPanel } from "./learning-pack-worksheet.js";
 import { leaveLearningPackMedia, PACK_AUDIO, PACK_VIDEO, packAudio, packVideo } from "./learning-pack-media.js";
+import { ARTS_TOPICS, artsTopicLink } from "./arts.js";
 
 const CATALOG = "/learning-packs";
 const ADMIN = `/admin${CATALOG}`;
@@ -39,6 +40,8 @@ function card(pack, controls) {
 
 export async function renderLearningPacks(view, { admin, client, therapist, sandbox, liveVerification }) {
   const identity = location.hash.slice(HASH.length + 1);
+  const selectedTopic = identity.startsWith("topics/") ? identity.slice(7) : "";
+  const topic = !admin && Object.hasOwn(ARTS_TOPICS, selectedTopic) ? selectedTopic : "";
   if (therapist && identity === "reviews") return renderPackReviews(view);
   if (therapist && /^reviews\/[0-9a-f-]{36}$/i.test(identity)) return renderPackReviews(view, identity.slice(8));
   if (client && identity === "purchases") return renderPackPurchases(view);
@@ -54,16 +57,20 @@ export async function renderLearningPacks(view, { admin, client, therapist, sand
   const editor = admin && editorialForm(load);
   let latest = 0;
   view.replaceChildren(h("div", { class: "hero" },
-    h("h1", {}, admin ? "مدیریت بسته‌های آموزشی" : "آموزش روان‌یار"),
+    h("h1", {}, admin ? "مدیریت بسته‌های آموزشی" : topic ? `بسته‌های آموزشی · ${ARTS_TOPICS[topic]}` : "آموزش روان‌یار"),
     h("div", { class: "row" },
       h("a", { class: "btn ghost small", href: "#marketplace" }, "بازگشت به فروشگاه"),
+      topic && h("a", { class: "btn ghost small", href: HASH }, "همهٔ بسته‌های آموزشی"),
+      artsTopicLink(topic),
       client && h("a", { class: "btn ghost small", href: PACK_PURCHASES }, "خریدهای من"),
       therapist && h("a", { class: "btn ghost small", href: REVIEW_HASH }, "درخواست‌های بازبینی"))), list);
   if (editor) list.before(editor.section);
 
   async function load(page = 1) {
     const request = ++latest;
-    const { items, count } = await api("GET", `${admin ? ADMIN : CATALOG}?page=${page}`);
+    const query = new URLSearchParams({ page });
+    if (topic) query.set("arts_topic", topic);
+    const { items, count } = await api("GET", `${admin ? ADMIN : CATALOG}?${query}`);
     if (request !== latest || !list.isConnected) return;
     const go = (target, label) => h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(target)) }, label);
@@ -126,7 +133,7 @@ async function renderLesson(view, identity) {
         worksheetPanel(lesson.worksheet_text,
           lesson.worksheet_download_allowed && `${path}/worksheet?edition=${lesson.edition}`),
         packAudio(lesson.audio_id, `${path}/audio?edition=${lesson.edition}`),
-        packVideo(lesson.video_id, `${path}/video?edition=${lesson.edition}`))
+        packVideo(lesson.video_id, `${path}/video?edition=${lesson.edition}`), artsTopicLink(lesson.arts_topic))
         : h("p", {}, accessTerm(lesson.free_access_days)),
       lesson.expires_at && h("small", { class: "muted" },
         `${expired ? "پایان دسترسی در" : "دسترسی تا"} ${faDateTime(lesson.expires_at)}`),
@@ -152,6 +159,8 @@ function editorialForm(load) {
     Object.entries(PACK_AUDIO).map(([value, label]) => h("option", { value }, label)));
   const video = h("select", {}, h("option", { value: "" }, "بدون ویدئو"),
     Object.entries(PACK_VIDEO).map(([value, label]) => h("option", { value }, label)));
+  const artsTopic = h("select", {}, h("option", { value: "" }, "بدون موضوع هنری"),
+    Object.entries(ARTS_TOPICS).map(([value, label]) => h("option", { value }, label)));
   const rights = h("select", {}, Object.entries(RIGHTS).map(([value, label]) => h("option", { value }, label)));
   const free = h("input", { type: "checkbox" });
   const duration = h("input", { type: "number", min: 1, max: 365, step: 1, disabled: true });
@@ -171,7 +180,7 @@ function editorialForm(load) {
   price.addEventListener("input", syncTerms);
   worksheet.addEventListener("input", syncDownload);
   const inputs = { title, instructor, description, outline, lesson_text: lesson,
-    worksheet_text: worksheet, audio_id: audio, video_id: video, rights_basis: rights };
+    worksheet_text: worksheet, audio_id: audio, video_id: video, arts_topic: artsTopic, rights_basis: rights };
   const save = h("button", { type: "submit", class: "btn primary small" }, "ذخیرهٔ پیش‌نویس");
   const reset = h("button", { type: "button", class: "btn ghost small", onclick: () => edit("", {}) }, "بستهٔ تازه");
   const caption = h("summary", {}, "بستهٔ تازه");
@@ -184,6 +193,7 @@ function editorialForm(load) {
     h("div", { class: "checks" }, h("label", {}, worksheetDownload, "اجازهٔ دانلود کاربرگ")),
     field("تمرین صوتی", audio),
     field("تمرین ویدئویی", video),
+    field("موضوع مرتبط در هنر و روان‌شناسی", artsTopic),
     field("حقوق انتشار", rights, "پیش از انتشار، مبنای حقوق انتشار این نسخه را ثبت کنید."),
     h("div", { class: "checks" }, h("label", {}, free, "دسترسی رایگان به متن درس")),
     field("مدت دسترسی رایگان به روز", duration, "برای دسترسی بدون محدودیت، این فیلد را خالی بگذارید."),

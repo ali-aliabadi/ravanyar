@@ -20,7 +20,7 @@ from core.models import (
     LearningPackPurchase,
     Role,
 )
-from core.models.learning_pack import PackAudio, PackReviewStatus, PackVideo
+from core.models.learning_pack import PackArtsTopic, PackAudio, PackReviewStatus, PackVideo
 from core.verification import require_role
 
 type RightsBasis = Literal["", "original", "permission"]
@@ -43,6 +43,7 @@ class Content:
     audio_id: PackAudio | None = None
     video_id: PackVideo | None = None
     worksheet_download_allowed: bool | None = None
+    arts_topic: PackArtsTopic | None = None
 
 
 @dataclass(frozen=True)
@@ -57,14 +58,17 @@ class Lesson:
     audio_id: str | None = None
     video_id: str | None = None
     worksheet_download_allowed: bool = False
+    arts_topic: str | None = None
 
 
-def catalog() -> QuerySet[LearningPack]:
+def catalog(arts_topic: PackArtsTopic | None = None) -> QuerySet[LearningPack]:
     edition = LearningPackEdition.objects.filter(pack_id=OuterRef("pk"), number=OuterRef("edition"))
     priced_lesson = edition.filter(price_rial__isnull=False).exclude(lesson_snapshot="")
+    rows = LearningPack.objects.filter(published_at__isnull=False)
+    if arts_topic:
+        rows = rows.filter(arts_topic=arts_topic)
     return (
-        LearningPack.objects.filter(published_at__isnull=False)
-        .annotate(
+        rows.annotate(
             has_priced_lesson=Exists(priced_lesson),
             published_reviewed_at=Subquery(edition.values("reviewed_at")[:1]),
         )
@@ -114,6 +118,8 @@ def save(
         del fields["video_id"]
     if content.worksheet_download_allowed is None:
         del fields["worksheet_download_allowed"]
+    if content.arts_topic is None:
+        del fields["arts_topic"]
     if identity is None:
         return LearningPack.objects.create(**fields).pk
     pack = _get(LearningPack.objects.select_for_update(), identity)
@@ -159,6 +165,7 @@ def set_published(account: Account, identity: UUID, published: bool) -> None:
             worksheet_download_allowed=pack.worksheet_download_allowed,
             audio_id=pack.audio_id if pack.price_rial is not None else "",
             video_id=pack.video_id if pack.price_rial is not None else "",
+            arts_topic=pack.arts_topic,
         )
     elif pack.review_revision:
         pack.review_status = PackReviewStatus.STALE
@@ -204,6 +211,9 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
     )
     audio = Case(When(~Q(audio_id="") & Exists(active), then="audio_id"), output_field=TextField())
     video = Case(When(~Q(video_id="") & Exists(active), then="video_id"), output_field=TextField())
+    arts = Case(
+        When(~Q(arts_topic="") & Exists(active), then="arts_topic"), output_field=TextField()
+    )
     completed = Exists(active.filter(completed_edition=OuterRef("edition")))
     expires_at = Subquery(grants.values("expires_at")[:1])
     row = (
@@ -220,6 +230,7 @@ def read_lesson(account: Account, identity: UUID) -> Lesson:
             audio,
             video,
             Q(worksheet_download_allowed=True) & ~Q(worksheet_text="") & Exists(active),
+            arts,
         )
         .first()
     )
