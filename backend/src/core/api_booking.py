@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, Field, StringConstraints
 
 from core import booking, booking_calendar, search, session_attendance, session_feedback
 from core.access import SESSION_FEEDBACK_SHARE_VERSION
+from core.api_calendar_files import calendar_attachment
 from core.auth import current
 from core.models import Booking, BookingStatus, SessionFeedback, Slot
 
@@ -313,6 +314,12 @@ def calendar(request: HttpRequest, booking_id: UUID) -> HttpResponse:
     response["Cache-Control"] = "no-store"
     response["Content-Disposition"] = 'attachment; filename="appointment.ics"'
     return response
+
+
+@router.get("/therapist/bookings/{booking_id}/calendar")
+def therapist_calendar(request: HttpRequest, booking_id: UUID) -> HttpResponse:
+    contents = booking_calendar.therapist_reminder(current(request).account, booking_id)
+    return calendar_attachment(contents, "reminder.ics")
 
 
 @router.post("/bookings/{booking_id}/cancel", response=BookingOut)
