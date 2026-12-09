@@ -45,6 +45,7 @@ class LearningPack(models.Model):
     audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
     arts_topic = models.CharField(max_length=16, choices=PackArtsTopic, blank=True, default="")
+    source_id = models.CharField(max_length=48, blank=True, default="")
     rights_basis = models.CharField(max_length=10, blank=True, default="")
     free_access = models.BooleanField(default=False)
     free_access_days = models.PositiveSmallIntegerField(null=True)
@@ -118,6 +119,7 @@ class LearningPackEdition(models.Model):
     audio_id = models.CharField(max_length=32, choices=PackAudio, blank=True, default="")
     video_id = models.CharField(max_length=32, choices=PackVideo, blank=True, default="")
     arts_topic = models.CharField(max_length=16, choices=PackArtsTopic, blank=True, default="")
+    source_id = models.CharField(max_length=48, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

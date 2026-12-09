@@ -66,6 +66,7 @@ class Lesson:
     video_id: str | None = None
     worksheet_download_allowed: bool = False
     arts_topic: str | None = None
+    source_id: str | None = None
 
 
 def _location(row: LearningPackPurchase, field: str) -> bytes:
@@ -330,6 +331,7 @@ def lesson(client: Account, identity: UUID) -> Lesson:
             "video_id",
             "worksheet_download_allowed",
             "arts_topic",
+            "source_id",
         )
         .first()
     )
@@ -345,4 +347,5 @@ def lesson(client: Account, identity: UUID) -> Lesson:
         edition.video_id or None,
         edition.worksheet_download_allowed and bool(edition.worksheet_snapshot),
         edition.arts_topic or None,
+        edition.source_id or None,
     )

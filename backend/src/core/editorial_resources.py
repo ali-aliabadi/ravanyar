@@ -47,6 +47,12 @@ def catalog() -> list[Resource]:
     return [item.resource for item in _items() if item.withdrawn_at is None]
 
 
+def published_resource(identity: str | None) -> Resource | None:
+    if not identity:
+        return None
+    return next((item for item in catalog() if item.id == identity), None)
+
+
 def require_published(identity: ResourceId) -> None:
     if ResourceEditorialReview.objects.filter(pk=identity, withdrawn_at__isnull=False).exists():
         raise WrongStateError

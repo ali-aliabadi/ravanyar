@@ -2,9 +2,10 @@ from collections.abc import Callable
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from core.crypto import blind_index
-from core.models import Account, Review, TherapistProfile
+from core.models import Account, ResourceEditorialReview, Review, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -216,6 +217,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         "audio_id": "listening-cues-v1",
         "video_id": "visual-cues-v1",
         "arts_topic": "emotion",
+        "source_id": "stress-guide-fa",
         "free_access": not paid,
     }
     if paid:
@@ -239,6 +241,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         assert http.get(f"{reviewer_draft}/audio", **learner).status_code == 403
         preview = http.get(reviewer_draft, **reviewer).json()
         assert preview["worksheet_download_allowed"] is downloads
+        assert preview["source_resource"]["id"] in {"stress-guide-fa", "sleep-guide"}
         if preview["video_id"]:
             video = http.get(f"{reviewer_draft}/video", **reviewer)
             assert video.status_code == 200 and video.content[4:8] == b"ftyp"
@@ -248,6 +251,11 @@ def test_reviewed_pack_media_follows_access_and_edition(
 
     assert http.post(publish, **admin).status_code == 409
     approve(downloads=True)
+    withdrawal = ResourceEditorialReview.objects.create(
+        resource_id="stress-guide-fa", withdrawn_at=timezone.now()
+    )
+    assert http.post(publish, **admin).status_code == 409
+    withdrawal.delete()
     assert http.post(publish, **admin).status_code == 204
     assert http.get(f"{reviewer_draft}/audio", **reviewer).status_code == 404
     assert "audio_id" not in http.get("/api/learning-packs", **learner).json()["items"][0]
@@ -273,6 +281,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         assert "audio_id" not in http.get(lesson, **learner).json()
         assert "video_id" not in http.get(lesson, **learner).json()
         assert "arts_topic" not in http.get(lesson, **learner).json()
+        assert "source_resource" not in http.get(lesson, **learner).json()
         assert http.get(url, **learner).status_code == 404
         assert http.get(video_url, **learner).status_code == 404
         assert http.get(worksheet_url, **learner).status_code == 404
@@ -287,6 +296,12 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert http.get(video_url).status_code == 401
     assert http.get(lesson, **learner).json()["video_id"] == "visual-cues-v1"
     assert http.get(lesson, **learner).json()["arts_topic"] == "emotion"
+    assert http.get(lesson, **learner).json()["source_resource"]["id"] == "stress-guide-fa"
+    withdrawal = ResourceEditorialReview.objects.create(
+        resource_id="stress-guide-fa", withdrawn_at=timezone.now()
+    )
+    assert "source_resource" not in http.get(lesson, **learner).json()
+    withdrawal.delete()
     played_video = http.get(video_url, **learner)
     assert played_video.status_code == 200 and played_video.content[4:8] == b"ftyp"
     assert played_video["Content-Type"] == "video/mp4"
@@ -316,6 +331,7 @@ def test_reviewed_pack_media_follows_access_and_edition(
         "video_id": "",
         "worksheet_download_allowed": False,
         "arts_topic": "grief",
+        "source_id": "sleep-guide",
     }
     assert http.put(pack, update, JSON, **admin).status_code == 204
     assert http.post(publish, **admin).status_code == 409
@@ -324,11 +340,13 @@ def test_reviewed_pack_media_follows_access_and_edition(
     assert not http.get(related, **learner).json()["items"]
     if paid:
         assert http.get(lesson, **learner).json()["arts_topic"] == "emotion"
+        assert http.get(lesson, **learner).json()["source_resource"]["id"] == "stress-guide-fa"
         assert http.get(url, **learner).content == played.content
         assert http.get(video_url, **learner).content == played_video.content
         assert http.get(worksheet_url, **learner).content == worksheet.content
     else:
         assert http.get(lesson, **learner).json()["arts_topic"] == "grief"
+        assert http.get(lesson, **learner).json()["source_resource"]["id"] == "sleep-guide"
         assert http.get(url, **learner).status_code == 404
         assert http.get(video_url, **learner).status_code == 404
         assert http.get(f"{access}/video?edition=2", **learner).status_code == 404

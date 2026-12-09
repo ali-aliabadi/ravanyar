@@ -10,7 +10,9 @@ from pydantic import StrictBool
 from core import learning_pack_media, learning_pack_review
 from core.api_marketplace import ListingRevision
 from core.auth import current
+from core.editorial_resources import published_resource
 from core.models import LearningPack
+from core.resources import Resource
 
 router = Router()
 
@@ -42,7 +44,12 @@ class ReviewableDraft(DraftRow):
     audio_id: str = ""
     video_id: str = ""
     arts_topic: str = ""
+    source_resource: Resource | None = None
     review_revision: str
+
+    @staticmethod
+    def resolve_source_resource(pack: LearningPack) -> Resource | None:
+        return published_resource(pack.source_id)
 
 
 class Verdict(ListingRevision):
