@@ -28,10 +28,12 @@ export async function renderMentoringFeedback(view, identity, mentor) {
   async function load() {
     const feedback = await api("GET", path);
     if (!panel.isConnected) return;
+    const reading = materialLink(feedback.material);
     const current = feedback.next_step
       ? h("div", { class: "stack" }, h("p", { role: "status" }, NEXT_STEPS[feedback.next_step]),
         h("time", { datetime: feedback.published_at }, faDateTime(feedback.published_at)),
-        materialLink(feedback.material))
+        reading && h("div", { class: "row" }, reading, !mentor && h("a", { class: "btn ghost small",
+          href: "#planner/new/study" }, "برنامه‌ریزی مرور منبع")))
       : h("p", { class: "muted" }, "هنوز بازخوردی ثبت نشده است.");
     if (!mentor) {
       const choice = h("select", {}, h("option", { value: "" }, "بدون ثبت پیشرفت"),
