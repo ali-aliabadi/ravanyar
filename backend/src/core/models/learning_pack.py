@@ -51,6 +51,8 @@ class LearningPack(models.Model):
     free_access_days = models.PositiveSmallIntegerField(null=True)
     price_rial = models.PositiveBigIntegerField(null=True)
     paid_access_days = models.PositiveSmallIntegerField(null=True)
+    demo_activation_count = models.PositiveBigIntegerField(default=0)
+    demo_activation_subtotal_rial = models.PositiveBigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     published_at = models.DateTimeField(null=True)
     edition = models.PositiveIntegerField(default=0)

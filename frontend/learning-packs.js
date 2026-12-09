@@ -289,10 +289,14 @@ function packControls(pack, page, editor, load) {
       const draft = await api("GET", path);
       if (editor.section.isConnected) editor.edit(pack.id, draft);
     }) }, "ویرایش");
+  const demo = pack.demo_activity;
   return h("div", { class: "stack" }, h("div", { class: "row" },
     chip(published ? "منتشرشده" : "پیش‌نویس", published ? "ok" : ""), edit, publish),
     needsRights && h("small", { class: "muted" }, "برای انتشار، حقوق انتشار را در ویرایش بسته ثبت کنید."),
     needsReview && h("small", { class: "muted" }, "انتشار پس از تأیید بازبین ممکن است."),
+    demo && (pack.price_rial !== null || demo.count > 0) && h("details", {},
+      h("summary", {}, "فعال‌سازی‌های آزمایشی بسته"),
+      h("p", {}, `${fa(demo.count)} فعال‌سازی تازه · جمع قیمت آزمایشی ${fa(demo.subtotal_rial.toLocaleString("fa-IR"))} ریال`)),
     !published && assignmentPanel(path, () => load(page)),
     pack.edition > 0 && editionHistory(path));
 }

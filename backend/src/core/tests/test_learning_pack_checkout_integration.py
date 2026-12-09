@@ -374,6 +374,7 @@ def test_test_purchase_grants_only_its_own_pinned_lesson(
 ) -> None:
     admin, client, other, pack, _ = offer(sign_in)
     browse = "/api/learning-packs"
+    editorial = "/api/admin/learning-packs"
     path = f"{PURCHASES}/test-order"
     quote = {"pack_id": pack, "edition": 1, "expected_amount": PRICE}
 
@@ -383,6 +384,11 @@ def test_test_purchase_grants_only_its_own_pinned_lesson(
     monkeypatch.setattr(zarinpal, "request_payment", network_unexpected)
     monkeypatch.setattr(zarinpal, "verify_payment", network_unexpected)
     with override_settings(TEST_PHONES=frozenset({make_phone(866)})):
+        assert get(editorial, client).status_code == 403
+        assert get(editorial, admin).json()["items"][0]["demo_activity"] == {
+            "count": 0,
+            "subtotal_rial": 0,
+        }
         assert get(browse, client).json()["items"][0]["demo_checkout_available"] is True
         assert get(browse, other).json()["items"][0]["demo_checkout_available"] is False
         assert post(path, client, {"pack_id": pack, "edition": 1}).status_code == 422
@@ -398,6 +404,11 @@ def test_test_purchase_grants_only_its_own_pinned_lesson(
         assert receipt["demo"] is True and receipt["status"] == "granted"
         assert receipt["reference"] is None and receipt["access_until"]
         assert post(path, client, quote).json() == receipt
+        assert get(editorial, admin).json()["items"][0]["demo_activity"] == {
+            "count": 1,
+            "subtotal_rial": PRICE,
+        }
+        assert "demo_activity" not in get(browse, client).json()["items"][0]
         identity = receipt["id"]
         order = f"{PURCHASES}/{identity}"
         assert get(order, other).status_code == 404
@@ -408,6 +419,7 @@ def test_test_purchase_grants_only_its_own_pinned_lesson(
         assert stored.authority_ct is None and stored.authority_index is None
         assert stored.reference_ct is None and stored.reference_index is None
         with override_settings(PRELAUNCH=False):
+            assert get(editorial, admin).json()["items"][0]["demo_activity"] is None
             assert post(path, client, quote).status_code == 409
             assert get(f"{order}/lesson", client).status_code == 404
         with override_settings(TEST_PHONES=frozenset()):

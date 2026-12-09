@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
+from django.conf import settings
 from django.db.models import QuerySet, Value
 from django.http import HttpRequest, HttpResponse
 from ninja import Router, Schema, Status
@@ -98,9 +99,24 @@ class PackSummary(PackOverview, PackId):
         return value
 
 
+class DemoPackActivity(Schema):
+    count: int
+    subtotal_rial: int
+
+
 class EditorialPackSummary(PackSummary):
     rights_basis: learning_packs.RightsBasis
     review_status: str
+    demo_activity: DemoPackActivity | None = None
+
+    @staticmethod
+    def resolve_demo_activity(pack: LearningPack) -> DemoPackActivity | None:
+        if not settings.PRELAUNCH:
+            return None
+        return DemoPackActivity(
+            count=pack.demo_activation_count,
+            subtotal_rial=pack.demo_activation_subtotal_rial,
+        )
 
 
 class EditionOut(Schema):
