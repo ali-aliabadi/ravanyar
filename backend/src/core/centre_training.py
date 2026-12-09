@@ -2,17 +2,20 @@
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time
 from enum import StrEnum
 from typing import Literal, TypedDict
+from uuid import uuid4
 
 from django.db import transaction
 from django.utils import timezone
 
 from core.access import authorize, seal, unseal
+from core.calendar_files import private_event
 from core.crypto import aad
-from core.errors import AccessDeniedError, NotFoundError, OutdatedVersionError
+from core.errors import AccessDeniedError, NotFoundError, OutdatedVersionError, WrongStateError
 from core.models import Account, Purpose, Role
+from core.planner_dates import at_tehran_time, validate_deadline
 
 
 class Module(StrEnum):
@@ -102,6 +105,22 @@ def completion_record(account: Account) -> Record:
     if len(modules) != len(CORE_MODULES):
         raise NotFoundError
     return Record(modules, max(item.completed_at for item in modules))
+
+
+def refresher(account: Account, day: date, at: time) -> str:
+    completion_record(account)
+    validate_deadline(day)
+    start, now = at_tehran_time(day, at), timezone.now()
+    if start <= now:
+        raise WrongStateError
+    return private_event(
+        uid=f"{uuid4()}@reminder.invalid",
+        summary="Personal reminder",
+        product="Personal Calendar",
+        created=now,
+        start=start,
+        reminder_minutes=0,
+    )
 
 
 @transaction.atomic
