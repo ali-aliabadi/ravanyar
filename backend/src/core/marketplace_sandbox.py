@@ -33,6 +33,8 @@ class Receipt:
     dispatched_at: datetime | None = None
     delivered_at: datetime | None = None
     demo: bool = False
+    cancelled_at: datetime | None = None
+    demo_can_cancel: bool = False
 
 
 @dataclass(frozen=True)
@@ -213,6 +215,11 @@ def receipt(
         row.dispatched_at,
         row.delivered_at,
         row.demo,
+        row.cancelled_at,
+        row.demo
+        and row.cancelled_at is None
+        and row.dispatched_at is None
+        and marketplace_orders.demo_enabled(client),
     )
 
 

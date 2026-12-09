@@ -5,6 +5,7 @@ const PATH = "/admin/marketplace-delivery";
 export const DELIVERY = "#marketplace/delivery";
 
 export function deliveryStatus(order) {
+  if (order.cancelled_at) return h("small", {}, `لغو سفارش: ${faDateTime(order.cancelled_at)}`);
   return h("div", { class: "stack" },
     order.dispatched_at
       ? h("small", {}, `ارسال آزمایشی: ${faDateTime(order.dispatched_at)}`)

@@ -177,6 +177,7 @@ def test_marketplace_delivery_is_scoped_and_preserves_progress(
     assert get(queue, admin).json()["items"] == []
     assert advance(admin, "dispatched") == 404
     assert post(f"{receipt}/verify", buyer).json()["status"] == "verified"
+    assert post(f"{receipt}/cancel-test-order", buyer).status_code == 404
     listing = get(queue, admin)
     assert listing["Cache-Control"] == "no-store"
     (item,) = listing.json()["items"]

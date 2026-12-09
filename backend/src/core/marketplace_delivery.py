@@ -54,6 +54,7 @@ def queue(admin: Account) -> QuerySet[CatalogOrderSandboxPayment]:
     require_role(admin, Role.ADMIN)
     return (
         _verified()
+        .filter(cancelled_at__isnull=True)
         .only("id", "verified_at", "dispatched_at", "delivered_at", "demo")
         .order_by("-verified_at", "-id")
     )
@@ -64,7 +65,7 @@ def advance(admin: Account, identity: UUID, stage: Stage) -> None:
     require_role(admin, Role.ADMIN)
     order = (
         _verified()
-        .filter(pk=identity)
+        .filter(pk=identity, cancelled_at__isnull=True)
         .select_for_update(of=("self",))
         .only("dispatched_at", "delivered_at")
         .first()
@@ -81,3 +82,22 @@ def advance(admin: Account, identity: UUID, stage: Stage) -> None:
     if order.delivered_at is None:
         order.delivered_at = max(order.dispatched_at, timezone.now())
         order.save(update_fields=["delivered_at"])
+
+
+@transaction.atomic
+def cancel_demo(client: Account, identity: UUID) -> None:
+    owner = marketplace_orders.lock_owner(client)
+    order = (
+        _verified()
+        .filter(pk=identity, demo=True, draft__client=owner)
+        .select_for_update(of=("self",))
+        .only("cancelled_at", "dispatched_at")
+        .first()
+    )
+    if order is None:
+        raise NotFoundError
+    if not marketplace_orders.demo_enabled(owner) or order.dispatched_at is not None:
+        raise WrongStateError
+    if order.cancelled_at is None:
+        order.cancelled_at = timezone.now()
+        order.save(update_fields=["cancelled_at"])

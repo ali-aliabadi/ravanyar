@@ -114,14 +114,26 @@ export async function renderOrderReceipt(view, identity, { live, enabled, fromGa
     if (!panel.isConnected) return;
     const check = h("button", { class: "btn ghost small", type: "button",
       onclick: (event) => busy(event.currentTarget, () => load(true)) }, "بررسی دوبارهٔ پرداخت");
+    const cancel = !live && result.demo_can_cancel && h("button", {
+      class: "btn danger small", type: "button", onclick: async (event) => {
+        const button = event.currentTarget;
+        if (!await confirmAction("لغو سفارش آزمایشی", "این سفارش از صف ارسال آزمایشی خارج می‌شود.",
+          "لغو سفارش") || !button.isConnected) return;
+        await busy(button, async () => {
+          await api("POST", `${path}/cancel-test-order`);
+          if (panel.isConnected) await load();
+        });
+      },
+    }, "لغو سفارش آزمایشی");
     const status = live ? LIVE_STATUS : SANDBOX_STATUS;
-    const label = result.demo ? "سفارش شبیه‌سازی‌شده ثبت شد"
+    const label = result.cancelled_at ? "سفارش آزمایشی لغو شد"
+      : result.demo ? "سفارش شبیه‌سازی‌شده ثبت شد"
       : result.status === "review" && result.reviewed_at ? status.reviewed : status[result.status];
     panel.replaceChildren(h("p", { role: "status" }, label),
       h("p", {}, `${live ? "مبلغ پرداخت" : "مبلغ آزمایشی"} ${priceLabel(result.amount)}`),
       result.reference && h("p", {}, "شمارهٔ پیگیری ", h("b", { dir: "ltr" }, fa(result.reference))),
       !live && result.status === "verified" && deliveryStatus(result),
-      h("div", { class: "row" }, enabled && result.status === "pending" && check,
+      h("div", { class: "row" }, enabled && result.status === "pending" && check, cancel,
         link(`${BASE}/${encodeURIComponent(result.draft_id)}`, "دیدن پیش‌نویس")));
   }
   await load(enabled && fromGateway);
