@@ -9,6 +9,7 @@ from django.db.models import Count, QuerySet
 from django.utils import timezone
 
 from core import workshop_payment_cancellations, workshops
+from core.access import active_workshop_seats, handout_workshop_seats
 from core.calendar_files import private_event
 from core.errors import NotFoundError, OutdatedVersionError, WorkshopFullError, WrongStateError
 from core.models import Account, Review, Role, Workshop, WorkshopRegistration
@@ -33,6 +34,11 @@ class State(StrEnum):
     WITHDRAWN = "withdrawn"
 
 
+class HistoryView(StrEnum):
+    ACTIVE = "active"
+    ATTENDED = "attended"
+
+
 def state(seat: WorkshopRegistration) -> State:
     if seat.cancelled_at is not None:
         return State.CANCELLED
@@ -48,11 +54,18 @@ def state(seat: WorkshopRegistration) -> State:
     return State.RESERVED
 
 
-def history(owner: Account) -> QuerySet[WorkshopRegistration]:
+def history(owner: Account, view: HistoryView | None = None) -> QuerySet[WorkshopRegistration]:
     require_role(owner, Role.CLIENT)
+    rows = WorkshopRegistration.objects.filter(client=owner, client__is_active=True)
+    if view == HistoryView.ACTIVE:
+        rows = rows.filter(pk__in=active_workshop_seats(owner).values("pk"))
+    elif view == HistoryView.ATTENDED:
+        attended = handout_workshop_seats(owner).filter(
+            attended_at__isnull=False, workshop__end_at__lte=timezone.now()
+        )
+        rows = rows.filter(pk__in=attended.values("pk"))
     return (
-        WorkshopRegistration.objects.filter(client=owner, client__is_active=True)
-        .select_related("workshop__organizer__therapist_profile")
+        rows.select_related("workshop__organizer__therapist_profile")
         .defer(
             "workshop__instructions_ct",
             "workshop__handout_ct",
