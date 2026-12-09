@@ -65,6 +65,12 @@ class BookingHistoryOut(BookingOut):
     changed_at: datetime | None
 
 
+class SlotChangeOut(Schema):
+    start_at: datetime
+    status: BookingStatus
+    changed_at: datetime
+
+
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 Revision = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 ReplyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
@@ -333,6 +339,20 @@ def my_slots(request: HttpRequest) -> list[TherapistSlotOut]:
     slots = list(booking.my_slots(therapist))
     names = booking.client_names(therapist, slots)
     return [_slot_out(s, names) for s in slots]
+
+
+@router.get("/therapist/slots/changes", response=list[SlotChangeOut])
+def slot_changes(request: HttpRequest, response: HttpResponse) -> list[SlotChangeOut]:
+    response["Cache-Control"] = "no-store"
+    return [
+        SlotChangeOut(
+            status=BookingStatus(row.status),
+            start_at=row.slot.start_at,
+            changed_at=row.cancelled_at,
+        )
+        for row in booking.recent_changes(current(request).account)
+        if row.cancelled_at is not None
+    ]
 
 
 @router.post("/therapist/slots", response={201: TherapistSlotOut})

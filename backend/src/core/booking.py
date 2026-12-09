@@ -258,6 +258,24 @@ def my_bookings(client: Account) -> QuerySet[Booking]:
     )
 
 
+def recent_changes(therapist: Account) -> QuerySet[Booking]:
+    require_role(therapist, Role.THERAPIST)
+    now = timezone.now()
+    return (
+        Booking.objects.filter(
+            slot__therapist=therapist,
+            slot__therapist__is_active=True,
+            slot__therapist__therapist_profile__status=Review.APPROVED,
+            status__in=(BookingStatus.CANCELLED, BookingStatus.MOVED),
+            cancelled_at__gt=now - WEEK,
+            cancelled_at__lte=now,
+        )
+        .select_related("slot")
+        .only("status", "cancelled_at", "slot__start_at")
+        .order_by("-cancelled_at", "-id")[:30]
+    )
+
+
 def my_slots(therapist: Account) -> QuerySet[Slot]:
     """Upcoming slots, and ones whose call is still open (SPEC-0005), with their state; a
     withdrawn one shows only if a session was cancelled. Never who booked."""
