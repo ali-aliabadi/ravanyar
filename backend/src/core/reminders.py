@@ -5,6 +5,7 @@ and a log line instead (SPEC-0002). The SMS carries a weekday and a time, nothin
 """
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from datetime import timezone as tz
 from uuid import UUID
@@ -16,6 +17,7 @@ from django.utils import timezone
 
 from core import sms
 from core.access import authorize, read_phone
+from core.booking import CLOSES, OPENS
 from core.errors import NotFoundError, SmsUnavailableError
 from core.models import Account, Booking, BookingStatus, Consent, Document, Purpose, Role
 from core.verification import require_role
@@ -25,6 +27,36 @@ AHEAD = timedelta(hours=24)
 TEHRAN = tz(timedelta(hours=3, minutes=30))
 WEEKDAYS = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه", "شنبه", "یکشنبه")  # Monday first
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AppointmentReminder:
+    booking_id: UUID
+    starts_at: datetime
+    reminds_at: datetime
+    joins_at: datetime
+    closes_at: datetime
+
+
+def next_in_app(client: Account) -> AppointmentReminder | None:
+    require_role(client, Role.CLIENT)
+    next_row = (
+        Booking.objects.filter(
+            client=client,
+            client__is_active=True,
+            status=BookingStatus.BOOKED,
+            slot__therapist__is_active=True,
+            slot__withdrawn_at__isnull=True,
+            slot__start_at__gt=timezone.now() - CLOSES,
+        )
+        .order_by("slot__start_at", "pk")
+        .values_list("pk", "slot__start_at")
+        .first()
+    )
+    if next_row is None:
+        return None
+    identity, start = next_row
+    return AppointmentReminder(identity, start, start - AHEAD, start - OPENS, start + CLOSES)
 
 
 def _due(now: datetime) -> QuerySet[Booking]:
