@@ -5,6 +5,8 @@ log_level: warn  # nothing at warn names a participant's address
 rtc:
   tcp_port: 7881  # media over TCP, for networks that block UDP
   udp_port: 7882  # media over UDP, all calls on one port
+  # Include the SFU's bridge address so its local TURN server can reach it directly.
+  advertise_internal_ip: true
 room:
   auto_create: false
   empty_timeout: 300
@@ -12,3 +14,6 @@ room:
 turn:
   enabled: true
   udp_port: 3478
+  # Only the LiveKit address on the dedicated bridge in compose.yml is an allowed private peer.
+  allow_restricted_peer_cidrs:
+    - 172.30.254.2/32
