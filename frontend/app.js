@@ -347,6 +347,9 @@ async function withdraw(doc, btn) {
 
 const privatePaymentScreen = (hash) => /^#bookings\/(checkout|receipts|pending-payments)(?:\/|$)/.test(hash)
   || hash.startsWith("#payment-reviews/appointments/");
+const privateCareScreen = (hash) => ["#record", "#notes", "#journal", "#journal-shares",
+  "#exercises", "#planner", "#referrals"].includes(hash.split("/")[0])
+  || hash.startsWith("#slots/prepare/");
 
 document.addEventListener("DOMContentLoaded", () => {
   $("signin-introductions").replaceChildren(
@@ -360,12 +363,16 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", leaveJournal);
   window.addEventListener("pagehide", leaveLearningPackMedia);
   window.addEventListener("pagehide", leaveRecordProfile);
+  let clearedCareView = false;
   window.addEventListener("pagehide", () => {
     const hash = location.hash;
-    if (hash.startsWith("#referrals/") || hash.startsWith("#notes/assessment/")
-        || /^#record\/assessments(?:\/|$)/.test(hash)
-        || hash === "#record/sharing"
-        || hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
+    if (privateCareScreen(hash)) {
+      const view = $("screen-view");
+      view.hidden = true;
+      view.replaceChildren();
+      me = null;
+      clearedCareView = true;
+    } else if (hash === "#guide/trusted-contact" || hash.startsWith("#guide/child-centres")
         || hash === "#guide/workplace" || hash === "#workplace"
         || privatePaymentScreen(hash)
         || hash === "#workshops/registrations" || hash.startsWith("#workshops/live/")
@@ -377,10 +384,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    if (clearedCareView || privateCareScreen(location.hash)) {
+      clearedCareView = false;
+      if (store.get("token")) load();
+      else signedOut();
+      return;
+    }
     const tab = location.hash.split("/")[0];
-    if (event.persisted && (["#journal", "#record", "#referrals"].includes(tab)
-        || location.hash.startsWith("#notes/assessment/") || location.hash.startsWith("#slots/prepare/")
-        || ["#bookings", "#notes", "#slots"].some((prefix) => location.hash.startsWith(`${prefix}/support/`))
+    if (["#bookings", "#slots"].some((prefix) => location.hash.startsWith(`${prefix}/support/`))
         || location.hash === "#guide/trusted-contact"
         || location.hash.startsWith("#guide/child-centres")
         || location.hash === "#guide/workplace" || tab === "#workplace"
@@ -390,7 +402,7 @@ document.addEventListener("DOMContentLoaded", () => {
         || location.hash.startsWith("#marketplace/services")
         || location.hash.startsWith("#marketplace/learning-packs/reviews")
         || location.hash.startsWith("#marketplace/learning-packs/purchases")
-        || tab === "#workshops")) route();
+        || tab === "#workshops") route();
   });
   const query = new URLSearchParams(location.search);
   const checkout = query.get("checkout");
