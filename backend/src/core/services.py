@@ -280,7 +280,8 @@ def grant_consent(account: Account, document: Document, version: str) -> None:
 
 def withdraw_consent(account: Account, document: Document) -> None:
     with transaction.atomic():
-        if document in (Document.SESSION_AI, Document.APPOINTMENT_SMS):
+        required = document in settings.CONSENT_VERSIONS
+        if required or document in (Document.SESSION_AI, Document.APPOINTMENT_SMS):
             Account.objects.select_for_update().get(pk=account.pk)
         Consent.objects.filter(account=account, document=document, withdrawn_at=None).update(
             withdrawn_at=timezone.now()
@@ -288,3 +289,5 @@ def withdraw_consent(account: Account, document: Document) -> None:
         if document == Document.SESSION_AI:  # SPEC-0005: stop, and drop what nobody confirmed
             session_consent.withdraw_for_account(account)
             notes.drop_unconfirmed(account)
+        if required:
+            planner.forget_subscription(account)

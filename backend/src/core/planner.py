@@ -15,7 +15,15 @@ from core import care_goals, exercises, mentoring_requests, workshop_agenda
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad, blind_index
 from core.errors import BadDeadlineError, IncompleteError, NotFoundError, WrongStateError
-from core.models import Account, Booking, BookingStatus, PersonalTask, Purpose, Role
+from core.models import (
+    Account,
+    Booking,
+    BookingStatus,
+    PersonalTask,
+    PlannerSubscription,
+    Purpose,
+    Role,
+)
 from core.planner_dates import agenda_bounds, tehran_today, validate_deadline
 from core.verification import require_role
 
@@ -138,6 +146,20 @@ def has_tasks_due_today(owner: Account, *, include_exercises: bool = False) -> b
     if any(not _unseal(grant, owner, task)["complete"] for task in tasks.iterator()):
         return True
     return include_exercises and exercises.has_due(owner, *agenda_bounds(today, days=1))
+
+
+def pending_dates(owner: Account, start: date, end: date) -> set[date]:
+    days = {
+        _day_index(owner, day.isoformat()): day
+        for day in (start + timedelta(days=offset) for offset in range((end - start).days))
+    }
+    tasks = _owned(owner).filter(day_index__in=days).order_by()
+    grant = authorize(owner, owner, Purpose.PLANNER)
+    return {
+        days[task.day_index]
+        for task in tasks.iterator()
+        if task.day_index is not None and not _unseal(grant, owner, task)["complete"]
+    }
 
 
 def _dated_tasks(
@@ -341,5 +363,10 @@ def edit_series(owner: Account, series_id: UUID, title: str, priority: Priority)
     PersonalTask.objects.bulk_update(changed, ["payload_ct"])
 
 
+def forget_subscription(owner: Account) -> None:
+    PlannerSubscription.objects.filter(owner=owner).delete()
+
+
 def forget(owner: Account) -> None:
+    forget_subscription(owner)
     PersonalTask.objects.filter(owner=owner).delete()

@@ -44,7 +44,7 @@ from core.models.learning_pack import (
 )
 from core.models.learning_pack_purchase import LearningPackPurchase, PackPurchaseStatus
 from core.models.mentor_request import MentorRequest, MentorRequestStatus
-from core.models.planner import PersonalTask
+from core.models.planner import PersonalTask, PlannerSubscription
 from core.models.practice import (
     Credential,
     CredentialKind,
@@ -117,6 +117,7 @@ __all__ = [
     "PackPurchaseStatus",
     "Party",
     "PersonalTask",
+    "PlannerSubscription",
     "ProductKind",
     "ProviderListingReport",
     "Purpose",

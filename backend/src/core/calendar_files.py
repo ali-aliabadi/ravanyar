@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 type Frequency = Literal["DAILY", "WEEKLY"]
@@ -11,7 +11,7 @@ type Frequency = Literal["DAILY", "WEEKLY"]
 @dataclass(frozen=True)
 class CalendarSlot:
     uid: str
-    start: datetime
+    start: date
     end: datetime | None = None
 
 
@@ -40,7 +40,7 @@ def private_schedule(
     summary: str,
     created: datetime,
     slots: Iterable[CalendarSlot],
-    reminder_minutes: int,
+    reminder_minutes: int | None = None,
 ) -> str:
     events: list[str] = []
     for slot in slots:
@@ -68,15 +68,22 @@ def _event(
     )
     end_line = (f"DTEND:{_timestamp(slot.end)}",) if slot.end is not None else ()
     rule = (f"RRULE:FREQ={recurrence[0]};COUNT={recurrence[1]}",) if recurrence else ()
+    start = (
+        f"DTSTART:{_timestamp(slot.start)}"
+        if isinstance(slot.start, datetime)
+        else f"DTSTART;VALUE=DATE:{slot.start:%Y%m%d}"
+    )
+    free = () if isinstance(slot.start, datetime) else ("TRANSP:TRANSPARENT",)
     return (
         "BEGIN:VEVENT",
         f"UID:{slot.uid}",
         f"DTSTAMP:{_timestamp(created)}",
-        f"DTSTART:{_timestamp(slot.start)}",
+        start,
         *end_line,
         *rule,
         f"SUMMARY:{summary}",
         "CLASS:PRIVATE",
+        *free,
         *alarm,
         "END:VEVENT",
     )

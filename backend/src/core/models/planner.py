@@ -21,3 +21,14 @@ class PersonalTask(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class PlannerSubscription(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    owner = models.OneToOneField(Account, on_delete=models.CASCADE)
+    password_index = models.CharField(max_length=64, unique=True)
+    version = models.CharField(max_length=32)
+    granted_at = models.DateTimeField()
+
+    def __str__(self) -> str:
+        return str(self.pk)
