@@ -1,6 +1,7 @@
 // SPEC-0005: a booked session's call, on our own LiveKit server. The LiveKit client is
 // vendored (ADR 0007) and loaded only here. Nothing about the call is logged or stored.
 import { api, busy, chip, faDay, faTime, h, toast } from "./lib.js";
+import { technicalReportLink } from "./appointment-support.js";
 import { deviceChecks } from "./device-check.js";
 
 const LIB = "vendor/livekit-client-2.24.1.umd.js";
@@ -126,16 +127,31 @@ export function renderCall(view, identity, backHash, { academic = false, rejoini
   const prepareAgain = () => renderCall(view, identity, backHash, { academic, rejoining: true });
   const join = h("button", { class: "btn primary", type: "button", disabled: !academic }, "ورود به جلسه");
   const timing = academic ? null : appointmentTiming(identity, join, signal);
+  const connectionStatus = h("p", { role: "status", class: "muted", hidden: true });
+  const report = academic ? null : technicalReportLink(identity, backHash);
+  if (report) report.hidden = true;
   join.addEventListener("click", async () => {
     await busy(join, async () => {
+      connectionStatus.hidden = true;
+      if (report) report.hidden = true;
       const devices = { audio: microphone.checked, video: camera.checked };
+      let call;
       try {
-        const call = await api("GET", `${route}/${encodeURIComponent(identity)}/call`);
-        if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices, prepareAgain);
+        call = await api("GET", `${route}/${encodeURIComponent(identity)}/call`);
       } catch (error) {
         if (signal.aborted) return;
         if (timing && error.status === 409) await timing.load();
         throw error;
+      }
+      if (signal.aborted) return;
+      try {
+        await connectCall(view, call, backHash, consent, signal, devices, prepareAgain);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (!connectionStatus.isConnected) throw error;
+        connectionStatus.hidden = false;
+        connectionStatus.textContent = "اتصال به جلسه برقرار نشد. اینترنت را بررسی کنید و دوباره روی «ورود به جلسه» بزنید.";
+        if (report) report.hidden = false;
       }
     });
     timing?.update();
@@ -149,7 +165,8 @@ export function renderCall(view, identity, backHash, { academic = false, rejoini
       deviceChecks(signal),
       h("div", { class: "checks" }, h("label", {}, microphone, "ورود با میکروفون روشن"),
         h("label", {}, camera, "ورود با دوربین روشن")),
-      h("div", { class: "row" }, join, h("a", { class: "btn ghost", href: `#${backHash}` }, "بازگشت"))),
+      connectionStatus,
+      h("div", { class: "row" }, join, report, h("a", { class: "btn ghost", href: `#${backHash}` }, "بازگشت"))),
     consent,
   );
   title.focus({ preventScroll: true });
