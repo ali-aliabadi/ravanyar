@@ -139,13 +139,12 @@ def _owned(owner: Account) -> QuerySet[PersonalTask]:
     return PersonalTask.objects.filter(owner=owner, owner__is_active=True)
 
 
-def has_tasks_due_today(owner: Account, *, include_exercises: bool = False) -> bool:
-    today = tehran_today()
-    tasks = _owned(owner).filter(day_index=_day_index(owner, today.isoformat()))
+def has_tasks_due_on(owner: Account, day: date, *, include_exercises: bool = False) -> bool:
+    tasks = _owned(owner).filter(day_index=_day_index(owner, day.isoformat()))
     grant = authorize(owner, owner, Purpose.PLANNER)
     if any(not _unseal(grant, owner, task)["complete"] for task in tasks.iterator()):
         return True
-    return include_exercises and exercises.has_due(owner, *agenda_bounds(today, days=1))
+    return include_exercises and exercises.has_due(owner, *agenda_bounds(day, days=1))
 
 
 def pending_dates(owner: Account, start: date, end: date) -> set[date]:

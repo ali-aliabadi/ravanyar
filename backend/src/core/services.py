@@ -223,6 +223,7 @@ def delete_account(account: Account) -> None:
             marketplace_sponsor_topic_ct=None,
             centre_training_ct=None,
             service_shortlist_ct=None,
+            planner_reminder_ct=None,
             appointment_sms_hours=24,
             phone_index=None,
             is_active=False,

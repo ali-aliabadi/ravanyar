@@ -20,6 +20,7 @@ from core.api_marketplace_orders import router as marketplace_orders_router
 from core.api_mentoring import router as mentoring_router
 from core.api_planner import CalendarAuthenticationError
 from core.api_planner import router as planner_router
+from core.api_planner_reminders import router as planner_reminders_router
 from core.api_record import router as record_router
 from core.api_referrals import router as referrals_router
 from core.api_resources import router as resources_router
@@ -51,6 +52,7 @@ api.add_router("", exercises_router)
 api.add_router("", checkout_router)
 api.add_router("", resources_router)
 api.add_router("", planner_router)
+api.add_router("", planner_reminders_router)
 api.add_router("", record_router)
 api.add_router("", assessment_instruments_router)
 api.add_router("", referrals_router)
