@@ -6,7 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.utils import timezone
 
-from core.access import JOURNAL_SHARE_VERSION
+from core.access import JOURNAL_SHARE_VERSION, JOURNAL_VOICE_SHARE_VERSION
 from core.models import AccessLog, JournalEntry, JournalShare, Purpose, Review, TherapistProfile
 from core.tests.conftest import bearer, make_phone
 from core.tests.test_call_integration import get, post, session
@@ -91,7 +91,9 @@ def test_share_one_text_entry_then_withdraw(sign_in: Callable[..., str]) -> None
     assert not JournalShare.objects.exists()
 
 
-def test_audio_and_unapproved_therapists_cannot_use_shares(sign_in: Callable[..., str]) -> None:
+def test_text_grants_and_unapproved_therapists_cannot_read_audio(
+    sign_in: Callable[..., str],
+) -> None:
     therapist, owner, booking = session(sign_in, 485, timedelta(hours=-2))
     audio = Client().post(
         f"{JOURNAL}/audio", {"audio": SimpleUploadedFile("test.ogg", OGG)}, **bearer(owner)
@@ -99,7 +101,7 @@ def test_audio_and_unapproved_therapists_cannot_use_shares(sign_in: Callable[...
     assert audio.status_code == 201
     voice_path = f"{JOURNAL}/{audio.json()['id']}/share"
     request = {"booking_id": booking, "version": JOURNAL_SHARE_VERSION}
-    assert get(voice_path, owner).status_code == 404
+    assert get(voice_path, owner).json()["version"] == JOURNAL_VOICE_SHARE_VERSION
     assert post(voice_path, owner, request).status_code == 404
     assert (
         Client()
@@ -122,6 +124,57 @@ def test_audio_and_unapproved_therapists_cannot_use_shares(sign_in: Callable[...
     assert Client().delete("/api/me", **bearer(therapist)).status_code == 204
     assert not JournalShare.objects.exists()
     assert get(f"{JOURNAL}/{entry}", owner).json()["body"] == TEXT
+
+
+def test_time_limited_voice_grant_exposes_only_the_selected_recording(
+    sign_in: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    therapist, owner, booking = session(sign_in, 1872, timedelta(hours=-2))
+    other_therapist = sign_in(make_phone(1874), role="therapist")
+    app = Client()
+    saved = app.post(
+        f"{JOURNAL}/audio",
+        {"audio": SimpleUploadedFile("test.ogg", OGG), "category": "work"},
+        **bearer(owner),
+    )
+    assert saved.status_code == 201
+    entry = f"{JOURNAL}/{saved.json()['id']}"
+    attached = app.put(f"{entry}/audio-text", {"body": TEXT}, "application/json", **bearer(owner))
+    assert attached.status_code == 204
+    share = f"{entry}/share"
+    request = {"booking_id": booking, "version": JOURNAL_VOICE_SHARE_VERSION, "duration_days": 1}
+    no_term = post(share, owner, request | {"duration_days": None})
+    assert no_term.status_code == 422 and not JournalShare.objects.exists()
+    response = post(share, owner, request)
+    assert response.status_code == 201
+    share_id = response.json()["id"]
+    assert post(share, owner, request).json()["id"] == share_id
+    path = f"{RECEIVED}/{share_id}"
+    audio = f"{path}/audio"
+    received = get(RECEIVED, therapist).json()["items"][0]
+    assert received["audio"] is True and "category" not in received and "body" not in received
+    record = get("/api/me/record/sharing", owner).json()["items"][0]
+    assert record["kind"] == "journal_voice" and record["expires_at"] == received["expires_at"]
+    assert get(path, therapist).status_code == 404
+    assert get(audio, other_therapist).status_code == 404
+    assert get(f"{entry}/audio", therapist).status_code == 403
+    played = get(audio, therapist)
+    assert played.content == OGG and played["Content-Type"] == "audio/ogg"
+    assert played["Cache-Control"] == "no-store" and played["X-Content-Type-Options"] == "nosniff"
+    assert AccessLog.objects.filter(purpose=Purpose.JOURNAL_SHARE, decision="allowed").count() == 1
+    assert get(entry, owner).json()["body"] == TEXT
+
+    expires = JournalShare.objects.get(pk=share_id).expires_at
+    assert expires is not None
+    monkeypatch.setattr(timezone, "now", lambda: expires)
+    assert get(audio, therapist).status_code == 404
+    assert get(RECEIVED, therapist).json()["items"] == []
+    renewed = post(share, owner, request).json()["id"]
+    assert renewed != share_id
+    assert get(f"{RECEIVED}/{renewed}/audio", therapist).status_code == 200
+    assert app.delete(f"{share}/{renewed}", **bearer(owner)).status_code == 204
+    assert get(f"{RECEIVED}/{renewed}/audio", therapist).status_code == 404
+    assert get(f"{entry}/audio", owner).content == OGG
 
 
 def test_time_limited_grant_expires_without_removing_journal_entry(

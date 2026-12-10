@@ -270,16 +270,23 @@ def set_audio_text(owner: Account, entry_id: UUID, body: str) -> None:
 
 
 def open_body(grant: Grant, entry: JournalEntry) -> str:
-    if grant.purpose == Purpose.JOURNAL_SHARE and grant.resource != entry.pk:
+    if grant.purpose == Purpose.JOURNAL_SHARE and (
+        grant.resource != entry.pk or entry.audio_format is not None
+    ):
         raise AccessDeniedError
     return unseal(grant, entry.owner, _location(entry.pk, "body"), bytes(entry.body_ct)).decode()
 
 
 def read_audio(owner: Account, entry_id: UUID) -> tuple[str, bytes]:
     entry = _own_entry(owner, entry_id, "body_ct", "category_ct")
+    return open_audio(authorize(owner, entry.owner, Purpose.JOURNAL), entry)
+
+
+def open_audio(grant: Grant, entry: JournalEntry) -> tuple[str, bytes]:
+    if grant.purpose == Purpose.JOURNAL_SHARE and grant.resource != entry.pk:
+        raise AccessDeniedError
     if entry.audio_format is None or entry.audio_ct is None:
         raise NotFoundError
-    grant = authorize(owner, entry.owner, Purpose.JOURNAL)
     return entry.audio_format, unseal(
         grant, entry.owner, _location(entry.pk, "audio"), bytes(entry.audio_ct)
     )

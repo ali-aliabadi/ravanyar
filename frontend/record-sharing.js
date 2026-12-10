@@ -2,7 +2,7 @@ import { api, busy, confirmAction, faDateTime, h } from "./lib.js";
 
 const PAGE_SIZE = 20;
 const KINDS = {
-  journal: "یادداشت ژورنال", referral: "ارجاع تخصصی", referral_goals: "هدف‌های ارجاع",
+  journal: "یادداشت ژورنال", journal_voice: "ضبط صوتی ژورنال", referral: "ارجاع تخصصی", referral_goals: "هدف‌های ارجاع",
   written_opinion: "نظر دوم برای درمانگر فرستنده", session_rating: "امتیاز جلسه",
 };
 
@@ -16,7 +16,7 @@ export async function renderRecordSharing(view) {
   function control(item, page) {
     if (item.kind === "session_rating") return h("a", { class: "btn ghost small",
       href: `#bookings/feedback-share/${encodeURIComponent(item.id)}` }, "مدیریت اشتراک امتیاز");
-    if (item.kind !== "journal") return h("a", { class: "btn ghost small",
+    if (!["journal", "journal_voice"].includes(item.kind)) return h("a", { class: "btn ghost small",
       href: `#referrals/${encodeURIComponent(item.id)}` }, "مدیریت ارجاع");
     const label = "پس گرفتن دسترسی ژورنال";
     const button = h("button", { type: "button", class: "btn ghost small" }, label);

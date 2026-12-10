@@ -45,6 +45,7 @@ from core.models import (
 from core.planner_dates import history_bounds
 
 JOURNAL_SHARE_VERSION = "journal-share-draft-1"
+JOURNAL_VOICE_SHARE_VERSION = "journal-voice-share-1"
 REFERRAL_VERSION = "referral-draft-1"
 SECOND_OPINION_VERSION = "second-opinion-draft-1"
 SECOND_OPINION_QUESTION_VERSION = "opinion-question-draft-1"
@@ -82,15 +83,24 @@ def unexpired_journal_grants() -> QuerySet[JournalShare]:
 
 
 def open_journal_shares() -> QuerySet[JournalShare]:
-    return unexpired_journal_grants().filter(
-        booking__slot__therapist__is_active=True,
-        booking__slot__therapist__role=Role.THERAPIST,
-        booking__slot__therapist__therapist_profile__status=Review.APPROVED,
-        booking__status=BookingStatus.BOOKED,
-        entry__owner=F("booking__client_id"),
-        entry__owner__is_active=True,
-        entry__audio_format=None,
-        version=JOURNAL_SHARE_VERSION,
+    return (
+        unexpired_journal_grants()
+        .filter(
+            booking__slot__therapist__is_active=True,
+            booking__slot__therapist__role=Role.THERAPIST,
+            booking__slot__therapist__therapist_profile__status=Review.APPROVED,
+            booking__status=BookingStatus.BOOKED,
+            entry__owner=F("booking__client_id"),
+            entry__owner__is_active=True,
+        )
+        .filter(
+            Q(entry__audio_format=None, version=JOURNAL_SHARE_VERSION)
+            | Q(
+                entry__audio_format__isnull=False,
+                expires_at__isnull=False,
+                version=JOURNAL_VOICE_SHARE_VERSION,
+            )
+        )
     )
 
 

@@ -247,7 +247,7 @@ async function renderJournal(view) {
       opened.audio_format && voiceTextEditor(path, opened.body, prepareSummary),
       !opened.audio_format && privateTextEditor(path, opened, () => openEntry(entry)),
       relabel,
-      !opened.audio_format && journalShareButton(path, opened.revision),
+      journalShareButton(path, opened.revision, { voice: Boolean(opened.audio_format) }),
       h("div", { class: "row" }, close, remove)));
     detail.hidden = false;
   }
