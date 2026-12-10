@@ -51,6 +51,17 @@ export function authorCredit(resource) {
     : name);
 }
 
+export function resourceProvenance(resource) {
+  return [authorCredit(resource),
+    resource.source_date && h("small", { class: "muted" },
+      resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
+      h("time", { datetime: resource.source_date }, SOURCE_DATE.format(new Date(resource.source_date)))),
+    h("small", { class: "muted" }, resource.editorial_reviewed_at
+      ? ["بازبینی فهرست روان‌یار در ",
+        h("time", { datetime: resource.editorial_reviewed_at }, REVIEW_DATE.format(new Date(resource.editorial_reviewed_at)))]
+      : "برای این نسخه هنوز بازبینی روان‌یار ثبت نشده است.")];
+}
+
 export function sourceCitation(resource) {
   return resource && h("div", { class: "stack" },
     h("div", { class: "row" }, h("strong", {}, "منبع آموزشی"),
@@ -108,7 +119,7 @@ async function renderAssignedResources(view) {
     }) }, complete ? "برداشتن علامت انجام‌شده" : "ثبت به‌عنوان انجام‌شده");
     return h("article", { class: "card stack" }, h("h2", { dir: "auto" }, resource.title),
       h("small", { class: "muted" }, `${resource.publisher}، ${resourceLabels(resource)}`),
-      authorCredit(resource),
+      ...resourceProvenance(resource),
       h("div", { class: "row" }, resourceLink(resource, "باز کردن منبع"), control));
   }, "هنوز منبعی در تمرین‌های شما ثبت نشده است.");
   await load(1);
@@ -251,14 +262,7 @@ async function renderExplore(view) {
     resources.replaceChildren(...matching.map((resource) => h("article", { class: "card stack", "data-resource": resource.id },
       h("div", {}, h("h2", {}, resource.title),
         h("small", { class: "muted" }, [resource.publisher, resourceLabels(resource)].filter(Boolean).join("، "))),
-      authorCredit(resource),
-      resource.source_date && h("small", { class: "muted" },
-        resource.date_kind === "reviewed" ? "بازبینی ناشر در " : "انتشار در ",
-        h("time", { datetime: resource.source_date }, SOURCE_DATE.format(new Date(resource.source_date)))),
-      h("small", { class: "muted" }, resource.editorial_reviewed_at
-        ? ["بازبینی فهرست روان‌یار در ",
-          h("time", { datetime: resource.editorial_reviewed_at }, REVIEW_DATE.format(new Date(resource.editorial_reviewed_at)))]
-        : "برای این نسخه هنوز بازبینی روان‌یار ثبت نشده است."),
+      ...resourceProvenance(resource),
       h("p", { class: "muted" }, resource.description),
       h("div", { class: "row" }, resourceLink(resource, "باز کردن منبع"),
         topic.value === "recommended" && dismissalButton(resource, true)),

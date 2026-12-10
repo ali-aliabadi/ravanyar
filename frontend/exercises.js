@@ -1,6 +1,6 @@
 import { api, busy, chip, confirmAction, faDay, faTime, field, h } from "./lib.js";
 import { calendarReminder } from "./calendar-reminder-download.js";
-import { resourceLink } from "./explore.js";
+import { resourceLabels, resourceLink, resourceProvenance } from "./explore.js";
 import { dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES } from "./planner-dates.js";
 
 const MINE = "/me/exercises";
@@ -123,8 +123,18 @@ async function renderExercises(view, { me }) {
     updateTemplate();
     text.focus();
   });
-  const resource = h("select", {}, h("option", { value: "" }, "بدون منبع پیوست"),
+  const resource = h("select", { name: "resource_id" }, h("option", { value: "" }, "بدون منبع پیوست"),
     catalog.map((item) => h("option", { value: item.id }, item.title)));
+  const preview = h("section", { class: "note stack", hidden: true,
+    "aria-label": "پیش‌نمایش منبع آموزشی", "aria-live": "polite" });
+  function updateResource() {
+    const item = catalog.find(({ id }) => id === resource.value);
+    text.required = !item;
+    preview.hidden = !item;
+    preview.replaceChildren(...(item ? [h("p", { class: "muted" }, `${item.publisher}، ${resourceLabels(item)}`),
+      ...resourceProvenance(item), h("p", {}, item.description),
+      h("div", {}, resourceLink(item, "باز کردن منبع"))] : []));
+  }
   const due = h("select", { name: "due_on" });
   const repeat = h("select", { name: "repeat" },
     h("option", { value: "once" }, "یک‌بار"),
@@ -150,11 +160,11 @@ async function renderExercises(view, { me }) {
   });
   count.addEventListener("input", () => deadlineChoices(due.value));
   deadlineChoices("");
-  resource.addEventListener("change", () => { text.required = !resource.value; });
+  resource.addEventListener("change", updateResource);
   const send = h("button", { class: "btn primary", type: "submit" }, "ارسال تمرین به مراجع");
   const form = h("form", { class: "stack" },
     h("div", { class: "row" }, field("قالب اختیاری تمرین", template), apply), field("متن تمرین", text),
-    field("منبع آموزشی", resource), field("تکرار تمرین", repeat), field("نخستین مهلت انجام (تهران)", due),
+    field("منبع آموزشی", resource), preview, field("تکرار تمرین", repeat), field("نخستین مهلت انجام (تهران)", due),
     countField, h("div", {}, send));
   const choose = () => { path = `${ASSIGNED}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", () => {
@@ -165,7 +175,7 @@ async function renderExercises(view, { me }) {
     resource.value = "";
     repeat.value = "once";
     deadlineChoices("");
-    text.required = true;
+    updateResource();
     list.replaceChildren();
     busy(select, () => loadPage(1));
   });
@@ -190,7 +200,7 @@ async function renderExercises(view, { me }) {
         repeat.value = "once";
         deadlineChoices("");
       }
-      text.required = !resource.value;
+      updateResource();
       await loadPage(1);
     });
   });
