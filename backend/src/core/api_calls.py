@@ -30,6 +30,12 @@ class CallOut(Schema):
     assistant: bool
 
 
+class CallWindowOut(Schema):
+    opens_at: datetime
+    closes_at: datetime
+    server_now: datetime
+
+
 class NoteItemOut(Schema):
     booking_id: UUID
     start_at: datetime
@@ -157,6 +163,12 @@ def join_call(request: HttpRequest, response: HttpResponse, booking_id: UUID) ->
     return CallOut(
         token=call.token, role=call.role, closes_at=call.closes_at, assistant=call.assistant
     )
+
+
+@router.get("/bookings/{booking_id}/call-window", response=CallWindowOut)
+def call_window(request: HttpRequest, response: HttpResponse, booking_id: UUID) -> calls.CallWindow:
+    response["Cache-Control"] = "no-store"
+    return calls.window(current(request).account, booking_id)
 
 
 @router.get("/therapist/notes", response=list[NoteItemOut], exclude_defaults=True)

@@ -1,7 +1,7 @@
 """SPEC-0005: who can join a session's call, and when."""
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -77,6 +77,34 @@ def test_call_waits_for_room_control(
 def test_no_call_outside_window(sign_in: Callable[..., str], starts_in: timedelta) -> None:
     _, client, booking_id = session(sign_in, 802, starts_in)
     assert get(f"/api/bookings/{booking_id}/call", client).status_code == 409
+
+
+def test_call_window_is_private_and_does_not_prepare_a_room(
+    sign_in: Callable[..., str], livekit_rooms: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = timezone.now().replace(microsecond=0)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    therapist, client, booking_id = session(sign_in, 1718, timedelta(minutes=11))
+    outsider = sign_in(make_phone(1720))
+    path = f"/api/bookings/{booking_id}/call-window"
+    opened = get(path, client)
+    assert opened.status_code == 200 and opened["Cache-Control"] == "no-store"
+    window = {field: datetime.fromisoformat(value) for field, value in opened.json().items()}
+    assert window == {
+        "opens_at": now + timedelta(minutes=1),
+        "closes_at": now + timedelta(minutes=71),
+        "server_now": now,
+    }
+    assert get(path, therapist).json() == opened.json()
+    assert get(path, outsider).status_code == 404
+    assert not livekit_rooms and not VideoRoom.objects.exists()
+    join = f"/api/bookings/{booking_id}/call"
+    assert get(join, client).status_code == 409
+    now += timedelta(minutes=1)
+    assert get(join, client).status_code == 200
+    assert livekit_rooms == [UUID(booking_id)]
+    assert post(f"/api/bookings/{booking_id}/cancel", client).status_code == 200
+    assert get(path, therapist).status_code == 409
 
 
 def test_no_call_for_others_or_cancelled(sign_in: Callable[..., str]) -> None:

@@ -201,7 +201,9 @@ function slotItem(s, ctx) {
     s.state === "booked" && s.booking_id && callOpen(s.start_at) && h("button", {
       class: "btn primary small", onclick: () => { location.hash = `slots/call/${s.booking_id}`; },
     }, "ورود به جلسه"),
-    s.state === "booked" && future && !callOpen(s.start_at) && h("small", { class: "muted" }, "ورود از ۱۰ دقیقه پیش از شروع"),
+    s.state === "booked" && s.booking_id && future && !callOpen(s.start_at) && h("a", {
+      class: "btn ghost small", href: `#slots/call/${encodeURIComponent(s.booking_id)}`,
+    }, "تست دوربین و میکروفون"),
     s.state === "booked" && s.booking_id && callOpen(s.start_at) && technicalReportLink(s.booking_id, "slots"),
     s.state === "booked" && s.booking_id && sessionConsentReceiptLink(s.booking_id, "slots"),
     s.state === "booked" && s.booking_id && h("a", { class: "btn ghost small",

@@ -14,7 +14,7 @@ from django.utils import timezone
 from core import notes, rooms
 from core.booking import CLOSES, OPENS, participant
 from core.errors import WrongStateError
-from core.models import Account, BookingStatus
+from core.models import Account, Booking, BookingStatus
 
 
 @dataclass(frozen=True)
@@ -25,17 +25,35 @@ class Call:
     assistant: bool  # both agreed to the AI summary, so the note-taker may join
 
 
-@transaction.atomic
-def join(account: Account, booking_id: UUID) -> Call:
-    booking, role = participant(account, booking_id, lock=True)
-    start, now = booking.slot.start_at, timezone.now()
+@dataclass(frozen=True)
+class CallWindow:
+    opens_at: datetime
+    closes_at: datetime
+    server_now: datetime
+
+
+def _window(booking: Booking) -> CallWindow:
     if (
         booking.status != BookingStatus.BOOKED
         or not booking.client.is_active
         or not booking.slot.therapist.is_active
-        or not start - OPENS <= now < start + CLOSES
     ):
         raise WrongStateError
-    closes = start + CLOSES
+    start = booking.slot.start_at
+    return CallWindow(start - OPENS, start + CLOSES, timezone.now())
+
+
+def window(account: Account, booking_id: UUID) -> CallWindow:
+    booking, _ = participant(account, booking_id)
+    return _window(booking)
+
+
+@transaction.atomic
+def join(account: Account, booking_id: UUID) -> Call:
+    booking, role = participant(account, booking_id, lock=True)
+    timing = _window(booking)
+    if not timing.opens_at <= timing.server_now < timing.closes_at:
+        raise WrongStateError
+    closes = timing.closes_at
     rooms.provision(booking.pk, closes)
     return Call(rooms.token(role, booking.pk, closes), role, closes, notes.assisted(booking))
