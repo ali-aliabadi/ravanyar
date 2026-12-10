@@ -23,6 +23,7 @@ from core.verification import require_role
 
 class Kind(StrEnum):
     JOURNAL = "journal"
+    JOURNAL_VOICE = "journal_voice"
     REFERRAL = "referral"
     REFERRAL_GOALS = "referral_goals"
     WRITTEN_OPINION = "written_opinion"
@@ -78,9 +79,18 @@ def for_client(client: Account, number: int) -> tuple[list[Share], int]:
     authorize(client, client, Purpose.RECORD_TIMELINE)
     treating = "booking__slot__therapist"
     referrals = open_referrals().filter(booking__client=client)
+    shared_journal = open_journal_shares().filter(entry__owner=client)
     journals = _projection(
-        open_journal_shares().filter(entry__owner=client),
+        shared_journal.filter(entry__audio_format__isnull=True),
         Kind.JOURNAL,
+        given_at="given_at",
+        therapist=treating,
+        resource="entry_id",
+        expires=True,
+    )
+    recordings = _projection(
+        shared_journal.filter(entry__audio_format__isnull=False),
+        Kind.JOURNAL_VOICE,
         given_at="given_at",
         therapist=treating,
         resource="entry_id",
@@ -117,7 +127,7 @@ def for_client(client: Account, number: int) -> tuple[list[Share], int]:
         given_at="shared_at",
         therapist=treating,
     )
-    ordered = journals.union(consents, goals, opinions, ratings, all=True).order_by(
+    ordered = journals.union(recordings, consents, goals, opinions, ratings, all=True).order_by(
         "-share_given_at",
         "share_kind",
         "pk",

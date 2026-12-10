@@ -103,6 +103,7 @@ class ReceivedShare(ShareId):
     appointment_at: datetime
     entry_at: datetime
     expires_at: datetime | None
+    audio: bool
 
     @staticmethod
     def resolve_appointment_at(row: JournalShare) -> datetime:
@@ -111,6 +112,10 @@ class ReceivedShare(ShareId):
     @staticmethod
     def resolve_entry_at(row: JournalShare) -> datetime:
         return row.entry.created_at
+
+    @staticmethod
+    def resolve_audio(row: JournalShare) -> bool:
+        return row.entry.audio_format is not None
 
 
 class ReceivedText(Schema):
@@ -250,7 +255,10 @@ def edit_audio_text(
 
 @router.get("/me/journal/{entry_id}/audio")
 def read_audio(request: HttpRequest, entry_id: UUID) -> HttpResponse:
-    media, audio = journal.read_audio(current(request).account, entry_id)
+    return _audio_response(*journal.read_audio(current(request).account, entry_id))
+
+
+def _audio_response(media: str, audio: bytes) -> HttpResponse:
     response = HttpResponse(audio, content_type=media)
     response["Cache-Control"] = "no-store"
     response["Content-Disposition"] = "attachment"
@@ -309,3 +317,8 @@ def received(request: HttpRequest, response: HttpResponse) -> QuerySet[JournalSh
 def received_text(request: HttpRequest, response: HttpResponse, share_id: UUID) -> ReceivedText:
     response["Cache-Control"] = "no-store"
     return ReceivedText(body=journal_sharing.read(current(request).account, share_id))
+
+
+@router.get("/therapist/journal-shares/{share_id}/audio")
+def received_audio(request: HttpRequest, share_id: UUID) -> HttpResponse:
+    return _audio_response(*journal_sharing.read_recording(current(request).account, share_id))

@@ -1,4 +1,4 @@
-"""SPEC-0020: explicitly share one private text entry with a booked therapist."""
+"""Explicitly share one private note or recording with a booked therapist."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -10,13 +10,15 @@ from django.utils import timezone
 
 from core.access import (
     JOURNAL_SHARE_VERSION,
+    JOURNAL_VOICE_SHARE_VERSION,
+    Grant,
     active_journal_shares,
     authorize,
     unexpired_journal_grants,
 )
 from core.booking import SESSION
-from core.errors import NotFoundError, OutdatedVersionError, WrongStateError
-from core.journal import open_body
+from core.errors import IncompleteError, NotFoundError, OutdatedVersionError, WrongStateError
+from core.journal import open_audio, open_body
 from core.models import (
     Account,
     Booking,
@@ -57,6 +59,7 @@ def _recipients(owner: Account) -> QuerySet[Booking]:
         status=BookingStatus.BOOKED,
         slot__start_at__lte=timezone.now() - SESSION,
         slot__therapist__is_active=True,
+        slot__therapist__role=Role.THERAPIST,
         slot__therapist__therapist_profile__status=Review.APPROVED,
     ).select_related("slot__therapist__therapist_profile")
 
@@ -69,28 +72,32 @@ def _recipient(booking: Booking) -> Recipient:
 
 def _entries(owner: Account) -> QuerySet[JournalEntry]:
     require_role(owner, Role.CLIENT)
-    return JournalEntry.objects.filter(owner=owner, owner__is_active=True, audio_format=None).defer(
+    return JournalEntry.objects.filter(owner=owner, owner__is_active=True).defer(
         "body_ct", "audio_ct"
     )
 
 
 def state(owner: Account, entry_id: UUID) -> State:
-    if not _entries(owner).filter(pk=entry_id).exists():
+    entry = _entries(owner).filter(pk=entry_id).first()
+    if entry is None:
         raise NotFoundError
+    version = (
+        JOURNAL_VOICE_SHARE_VERSION if entry.audio_format is not None else JOURNAL_SHARE_VERSION
+    )
     active = (
         unexpired_journal_grants()
-        .filter(entry_id=entry_id)
+        .filter(entry_id=entry_id, version=version)
         .select_related("booking__slot__therapist__therapist_profile")
         .first()
     )
     if active:
         return State(
-            JOURNAL_SHARE_VERSION,
+            version,
             Receipt(active.pk, _recipient(active.booking), active.expires_at),
             [],
         )
     bookings = _recipients(owner).order_by("-slot__start_at", "-id")[:30]
-    return State(JOURNAL_SHARE_VERSION, None, [_recipient(booking) for booking in bookings])
+    return State(version, None, [_recipient(booking) for booking in bookings])
 
 
 @transaction.atomic
@@ -104,8 +111,11 @@ def share(
     revision: UUID | None = None,
 ) -> UUID:
     entries = _entries(owner)
-    if version != JOURNAL_SHARE_VERSION:
+    if version not in (JOURNAL_SHARE_VERSION, JOURNAL_VOICE_SHARE_VERSION):
         raise OutdatedVersionError
+    voice = version == JOURNAL_VOICE_SHARE_VERSION
+    if voice and duration_days is None:
+        raise IncompleteError
     therapist_id = (
         _recipients(owner)
         .filter(pk=booking_id)
@@ -122,7 +132,11 @@ def share(
     )
     if len(locked) != 2 or not _recipients(owner).filter(pk=booking_id).exists():
         raise NotFoundError
-    entry = entries.select_for_update(of=("self",)).filter(pk=entry_id).first()
+    entry = (
+        entries.select_for_update(of=("self",))
+        .filter(pk=entry_id, audio_format__isnull=not voice)
+        .first()
+    )
     if entry is None:
         raise NotFoundError
     if entry.text_revision != revision:
@@ -168,18 +182,27 @@ def received(therapist: Account) -> QuerySet[JournalShare]:
     )
 
 
-@transaction.atomic
-def read(therapist: Account, share_id: UUID) -> str:
+def _read_entry(therapist: Account, share_id: UUID, *, voice: bool) -> tuple[Grant, JournalEntry]:
     require_role(therapist, Role.THERAPIST)
     row = (
         active_journal_shares(therapist)
         .select_for_update(of=("self",))
         .select_related("entry__owner")
-        .defer("entry__audio_ct")
-        .filter(pk=share_id)
+        .defer("entry__body_ct" if voice else "entry__audio_ct", "entry__category_ct")
+        .filter(pk=share_id, entry__audio_format__isnull=not voice)
         .first()
     )
     if row is None:
         raise NotFoundError
     grant = authorize(therapist, row.entry.owner, Purpose.JOURNAL_SHARE, resource=row.entry_id)
-    return open_body(grant, row.entry)
+    return grant, row.entry
+
+
+@transaction.atomic
+def read(therapist: Account, share_id: UUID) -> str:
+    return open_body(*_read_entry(therapist, share_id, voice=False))
+
+
+@transaction.atomic
+def read_recording(therapist: Account, share_id: UUID) -> tuple[str, bytes]:
+    return open_audio(*_read_entry(therapist, share_id, voice=True))

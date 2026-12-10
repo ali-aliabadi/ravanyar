@@ -13,7 +13,7 @@ import { exercisesTab } from "./exercises.js";
 import { exploreTab } from "./explore.js";
 import { guide, INSTALL_GUIDANCE, introduction } from "./guide.js";
 import { journalTab, leaveJournal } from "./journal.js";
-import { journalSharesTab } from "./journal-sharing.js";
+import { journalSharesTab, leaveReceivedJournalShares } from "./journal-sharing.js";
 import { leaveLearningPackMedia } from "./learning-pack-media.js";
 import { plannerTab } from "./planner.js";
 import { leaveRecordProfile } from "./record-profile.js";
@@ -128,6 +128,7 @@ async function route() {
   leaveCall(); // any navigation ends a call; the call screen starts its own again
   leaveWorkshopBroadcast();
   leaveJournal();
+  leaveReceivedJournalShares();
   leaveLearningPackMedia();
   leaveRecordProfile();
   const tab = renderTabs();
@@ -160,6 +161,7 @@ function signedOut() {
   leaveCall();
   leaveWorkshopBroadcast();
   leaveJournal();
+  leaveReceivedJournalShares();
   leaveLearningPackMedia();
   leaveRecordProfile();
   $("screen-view").replaceChildren();
@@ -361,6 +363,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", accountSessions.close);
   window.addEventListener("pagehide", leaveWorkshopBroadcast);
   window.addEventListener("pagehide", leaveJournal);
+  window.addEventListener("pagehide", leaveReceivedJournalShares);
   window.addEventListener("pagehide", leaveLearningPackMedia);
   window.addEventListener("pagehide", leaveRecordProfile);
   let clearedCareView = false;
