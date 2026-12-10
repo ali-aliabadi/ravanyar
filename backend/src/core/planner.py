@@ -131,11 +131,13 @@ def _owned(owner: Account) -> QuerySet[PersonalTask]:
     return PersonalTask.objects.filter(owner=owner, owner__is_active=True)
 
 
-def has_tasks_due_today(owner: Account) -> bool:
-    today = _day_index(owner, tehran_today().isoformat())
-    tasks = _owned(owner).filter(day_index=today)
+def has_tasks_due_today(owner: Account, *, include_exercises: bool = False) -> bool:
+    today = tehran_today()
+    tasks = _owned(owner).filter(day_index=_day_index(owner, today.isoformat()))
     grant = authorize(owner, owner, Purpose.PLANNER)
-    return any(not _unseal(grant, owner, task)["complete"] for task in tasks.iterator())
+    if any(not _unseal(grant, owner, task)["complete"] for task in tasks.iterator()):
+        return True
+    return include_exercises and exercises.has_due(owner, *agenda_bounds(today, days=1))
 
 
 def _dated_tasks(
@@ -190,6 +192,10 @@ def overdue_page(owner: Account, number: int) -> tuple[list[Entry], int]:
 def overdue_exercises(owner: Account) -> list[exercises.Deadline]:
     earliest, start, end = agenda_bounds(tehran_today() - _OVERDUE_DAYS)
     return [item for item in exercises.deadlines(owner, earliest, start, end) if not item.complete]
+
+
+def today_exercises(owner: Account) -> list[exercises.Deadline]:
+    return exercises.deadlines(owner, *agenda_bounds(tehran_today(), days=1))
 
 
 def _set_details(

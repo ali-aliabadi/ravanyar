@@ -25,7 +25,7 @@ function refresh() {
   midnightTimer = setTimeout(refresh, Math.max(1000, midnight - now));
   if (dismissedDay === day) return;
   const request = generation;
-  api("GET", "/me/planner/today-reminder").then(({ due }) => {
+  api("GET", "/me/planner/today-reminder?include_exercises=true").then(({ due }) => {
     if (request !== generation || !due) return;
     panel.replaceChildren(h("div", { class: "row" },
       h("span", {}, "برای امروز کار انجام‌نشده دارید."),
@@ -58,7 +58,7 @@ export function plannerReminderControl() {
     refresh();
   });
   return h("div", { class: "stack" },
-    h("div", { class: "checks" }, h("label", {}, toggle, "یادآور درون برنامه برای کارهای امروز")),
+    h("div", { class: "checks" }, h("label", {}, toggle, "یادآور درون برنامه برای کارها و تمرین‌های امروز")),
     h("p", { id: "planner-reminder-details", class: "muted" },
       "یادآور فقط در همین صفحهٔ مرورگر و تا زمان خروج از حساب یا بارگذاری دوباره فعال است."));
 }

@@ -245,16 +245,33 @@ def client_resources(client: Account, number: int) -> tuple[list[AssignedResourc
     return items, count
 
 
+def _recent_assignments(
+    client: Account, earliest_assignment: datetime, end: datetime
+) -> QuerySet[Exercise]:
+    require_role(client, Role.CLIENT)
+    return Exercise.objects.filter(
+        booking__client=client,
+        created_at__gte=earliest_assignment,
+        created_at__lt=end,
+    ).only("id", "payload_ct")
+
+
+def has_due(client: Account, earliest_assignment: datetime, start: datetime, end: datetime) -> bool:
+    assignments = _recent_assignments(client, earliest_assignment, end)
+    grant = authorize(client, client, Purpose.EXERCISE)
+    day = start.date().isoformat()
+    for entry in assignments.iterator():
+        payload = _payload(grant, client, entry)
+        if not payload["complete"] and payload.get("due_on") == day:
+            return True
+    return False
+
+
 def deadlines(
     client: Account, earliest_assignment: datetime, start: datetime, end: datetime
 ) -> list[Deadline]:
-    require_role(client, Role.CLIENT)
     exercises = list(
-        Exercise.objects.filter(
-            booking__client=client,
-            created_at__gte=earliest_assignment,
-            created_at__lt=end,
-        ).order_by("created_at", "id")
+        _recent_assignments(client, earliest_assignment, end).order_by("created_at", "id")
     )
     if not exercises:
         return []
