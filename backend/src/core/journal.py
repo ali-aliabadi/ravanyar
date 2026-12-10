@@ -105,13 +105,14 @@ def _audio_format(audio: bytes) -> JournalAudioFormat:
 
 
 @transaction.atomic
-def create_audio(owner: Account, audio: bytes) -> JournalEntry:
+def create_audio(owner: Account, audio: bytes, category: Category | None = None) -> JournalEntry:
     if not voice_uploads(owner):
         raise AccessDeniedError
     entry = _new_entry(owner)
     entry.audio_format = _audio_format(audio)
     entry.body_ct = seal(entry.owner, _location(entry.pk, "body"), b"")
     entry.audio_ct = seal(entry.owner, _location(entry.pk, "audio"), audio)
+    _apply_category(entry, category)
     entry.save(force_insert=True)
     return entry
 

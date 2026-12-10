@@ -1,10 +1,10 @@
-import { api, busy, h } from "./lib.js";
+import { api, busy, field, h } from "./lib.js";
 
 const DURATION_MS = 120000;
 const AUDIO_LIMIT = 2 * 1024 * 1024;
 const FORMATS = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"];
 
-export function voiceComposer(onSaved) {
+export function voiceComposer(onSaved, category) {
   const canSave = typeof onSaved === "function";
   const mimeType = FORMATS.find((format) => window.MediaRecorder?.isTypeSupported?.(format));
   const status = h("p", { class: "muted", role: "status" }, canSave
@@ -18,6 +18,7 @@ export function voiceComposer(onSaved) {
   const preview = h("audio", { class: "journal-audio", controls: true, "aria-label": "پیش‌نمایش یادداشت صوتی" });
   const draft = h("div", { class: "stack", hidden: true }, preview,
     localFile && h("small", { class: "muted" }, "با دریافت فایل، یک نسخهٔ صوتی روی این دستگاه ذخیره می‌شود."),
+    category && field("دستهٔ خصوصی (اختیاری)", category),
     h("div", { class: "row" }, save, localFile, discard));
   const panel = h("section", { class: "card stack" }, h("h2", {}, canSave ? "یادداشت صوتی" : "پیش‌نمایش ضبط صدا"), status,
     h("div", { class: "row" }, start, stop), draft);
@@ -35,6 +36,7 @@ export function voiceComposer(onSaved) {
     preview.removeAttribute("src");
     preview.load();
     if (localFile) localFile.removeAttribute("href");
+    if (category) category.value = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = undefined;
     draft.hidden = true;
@@ -117,7 +119,9 @@ export function voiceComposer(onSaved) {
     if (!clip) return;
     const form = new FormData();
     form.append("audio", clip, clip.type === "audio/ogg" ? "memo.ogg" : "memo.webm");
+    if (category?.value) form.append("category", category.value);
     discard.disabled = true;
+    if (category) category.disabled = true;
     try {
       await api("POST", "/me/journal/audio", form);
       if (!active) return;
@@ -126,6 +130,7 @@ export function voiceComposer(onSaved) {
       await onSaved();
     } finally {
       discard.disabled = false;
+      if (category) category.disabled = false;
     }
   }));
 

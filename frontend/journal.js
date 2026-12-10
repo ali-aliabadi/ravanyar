@@ -328,7 +328,7 @@ async function renderJournal(view) {
     mood.panel, form, calendarReminder(), activityPanel(openCategory), panel);
   const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
     if (!active || !panel.isConnected || (!availability?.enabled && !availability?.preview)) return;
-    voice = voiceComposer(availability.enabled ? showLatest : null);
+    voice = availability.enabled ? voiceComposer(showLatest, categorySelect("بدون دسته")) : voiceComposer();
     panel.before(voice.panel);
   });
   await Promise.all([showPage(1), addVoice]);
