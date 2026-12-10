@@ -52,6 +52,10 @@ class ProfileOut(ProfileIn):
     credentials: list[CredentialOut]
 
 
+class OwnProfileOut(ProfileOut):
+    missing_for_review: list[verification.ReviewRequirement]
+
+
 class DecisionIn(Schema):
     approve: bool
     reason: RejectReason | None = None
@@ -90,18 +94,31 @@ def _out(profile: TherapistProfile) -> ProfileOut:
     )
 
 
-@router.get("/therapist/profile", response=ProfileOut)
-def get_profile(request: HttpRequest) -> ProfileOut:
-    return _out(verification.own_profile(current(request).account))
+def _own_out(profile: TherapistProfile) -> OwnProfileOut:
+    details = _out(profile)
+    has_license = any(
+        credential.kind == CredentialKind.LICENSE for credential in details.credentials
+    )
+    return OwnProfileOut(
+        **details.model_dump(),
+        missing_for_review=verification.missing_requirements(profile, has_license=has_license),
+    )
 
 
-@router.put("/therapist/profile", response=ProfileOut)
-def put_profile(request: HttpRequest, payload: ProfileIn) -> ProfileOut:
+@router.get("/therapist/profile", response=OwnProfileOut)
+def get_profile(request: HttpRequest, response: HttpResponse) -> OwnProfileOut:
+    response["Cache-Control"] = "no-store"
+    return _own_out(verification.own_profile(current(request).account))
+
+
+@router.put("/therapist/profile", response=OwnProfileOut)
+def put_profile(request: HttpRequest, response: HttpResponse, payload: ProfileIn) -> OwnProfileOut:
+    response["Cache-Control"] = "no-store"
     account = current(request).account
     changes = payload.model_dump()
     if "experience_years" not in payload.model_fields_set:
         changes.pop("experience_years")
-    return _out(verification.update_profile(account, changes))
+    return _own_out(verification.update_profile(account, changes))
 
 
 @router.post("/therapist/credentials", response={201: CredentialOut})
@@ -118,9 +135,10 @@ def delete_credential(request: HttpRequest, credential_id: UUID) -> Status[None]
     return Status(204, None)
 
 
-@router.post("/therapist/submit", response=ProfileOut)
-def submit(request: HttpRequest) -> ProfileOut:
-    return _out(verification.submit(current(request).account))
+@router.post("/therapist/submit", response=OwnProfileOut)
+def submit(request: HttpRequest, response: HttpResponse) -> OwnProfileOut:
+    response["Cache-Control"] = "no-store"
+    return _own_out(verification.submit(current(request).account))
 
 
 @router.get("/credentials/{credential_id}")
