@@ -14,6 +14,7 @@ router = Router()
 
 class Topics(Schema):
     topics: Annotated[list[Topic], Field(max_length=len(Topic))]
+    reviewed_only: StrictBool = False
 
 
 class Progress(Schema):
@@ -88,16 +89,17 @@ def restore(request: HttpRequest, identity: ResourceId, payload: EditorReviewIn)
     return Status(204, None)
 
 
-@router.get("/me/explore-preferences", response=Topics)
+@router.get("/me/explore-preferences", response=Topics, exclude_defaults=True)
 def own_topics(request: HttpRequest, response: HttpResponse) -> Topics:
     response["Cache-Control"] = "no-store"
-    return Topics(topics=resources.topics(current(request).account))
+    return Topics.model_validate(resources.preferences(current(request).account))
 
 
 @router.put("/me/explore-preferences", response={204: None})
 def set_topics(request: HttpRequest, response: HttpResponse, payload: Topics) -> Status[None]:
     response["Cache-Control"] = "no-store"
-    resources.set_topics(current(request).account, payload.topics)
+    reviewed_only = payload.reviewed_only if "reviewed_only" in payload.model_fields_set else None
+    resources.set_preferences(current(request).account, payload.topics, reviewed_only)
     return Status(204, None)
 
 

@@ -218,13 +218,22 @@ def _dismissal_location(client: Account) -> bytes:
     return aad("core_account", "explore_dismissals", client.pk)
 
 
-def topics(client: Account) -> list[Topic]:
+@dataclass(frozen=True)
+class Preferences:
+    topics: list[Topic]
+    reviewed_only: bool = False
+
+
+def preferences(client: Account) -> Preferences:
     require_role(client, Role.CLIENT)
     if client.explore_topics_ct is None:
-        return []
+        return Preferences([])
     grant = authorize(client, client, Purpose.EXPLORE)
     raw = unseal(grant, client, _location(client), bytes(client.explore_topics_ct))
-    return [Topic(value) for value in json.loads(raw)]
+    saved = json.loads(raw)
+    if isinstance(saved, list):
+        return Preferences([Topic(value) for value in saved])
+    return Preferences([Topic(value) for value in saved["topics"]], saved["reviewed_only"])
 
 
 def _lock_client(client: Account) -> Account:
@@ -236,15 +245,17 @@ def _lock_client(client: Account) -> Account:
 
 
 @transaction.atomic
-def set_topics(client: Account, preferences: list[Topic]) -> None:
+def set_preferences(client: Account, topics: list[Topic], reviewed_only: bool | None) -> None:
     owner = _lock_client(client)
-    selected = sorted(set(preferences))
-    owner.explore_topics_ct = (
-        seal(owner, _location(owner), json.dumps(selected).encode()) if selected else None
-    )
+    selected = sorted(set(topics))
     if selected:
+        if reviewed_only is None:
+            reviewed_only = preferences(owner).reviewed_only
+        stored = {"topics": selected, "reviewed_only": True} if reviewed_only else selected
+        owner.explore_topics_ct = seal(owner, _location(owner), json.dumps(stored).encode())
         owner.save(update_fields=["explore_topics_ct"])
     else:
+        owner.explore_topics_ct = None
         owner.explore_dismissals_ct = None
         owner.save(update_fields=["explore_topics_ct", "explore_dismissals_ct"])
 
@@ -262,7 +273,7 @@ def dismissals(client: Account) -> list[ResourceId]:
 @transaction.atomic
 def set_dismissal(client: Account, identity: ResourceId, dismiss: bool) -> None:
     owner = _lock_client(client)
-    if dismiss and CATALOG[identity].topic not in topics(owner):
+    if dismiss and CATALOG[identity].topic not in preferences(owner).topics:
         raise WrongStateError
     current = set(dismissals(owner))
     if dismiss:

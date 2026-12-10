@@ -149,9 +149,11 @@ async function renderExplore(view) {
     const checkbox = h("input", { type: "checkbox", value });
     return { checkbox, label: h("label", {}, checkbox, label) };
   });
+  const reviewed = h("input", { type: "checkbox" });
   const inputs = h("fieldset", { class: "stack explore-topics", disabled: true },
     h("legend", {}, "موضوع‌های پیشنهادی"),
-    h("div", { class: "checks" }, choices.map((choice) => choice.label)));
+    h("div", { class: "checks" }, choices.map((choice) => choice.label)),
+    h("div", { class: "checks" }, h("label", {}, reviewed, "فقط منابع بازبینی‌شدهٔ روان‌یار در پیشنهادها")));
   const save = h("button", { class: "btn primary small", type: "submit", disabled: true }, "ذخیرهٔ موضوع‌ها");
   const clear = h("button", { class: "btn ghost small", type: "button", hidden: true }, "خاموش کردن پیشنهادها");
   const form = h("form", { class: "stack" }, inputs, h("div", { class: "row" }, save, clear));
@@ -178,6 +180,7 @@ async function renderExplore(view) {
   if (questions) preferences.before(questions);
   inputs.disabled = save.disabled = false;
   let saved = new Set(settings.topics);
+  let reviewedOnly = Boolean(settings.reviewed_only);
   const hidden = new Set(dismissed);
   const progress = new Map(Object.entries(reading?.items ?? {}));
   const updating = new Set();
@@ -252,7 +255,9 @@ async function renderExplore(view) {
       if (completion.value !== "all" && (completion.value === "completed") !== progress.has(resource.id)) {
         return false;
       }
-      if (topic.value === "recommended") return saved.has(resource.topic) && !hidden.has(resource.id);
+      if (topic.value === "recommended") {
+        return saved.has(resource.topic) && !hidden.has(resource.id) && (!reviewedOnly || resource.editorial_reviewed_at);
+      }
       return topic.value === "all" || resource.topic === topic.value;
     });
     if (!matching.length) {
@@ -271,6 +276,7 @@ async function renderExplore(view) {
 
   function applyPreferences() {
     for (const { checkbox } of choices) checkbox.checked = saved.has(checkbox.value);
+    reviewed.checked = reviewedOnly;
     clear.hidden = !saved.size;
     if (saved.size) {
       topic.prepend(recommended);
@@ -282,12 +288,14 @@ async function renderExplore(view) {
     filter();
   }
 
-  async function persist(topics) {
+  async function persist(topics, selectedReview) {
     inputs.disabled = save.disabled = clear.disabled = true;
     try {
-      await api("PUT", PREFERENCES, { topics });
+      const reviewed_only = Boolean(topics.length && selectedReview);
+      await api("PUT", PREFERENCES, { topics, reviewed_only });
       if (!form.isConnected) return;
       saved = new Set(topics);
+      reviewedOnly = reviewed_only;
       if (!saved.size) hidden.clear();
       renderHidden();
       applyPreferences();
@@ -302,9 +310,9 @@ async function renderExplore(view) {
   }
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    busy(save, () => persist(choices.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value)));
+    busy(save, () => persist(choices.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value), reviewed.checked));
   });
-  clear.addEventListener("click", () => busy(clear, () => persist([])));
+  clear.addEventListener("click", () => busy(clear, () => persist([], false)));
   renderHidden();
   applyPreferences();
 }

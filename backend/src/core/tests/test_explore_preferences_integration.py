@@ -43,6 +43,37 @@ def test_explore_topics_are_explicit_private_and_clearable(sign_in: Callable[...
     assert account.explore_topics_ct is None and account.wrapped_key is None
 
 
+def test_reviewed_only_preference_is_private_and_compatible_with_old_clients(
+    sign_in: Callable[..., str],
+) -> None:
+    phone = make_phone(911)
+    owner = bearer(sign_in(phone))
+    other = bearer(sign_in(make_phone(912)))
+    therapist = bearer(sign_in(make_phone(913), role="therapist"))
+    app = Client()
+    topics = {"topics": ["stress"]}
+    reviewed = topics | {"reviewed_only": True}
+
+    assert app.put(PATH, topics, JSON, **owner).status_code == 204
+    assert app.get(PATH, **owner).json() == topics
+    assert app.put(PATH, topics | {"reviewed_only": "true"}, JSON, **owner).status_code == 422
+    assert app.put(PATH, reviewed, JSON, **therapist).status_code == 403
+    assert app.put(PATH, reviewed, JSON, **owner).status_code == 204
+    response = app.get(PATH, **owner)
+    assert response.json() == reviewed and response["Cache-Control"] == "no-store"
+    assert app.get(PATH, **other).json() == {"topics": []}
+    account = Account.objects.get(phone_index=blind_index(phone))
+    assert account.explore_topics_ct is not None
+    assert b"reviewed_only" not in bytes(account.explore_topics_ct)
+
+    assert app.put(PATH, {"topics": ["sleep"]}, JSON, **owner).status_code == 204
+    assert app.get(PATH, **owner).json() == {"topics": ["sleep"], "reviewed_only": True}
+    assert app.put(PATH, {"topics": []}, JSON, **owner).status_code == 204
+    assert app.get(PATH, **owner).json() == {"topics": []}
+    account.refresh_from_db()
+    assert account.explore_topics_ct is None
+
+
 def test_explore_dismissals_are_reversible_and_clear_with_preferences(
     sign_in: Callable[..., str],
 ) -> None:
