@@ -5,7 +5,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse
-from ninja import File, Router, Schema, Status
+from ninja import File, Form, Router, Schema, Status
 from ninja.files import UploadedFile
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StringConstraints, model_validator
@@ -150,10 +150,15 @@ def create(request: HttpRequest, response: HttpResponse, payload: EntryIn) -> St
 
 @router.post("/me/journal/audio", response={201: EntryDate})
 def create_audio(
-    request: HttpRequest, response: HttpResponse, audio: File[UploadedFile]
+    request: HttpRequest,
+    response: HttpResponse,
+    audio: File[UploadedFile],
+    category: Form[journal.Category | None] = None,
 ) -> Status[EntryDate]:
     response["Cache-Control"] = "no-store"
-    entry = journal.create_audio(current(request).account, audio.read(journal.AUDIO_LIMIT + 1))
+    entry = journal.create_audio(
+        current(request).account, audio.read(journal.AUDIO_LIMIT + 1), category
+    )
     return Status(201, EntryDate.model_validate(entry, from_attributes=True))
 
 

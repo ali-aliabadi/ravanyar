@@ -52,6 +52,37 @@ def test_voice_journal_rejects_unknown_and_oversized_media(sign_in: Callable[...
     assert not JournalEntry.objects.exists()
 
 
+def test_voice_upload_saves_an_optional_owner_scoped_category(
+    sign_in: Callable[..., str],
+) -> None:
+    app = Client()
+    owner = bearer(sign_in(make_phone(89)))
+    other = bearer(sign_in(make_phone(90)))
+    bad = app.post(
+        AP, {"audio": SimpleUploadedFile("memo.ogg", OGG), "category": "invalid"}, **owner
+    )
+    assert bad.status_code == 422 and not JournalEntry.objects.exists()
+    saved = app.post(
+        AP, {"audio": SimpleUploadedFile("memo.ogg", OGG), "category": "sleep"}, **owner
+    )
+    assert saved.status_code == 201 and saved["Cache-Control"] == "no-store"
+    identity = saved.json()["id"]
+    row = JournalEntry.objects.get(pk=identity)
+    assert row.category_ct is not None and b"sleep" not in bytes(row.category_ct)
+    assert row.category_index is not None and row.category_index != "sleep"
+    detail = f"/api/me/journal/{identity}"
+    assert app.get(detail, **owner).json()["category"] == "sleep"
+    assert app.get(detail, **other).status_code == 404
+    browse = "/api/me/journal/browse"
+    for who, category, expected in (
+        (owner, "sleep", [identity]),
+        (owner, "work", []),
+        (other, "sleep", []),
+    ):
+        response = app.post(browse, {"category": category}, "application/json", **who)
+        assert [item["id"] for item in response.json()["items"]] == expected
+
+
 def test_account_deletion_removes_voice_journal(sign_in: Callable[..., str]) -> None:
     app, owner = Client(), bearer(sign_in(make_phone(85)))
     created = app.post(AP, {"audio": SimpleUploadedFile("memo.ogg", OGG)}, **owner)
