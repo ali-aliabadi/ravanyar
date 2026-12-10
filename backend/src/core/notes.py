@@ -45,6 +45,7 @@ class NoteContents:
     follow_up: str | None = None
     demo: bool = False
     treatment_plan: str | None = None
+    draft_follow_up: str | None = None
 
 
 def _where(booking_id: UUID, column: str) -> bytes:
@@ -116,14 +117,22 @@ def _summary(note: SessionNote, grant_actor: Account) -> str:
     return unseal(grant, client, _where(note.pk, "summary"), bytes(note.summary_ct)).decode()
 
 
-def _confirmed_section(
+def _read_section(
     note: SessionNote, actor: Account, column: str, ciphertext: bytes | memoryview | None
 ) -> str | None:
-    if ciphertext is None or note.status != NoteStatus.CONFIRMED:
+    if ciphertext is None:
         return None
     client = note.booking.client
     grant = authorize(actor, client, Purpose.SESSION_NOTE)
     return unseal(grant, client, _where(note.pk, column), bytes(ciphertext)).decode()
+
+
+def _confirmed_section(
+    note: SessionNote, actor: Account, column: str, ciphertext: bytes | memoryview | None
+) -> str | None:
+    if note.status != NoteStatus.CONFIRMED:
+        return None
+    return _read_section(note, actor, column, ciphertext)
 
 
 def confirmed_follow_up(note: SessionNote, actor: Account) -> str | None:
@@ -139,15 +148,21 @@ def transcript_for_summary(booking_id: UUID) -> str:
     return _transcript(note, note.booking.client)
 
 
-def draft(booking_id: UUID, summary: str) -> None:
+def draft(booking_id: UUID, summary: str, *, draft_follow_up: str | None = None) -> None:
     note = SessionNote.objects.select_related("booking__client").filter(
         pk=booking_id, status=NoteStatus.LISTENING
     )
     found = note.first()
     if found is None:
         return
+    owner = found.booking.client
     note.update(
-        summary_ct=seal(found.booking.client, _where(booking_id, "summary"), summary.encode()),
+        summary_ct=seal(owner, _where(booking_id, "summary"), summary.encode()),
+        draft_follow_up_ct=seal(
+            owner, _where(booking_id, "draft_follow_up"), draft_follow_up.encode()
+        )
+        if draft_follow_up
+        else None,
         status=NoteStatus.DRAFTED,
         drafted_at=timezone.now(),
     )
@@ -168,7 +183,14 @@ def list_for_therapist(therapist: Account) -> QuerySet[SessionNote]:
     return (
         _therapists(therapist)
         .filter(status__in=VISIBLE_NOTES)
-        .defer("transcript_ct", "summary_ct", "follow_up_ct", "treatment_plan_ct", "themes_ct")
+        .defer(
+            "transcript_ct",
+            "summary_ct",
+            "draft_follow_up_ct",
+            "follow_up_ct",
+            "treatment_plan_ct",
+            "themes_ct",
+        )
         .order_by("-booking__slot__start_at")
     )
 
@@ -186,6 +208,9 @@ def for_therapist(therapist: Account, booking_id: UUID) -> NoteContents:
         treatment_plan=_confirmed_section(
             note, therapist, "treatment_plan", note.treatment_plan_ct
         ),
+        draft_follow_up=_read_section(note, therapist, "draft_follow_up", note.draft_follow_up_ct)
+        if note.status == NoteStatus.DRAFTED
+        else None,
     )
 
 
@@ -217,8 +242,9 @@ def _confirm_summary(
     previous = note.confirmed_at if note.status == NoteStatus.CONFIRMED else None
     note.summary_ct = seal(client, _where(note.pk, "summary"), summary.encode())
     note.transcript_ct = []
+    note.draft_follow_up_ct = None
     note.status, note.confirmed_at = NoteStatus.CONFIRMED, timezone.now()
-    fields = ["summary_ct", "transcript_ct", "status", "confirmed_at", "demo"]
+    fields = ["summary_ct", "transcript_ct", "draft_follow_up_ct", "status", "confirmed_at", "demo"]
     if follow_up is not None:
         note.follow_up_ct = (
             seal(client, _where(note.pk, "follow_up"), follow_up.encode()) if follow_up else None
@@ -305,9 +331,10 @@ def create_demo(therapist: Account, identity: UUID) -> None:
     if not demo_eligible(booking):
         raise WrongStateError
     summary = "نمونهٔ ساختگی: مراجع و درمانگر برای هفتهٔ آینده یک زمان کوتاه برای تمرین تعیین کردند."
+    quote = "جلسهٔ بعد دربارهٔ زمانی که برای تمرین پیدا کردید صحبت می‌کنیم."
     transcript = (
         "[00:00:03] مراجع نمونه: می‌خواهم تمرین را در زمانی کوتاه شروع کنم.\n"
-        "[00:00:08] درمانگر نمونه: بیایید یک زمان مناسب برای این هفته پیدا کنیم."
+        f"[00:00:08] درمانگر نمونه: {quote}"
     )
     _, created = SessionNote.objects.get_or_create(
         booking=booking,
@@ -316,6 +343,7 @@ def create_demo(therapist: Account, identity: UUID) -> None:
             "drafted_at": timezone.now(),
             "demo": True,
             "summary_ct": seal(client, _where(identity, "summary"), summary.encode()),
+            "draft_follow_up_ct": seal(client, _where(identity, "draft_follow_up"), quote.encode()),
             "transcript_ct": [seal(client, _where(identity, "transcript"), transcript.encode())],
         },
     )
@@ -335,8 +363,11 @@ def discard(therapist: Account, booking_id: UUID) -> None:
     note.status = NoteStatus.DISCARDED
     note.summary_ct = None
     note.transcript_ct = []
+    note.draft_follow_up_ct = None
     note.drafted_at = None
-    note.save(update_fields=["status", "summary_ct", "transcript_ct", "drafted_at"])
+    note.save(
+        update_fields=["status", "summary_ct", "transcript_ct", "draft_follow_up_ct", "drafted_at"]
+    )
 
 
 def for_client(client: Account, booking_id: UUID) -> NoteContents:
@@ -360,7 +391,9 @@ def for_client(client: Account, booking_id: UUID) -> NoteContents:
 def confirmed_for_referral(therapist: Account, booking_id: UUID) -> str:
     note = (
         _therapists(therapist)
-        .defer("transcript_ct", "follow_up_ct", "treatment_plan_ct", "themes_ct")
+        .defer(
+            "transcript_ct", "draft_follow_up_ct", "follow_up_ct", "treatment_plan_ct", "themes_ct"
+        )
         .filter(pk=booking_id, status=NoteStatus.CONFIRMED, demo=False)
         .first()
     )

@@ -36,7 +36,9 @@ class Recurrence:
 def _confirmed() -> QuerySet[SessionNote]:
     return (
         SessionNote.objects.select_related("booking__client")
-        .defer("transcript_ct", "summary_ct", "follow_up_ct", "treatment_plan_ct")
+        .defer(
+            "transcript_ct", "summary_ct", "draft_follow_up_ct", "follow_up_ct", "treatment_plan_ct"
+        )
         .filter(status=NoteStatus.CONFIRMED, booking__client__is_active=True)
     )
 

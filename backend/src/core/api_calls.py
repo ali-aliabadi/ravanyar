@@ -42,6 +42,7 @@ class NoteOut(Schema):
     summary: str
     transcript: str  # the therapist's only, and only until they confirm
     follow_up: str | None = None
+    draft_follow_up: str | None = None
     treatment_plan: str | None = None
     demo: bool = False
 
