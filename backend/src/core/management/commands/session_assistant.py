@@ -33,19 +33,35 @@ async def _hear(booking_id: UUID, speaker: str, pcm: bytes, offset: int) -> bool
 
 async def listen(booking_id: UUID, closes: datetime) -> None:
     await asyncio.to_thread(notes.start, booking_id)
+    if not await asyncio.to_thread(assistant.allowed, booking_id):
+        return
     room = rtc.Room()
     began = time.monotonic()
     pending: dict[str, tuple[int, bytearray]] = {}  # speaker -> (offset, pcm)
     stop = asyncio.Event()
     captures: list[asyncio.Task[None]] = []
+    transcriptions: set[asyncio.Task[bool]] = set()
 
     async def capture(track: rtc.Track, speaker: str) -> None:
-        async for event in rtc.AudioStream(track, sample_rate=assistant.RATE, num_channels=1):
-            offset, pcm = pending.setdefault(speaker, (int(time.monotonic() - began), bytearray()))
-            pcm += bytes(event.frame.data)
-            if len(pcm) >= assistant.PIECE_BYTES:
+        stream = rtc.AudioStream(track, sample_rate=assistant.RATE, num_channels=1)
+        async with contextlib.aclosing(stream):
+            async for event in stream:
+                offset, pcm = pending.setdefault(
+                    speaker, (int(time.monotonic() - began), bytearray())
+                )
+                pcm += bytes(event.frame.data)
+                if len(pcm) < assistant.PIECE_BYTES:
+                    continue
                 del pending[speaker]
-                if not await _hear(booking_id, speaker, bytes(pcm), offset):
+                piece = asyncio.create_task(_hear(booking_id, speaker, bytes(pcm), offset))
+                transcriptions.add(piece)
+                try:
+                    # Ending capture must not discard a segment already being transcribed.
+                    recorded = await asyncio.shield(piece)
+                finally:
+                    if piece.done():
+                        transcriptions.discard(piece)
+                if not recorded:
                     stop.set()
                     return
 
@@ -55,29 +71,36 @@ async def listen(booking_id: UUID, closes: datetime) -> None:
             captures.append(asyncio.create_task(capture(track, participant.identity)))
 
     url = settings.LIVEKIT_HOST.replace("http", "ws", 1)
-    await room.connect(url, rooms.token("assistant", booking_id, closes))
-    empty_since = time.monotonic()
-    while not stop.is_set() and timezone.now() < closes:
-        people = [p for p in room.remote_participants.values() if p.identity in assistant.SPEAKERS]
-        if people:
+    try:
+        try:
+            await room.connect(url, rooms.token("assistant", booking_id, closes))
             empty_since = time.monotonic()
-        elif time.monotonic() - empty_since > EMPTY_FOR:
-            break
-        if not await asyncio.to_thread(assistant.allowed, booking_id):
-            stop.set()  # a withdrawal: leave within seconds, not at the next piece
-            break
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=5)
-    for task in captures:
-        task.cancel()
-    await asyncio.gather(*captures, return_exceptions=True)
-    await room.disconnect()
-    if stop.is_set():
-        return  # consent withdrawn: nothing more is sent, the note is already gone
-    for speaker, (offset, pcm) in list(pending.items()):
-        if pcm and not await _hear(booking_id, speaker, bytes(pcm), offset):
+            while not stop.is_set() and timezone.now() < closes:
+                if any(p.identity in assistant.SPEAKERS for p in room.remote_participants.values()):
+                    empty_since = time.monotonic()
+                elif time.monotonic() - empty_since > EMPTY_FOR:
+                    break
+                if not await asyncio.to_thread(assistant.allowed, booking_id):
+                    stop.set()
+                    break
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=5)
+        finally:
+            for task in captures:
+                task.cancel()
+            await asyncio.gather(*captures, return_exceptions=True)
+            await room.disconnect()
+        if stop.is_set() or not all(await asyncio.gather(*transcriptions)):
             return
-    await asyncio.to_thread(assistant.finish, booking_id)
+        for speaker, (offset, pcm) in pending.items():
+            if pcm and not await _hear(booking_id, speaker, bytes(pcm), offset):
+                return
+        await asyncio.to_thread(assistant.finish, booking_id)
+    finally:
+        for transcription in transcriptions:
+            if not transcription.done():
+                transcription.cancel()
+        await asyncio.gather(*transcriptions, return_exceptions=True)
 
 
 async def run() -> None:
