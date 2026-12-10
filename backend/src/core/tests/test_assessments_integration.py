@@ -9,8 +9,10 @@ from django.utils import timezone
 from core.access import seal
 from core.crypto import aad
 from core.models import (
+    AccessLog,
     AssessmentResult,
     Booking,
+    Purpose,
     ResourceEditorialReview,
     Review,
     Slot,
@@ -72,6 +74,20 @@ def test_assessment_result_is_confirmed_and_scoped_to_its_appointment(
     visible = get(OWN, client)
     assert visible["Cache-Control"] == "no-store"
     assert visible.json()["items"] == [result]
+    timeline = get("/api/me/record/timeline?kind=assessment", client).json()["items"]
+    assert len(timeline) == 1 and timeline[0]["entry_id"] == str(record.pk)
+    detail_url = f"{OWN}/{timeline[0]['entry_id']}"
+    client_reads = AccessLog.objects.filter(
+        actor_id=record.booking.client_id,
+        subject_id=record.booking.client_id,
+        purpose=Purpose.ASSESSMENT,
+    )
+    before = client_reads.count()
+    detail = get(detail_url, client)
+    assert detail["Cache-Control"] == "no-store" and detail.json() == result
+    assert client_reads.count() == before + 1
+    assert get(detail_url, outsider).status_code == 404
+    assert get(detail_url, clinician).status_code == 403
     assert get(OWN, outsider).json()["items"] == []
     log = get("/api/me/record/access-history", client).json()["items"]
     assert any(row["purpose"] == "assessment" for row in log)
@@ -93,11 +109,13 @@ def test_assessment_result_is_confirmed_and_scoped_to_its_appointment(
     assert version.encode() not in bytes(AssessmentResult.objects.get().payload_ct)
     assert get(path, clinician).json()["assessment"] == changed
     assert get(OWN, client).json()["items"] == [changed]
+    assert get(detail_url, client).json() == changed
     assert save(path, clinician, changed | {"instrument_version": " "}) == 204
     assert "instrument_version" not in get(OWN, client).json()["items"][0]
     assert app.delete(path, **bearer(other)).status_code == 404
     assert app.delete(path, **bearer(clinician)).status_code == 204
     assert get(OWN, client).json()["items"] == []
+    assert get(detail_url, client).status_code == 404
     assert save(path, clinician, changed) == 204
     assert app.delete("/api/me", **bearer(client)).status_code == 204
     assert not AssessmentResult.objects.exists()

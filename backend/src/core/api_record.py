@@ -222,6 +222,13 @@ def client_assessments(
     return AssessmentPage(items=[Assessment.model_validate(item) for item in items], count=count)
 
 
+@router.get("/me/record/assessments/{identity}", response=Assessment, exclude_defaults=True)
+def client_assessment(request: HttpRequest, response: HttpResponse, identity: UUID) -> Assessment:
+    response["Cache-Control"] = "no-store"
+    item = assessments.read_for_client(current(request).account, identity)
+    return Assessment.model_validate(item)
+
+
 @router.get(
     "/therapist/assessments/{booking_id}", response=SessionAssessment, exclude_defaults=True
 )

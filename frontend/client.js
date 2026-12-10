@@ -172,7 +172,7 @@ const bookingRow = (b, ...actions) => h("li", {},
 
 async function renderRecord(view) {
   const [, section, id] = location.hash.split("/");
-  if (section === "assessments") return renderClientAssessments(view);
+  if (section === "assessments") return renderClientAssessments(view, id);
   if (section === "timeline") return renderRecordTimeline(view);
   if (section === "sharing") return renderRecordSharing(view);
   if (section === "note" && id) {

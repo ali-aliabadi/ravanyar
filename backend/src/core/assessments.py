@@ -8,7 +8,7 @@ from uuid import UUID
 
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
 from core.access import Grant, authorize, seal, unseal
 from core.crypto import aad
@@ -179,9 +179,22 @@ def for_appointment(therapist: Account, booking_id: UUID) -> AppointmentResult:
     return AppointmentResult(booking.slot.start_at, _result(payload, resources), professional)
 
 
-def for_client(client: Account, page: int) -> tuple[list[Result], int]:
+def _client_results(client: Account) -> QuerySet[AssessmentResult]:
     require_role(client, Role.CLIENT)
-    rows = AssessmentResult.objects.filter(booking__client=client, booking__client__is_active=True)
+    return AssessmentResult.objects.filter(booking__client=client, booking__client__is_active=True)
+
+
+def read_for_client(client: Account, identity: UUID) -> Result:
+    row = _client_results(client).filter(pk=identity).first()
+    if row is None:
+        raise NotFoundError
+    grant = authorize(client, client, Purpose.ASSESSMENT)
+    resources = {str(resource.id): resource for resource in catalog()}
+    return _result(_payload(grant, client, row), resources)
+
+
+def for_client(client: Account, page: int) -> tuple[list[Result], int]:
+    rows = _client_results(client)
     pages = Paginator(rows.order_by("-created_at", "-id"), 20)
     selected = list(pages.get_page(page))
     if not selected:
