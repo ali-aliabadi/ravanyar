@@ -12,6 +12,12 @@ docker compose up -d --build
 Then follow `nginx-margin.conf` (a rate-limit zone in conf.d, locations in the margin server
 block) and `nginx -t && systemctl reload nginx`.
 
+The HTTPS server needs nginx's `http_sub` module. The exact `/index.html` location points
+the browser at `/_ravanyar/` for the stylesheet and module imports. Keep `/index.html` and
+`/_ravanyar/*` out of CDN caching so the browser receives compatible modules after a deploy.
+Verify that `/` references `/_ravanyar/app.js` and that the module returns
+`Cache-Control: no-store` through the public host.
+
 Before releasing the voice journal, apply the exact `/api/me/journal/audio` location from
 `nginx-margin.conf`. It keeps the request below Django's in-memory limit and avoids temporary
 plaintext files on the proxy. After validating and reloading nginx, set
