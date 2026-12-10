@@ -79,8 +79,11 @@ existing live receipt with the same merchant while new checkout is disabled.
 - **Checking a call:** sign in as an invented client and therapist on two networks (one a
   phone on mobile data) and join a session inside its window. If UDP is blocked, the call
   falls back to TCP 7881 or TURN.
-- **The relay must not reach internal services.** LiveKit's TURN relays only to call
-  participants, but check from outside that 7880 and Postgres are not reachable.
+- **The relay uses a dedicated bridge.** LiveKit advertises its private media address
+  alongside its public candidate. TURN permits that exact private address, and LiveKit
+  restricts traffic to its media port. Keep other services off the `turn-media` network.
+  If the subnet overlaps an existing network, update the subnet, address and matching
+  `/32` together. Verify that external clients cannot reach 7880 or Postgres directly.
 - **Gemini test mode:** The existing adapter is limited to pre-launch sessions where both
   participants use allowlisted test accounts and have given consent for that session.
   Use invented audio with no real clinical information. Gemini’s terms restrict clinical

@@ -85,6 +85,10 @@ services:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
     volumes:
       - ./livekit.yaml:/etc/livekit/explicit-rooms.yaml:ro
+    networks:
+      default: {}
+      turn-media:
+        ipv4_address: 172.30.254.2
     ports:
       - "127.0.0.1:7880:7880"
       - "7881:7881/tcp"
@@ -108,3 +112,9 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  turn-media:
+    ipam:
+      config:
+        - subnet: 172.30.254.0/29
