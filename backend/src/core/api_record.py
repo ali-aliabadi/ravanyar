@@ -35,6 +35,11 @@ class RecordProfile(Schema):
     medications: ShortText
 
 
+class RecordProfileHistory(Schema):
+    items: list[record_profile.ProfileChange]
+    count: int
+
+
 def _normalize_number(value: object) -> object:
     return latin_digits(value.strip()) if isinstance(value, str) else value
 
@@ -371,3 +376,12 @@ def write(request: HttpRequest, response: HttpResponse, payload: RecordProfile) 
     details = record_profile.Details(payload.goals, payload.background, payload.medications)
     record_profile.write(current(request).account, details)
     return Status(204, None)
+
+
+@router.get("/me/record/profile/history", response=RecordProfileHistory)
+def profile_history(
+    request: HttpRequest, response: HttpResponse, page: Page = 1
+) -> RecordProfileHistory:
+    response["Cache-Control"] = "no-store"
+    items, count = record_profile.history(current(request).account, page)
+    return RecordProfileHistory(items=items, count=count)

@@ -26,6 +26,7 @@ from core import (
     mentoring_requests,
     notes,
     planner,
+    record_profile,
     referrals,
     session_attendance,
     session_consent,
@@ -243,6 +244,7 @@ def delete_account(account: Account) -> None:
         care_goals.forget(account)
         assessments.forget(account)
         planner.forget(account)
+        record_profile.forget_history(account)
         referrals.forget(account)
         workshop_usefulness.forget(account)
         workshops.forget(account)

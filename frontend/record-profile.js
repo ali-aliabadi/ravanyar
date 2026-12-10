@@ -1,6 +1,8 @@
-import { api, busy, confirmAction, field, h, toast } from "./lib.js";
+import { api, busy, confirmAction, faDateTime, field, h, toast } from "./lib.js";
+import { listingPanel } from "./catalog-listing.js";
 
 const PATH = "/me/record/profile";
+const FIELD_LABELS = { goals: "هدف‌های من", background: "پیشینه و اطلاعات مرتبط", medications: "یادداشت داروها" };
 let dismiss;
 
 export function leaveRecordProfile() {
@@ -38,6 +40,24 @@ export function recordProfilePanel() {
       field("پیشینه و اطلاعات مرتبط", inputs.background),
       field("یادداشت داروها (به گفتهٔ شما)", inputs.medications),
       h("div", { class: "row" }, save, close, clear));
+    const historyList = h("div", { class: "stack", "aria-live": "polite" });
+    const summary = h("summary", {}, "تاریخچهٔ تغییرات اطلاعات شخصی");
+    const history = h("details", { class: "card" }, summary);
+    const loadHistory = listingPanel(historyList, `${PATH}/history`, (event) =>
+      h("article", { class: "card stack" },
+        h("time", { datetime: event.changed_at }, faDateTime(event.changed_at)),
+        h("ul", {}, Object.entries(event.cleared).map(([name, removed]) =>
+          h("li", {}, `${FIELD_LABELS[name]} ${removed ? "پاک شد" : "به‌روز شد"}`)))),
+    "هنوز تغییری ثبت نشده است.");
+    history.addEventListener("toggle", () => {
+      if (!history.open) {
+        historyList.replaceChildren();
+        historyList.remove();
+        return;
+      }
+      history.append(historyList);
+      busy(null, () => loadHistory(1));
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -47,6 +67,7 @@ export function recordProfilePanel() {
         try {
           await api("PUT", PATH, changes);
           if (form.isConnected) toast("اطلاعات ذخیره شد.", true);
+          if (historyList.isConnected) await loadHistory(1);
         } finally {
           clear.disabled = false;
         }
@@ -54,7 +75,7 @@ export function recordProfilePanel() {
     });
     clear.addEventListener("click", async () => {
       const ok = await confirmAction("پاک کردن اطلاعات شخصی",
-        "هدف‌ها، پیشینه و یادداشت داروها از این بخش پاک می‌شوند.", "پاک کردن اطلاعات");
+        "هدف‌ها، پیشینه، یادداشت داروها و تاریخچهٔ تغییراتشان از این بخش پاک می‌شوند.", "پاک کردن اطلاعات");
       if (!ok || !form.isConnected) return;
       await busy(clear, async () => {
         save.disabled = true;
@@ -63,12 +84,13 @@ export function recordProfilePanel() {
           if (!form.isConnected) return;
           for (const input of Object.values(inputs)) input.value = "";
           toast("اطلاعات شخصی پاک شد.", true);
+          if (historyList.isConnected) await loadHistory(1);
         } finally {
           save.disabled = false;
         }
       });
     });
-    body.replaceChildren(form);
+    body.replaceChildren(form, history);
     inputs.goals.focus({ preventScroll: true });
   }));
   closed();
