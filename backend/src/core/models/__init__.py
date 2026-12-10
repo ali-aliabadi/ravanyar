@@ -55,6 +55,7 @@ from core.models.practice import (
     Specialty,
     TherapistProfile,
 )
+from core.models.record_profile import RecordProfileChange
 from core.models.referral import Referral, ReferralStatus
 from core.models.resource_editorial_review import ResourceEditorialReview
 from core.models.session_feedback import SessionFeedback
@@ -121,6 +122,7 @@ __all__ = [
     "ProductKind",
     "ProviderListingReport",
     "Purpose",
+    "RecordProfileChange",
     "Referral",
     "ReferralStatus",
     "RejectReason",
