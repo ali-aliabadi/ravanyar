@@ -12,6 +12,7 @@ from core import planner, planner_calendar, planner_subscription, workshop_agend
 from core.api_calendar_files import ReminderIn, calendar_attachment
 from core.auth import current
 from core.planner import Cadence, Priority
+from core.planner_dates import tehran_today
 
 router = Router()
 Page = Annotated[int, Field(ge=1)]
@@ -202,7 +203,9 @@ def today_reminder(
     request: HttpRequest, response: HttpResponse, include_exercises: bool = False
 ) -> TodayReminder:
     response["Cache-Control"] = "no-store"
-    due = planner.has_tasks_due_today(current(request).account, include_exercises=include_exercises)
+    due = planner.has_tasks_due_on(
+        current(request).account, tehran_today(), include_exercises=include_exercises
+    )
     return TodayReminder(due=due)
 
 

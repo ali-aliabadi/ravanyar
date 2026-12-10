@@ -4,9 +4,11 @@ from django.http import HttpResponse
 from ninja import Schema
 from pydantic import Field, StringConstraints
 
+ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+
 
 class ReminderIn(Schema):
-    at: Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+    at: ClockTime
     minutes_before: Annotated[int, Field(strict=True, ge=0, le=1440)]
 
 

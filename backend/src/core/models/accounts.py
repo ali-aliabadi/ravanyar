@@ -35,6 +35,7 @@ class Account(AbstractBaseUser):
     marketplace_sponsor_topic_ct = models.BinaryField(null=True)
     centre_training_ct = models.BinaryField(null=True)
     service_shortlist_ct = models.BinaryField(null=True)
+    planner_reminder_ct = models.BinaryField(null=True)
     appointment_sms_hours = models.PositiveSmallIntegerField(
         default=24, choices=((2, "2"), (24, "24"))
     )
