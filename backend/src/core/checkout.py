@@ -1,7 +1,6 @@
 """SPEC-0017: reserve a slot and confirm it only after ZarinPal verifies payment."""
 
 from datetime import timedelta
-from urllib.parse import urlencode
 from uuid import UUID
 
 from django.conf import settings
@@ -117,12 +116,7 @@ def start(
     if not new:
         assert pending.authority_ct is not None
         return pending, _read_gateway_value(pending, "authority", bytes(pending.authority_ct))
-    return_url = (
-        settings.ZARINPAL_LIVE_RETURN_URL
-        if mode == zarinpal.Mode.LIVE
-        else settings.ZARINPAL_RETURN_URL
-    )
-    callback = f"{return_url}?{urlencode({'checkout': pending.pk})}"
+    callback = zarinpal.return_url(mode, "checkout", pending.pk)
     try:
         authority = zarinpal.request_payment(pending.amount, callback, mode=mode)
     except PaymentUnavailableError:

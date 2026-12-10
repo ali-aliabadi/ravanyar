@@ -14,7 +14,7 @@ from core.errors import PaymentUnavailableError
 
 SANDBOX = "sandbox.zarinpal.com"
 LIVE = "payment.zarinpal.com"
-LIVE_RETURN_PATH = "/api/payments/zarinpal/return"
+BROWSER_RETURN_PATH = "/api/payments/zarinpal/return"
 MIN_AMOUNT = 1000  # IRR, per ZarinPal's SDK
 MAX_RESPONSE = 16_384
 
@@ -79,6 +79,8 @@ def can_verify(mode: Mode, account_index: str) -> bool:
 
 def return_url(mode: Mode, checkout_key: str, identity: UUID) -> str:
     base = settings.ZARINPAL_LIVE_RETURN_URL if mode == Mode.LIVE else settings.ZARINPAL_RETURN_URL
+    if mode == Mode.SANDBOX and checkout_key == "checkout":
+        base = base.rstrip("/") + BROWSER_RETURN_PATH
     return f"{base}?{urlencode({checkout_key: identity})}"
 
 
