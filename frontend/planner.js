@@ -85,6 +85,22 @@ function agendaList(week, { appointments, exercises, academic_sessions = [], wor
         "learning-week.ics", "در زمان رویداد")));
 }
 
+function overdueExerciseList(items, reload) {
+  const rows = items.map((item) => {
+    const done = h("button", { type: "button", class: "btn ghost small",
+      onclick: (event) => busy(event.currentTarget, async () => {
+        await api("PUT", `/me/exercises/${encodeURIComponent(item.id)}`, { complete: true });
+        await reload();
+      }),
+    }, "انجام شد");
+    return h("li", {}, h("div", { class: "stack" }, h("strong", { dir: "auto" }, item.label),
+      h("time", { datetime: item.due_on }, dayLabel(item.due_on)), h("div", {}, done)));
+  });
+  return h("section", { class: "stack", "aria-label": "تمرین‌های عقب‌افتاده" },
+    h("h2", {}, "تمرین‌های عقب‌افتاده"), rows.length ? h("ul", { class: "docs" }, rows)
+      : h("p", { class: "muted" }, "تمرین انجام‌نشده‌ای از ۷ روز گذشته باقی نمانده است."));
+}
+
 async function renderPlanner(view) {
   const listing = h("div", { class: "stack", "aria-live": "polite" });
   const panel = h("section", { class: "card stack" });
@@ -269,9 +285,10 @@ async function renderPlanner(view) {
     const query = new URLSearchParams({ page: String(number) });
     if (today) query.set("day", tehranDay(Date.now()));
     if (week) query.set("week", week);
-    const [{ items, count }, agenda] = await Promise.all([
+    const [{ items, count }, agenda, overdueExercises] = await Promise.all([
       api("GET", `${overdue ? `${PATH}/overdue` : PATH}?${query}`),
       week ? api("GET", `/me/planner/agenda?week=${encodeURIComponent(week)}`) : null,
+      overdue ? api("GET", "/me/planner/exercises/overdue") : null,
     ]);
     if (request !== latest || !panel.isConnected) return;
     if (number > 1 && (number - 1) * PAGE_SIZE >= count) return load(number - 1);
@@ -285,12 +302,14 @@ async function renderPlanner(view) {
       return taskRow(item, firstOccurrence);
     });
     listing.replaceChildren(...(agenda ? [agendaList(week, agenda)] : []),
+      overdue && h("h2", {}, "کارهای شخصی عقب‌افتاده"),
       rows.length ? h("ul", { class: "docs" }, rows)
       : h("p", { class: "muted" }, overdue ? "کار انجام‌نشده‌ای از ۷ روز گذشته باقی نمانده است."
         : today ? "کاری با مهلت امروز ثبت نشده است."
         : week ? "کاری برای این هفته ثبت نشده است." : "هنوز کاری ثبت نکرده‌اید."),
     h("div", { class: "row" }, number > 1 && go(number - 1, "صفحهٔ قبل"),
-      number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")));
+      number * PAGE_SIZE < count && go(number + 1, "صفحهٔ بعد")),
+    overdueExercises && overdueExerciseList(overdueExercises, () => panel.isConnected && load(page)));
   }
 
   zoneControls();
