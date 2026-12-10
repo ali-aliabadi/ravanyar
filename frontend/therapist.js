@@ -341,6 +341,9 @@ async function renderNotes(view, ctx) {
         if (item.isConnected) await ctx.rerender();
       }) }, "ساخت پیش‌نویس نمونه");
     const closed = Date.parse(n.start_at) <= Date.now() && !callOpen(n.start_at);
+    const exercise = closed && n.status === "confirmed" && h("a", {
+      class: "btn ghost small", href: `#exercises/${encodeURIComponent(n.booking_id)}`,
+    }, "تعریف تمرین برای این جلسه");
     const assessment = closed && h("a", {
       class: "btn ghost small", href: `#notes/assessment/${encodeURIComponent(n.booking_id)}`,
     }, "نتیجهٔ ارزیابی");
@@ -352,7 +355,7 @@ async function renderNotes(view, ctx) {
     }, "امتیاز مشترک");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),
       n.status === "drafted" && chip("در انتظار تأیید شما", "warn"),
-      n.status === "confirmed" && chip("تأیید شده", "ok")), open, demo, assessment, attendance, feedback,
+      n.status === "confirmed" && chip("تأیید شده", "ok")), open, demo, exercise, assessment, attendance, feedback,
       sessionConsentReceiptLink(n.booking_id, "notes"),
       closed && technicalReportLink(n.booking_id, "notes"));
     return item;

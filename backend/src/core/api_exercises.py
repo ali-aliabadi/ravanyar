@@ -76,11 +76,18 @@ class CompletionIn(Schema):
 
 
 @router.get("/therapist/exercises/sessions", response=list[SessionOut])
-def sessions(request: HttpRequest, response: HttpResponse) -> list[SessionOut]:
+def sessions(
+    request: HttpRequest, response: HttpResponse, booking_id: UUID | None = None
+) -> list[SessionOut]:
     response["Cache-Control"] = "no-store"
+    therapist = current(request).account
+    bookings = (
+        [exercises.finished_session(therapist, booking_id)]
+        if booking_id is not None
+        else exercises.recent_sessions(therapist)
+    )
     return [
-        SessionOut(booking_id=b.pk, start_at=b.slot.start_at)
-        for b in exercises.recent_sessions(current(request).account)
+        SessionOut(booking_id=booking.pk, start_at=booking.slot.start_at) for booking in bookings
     ]
 
 

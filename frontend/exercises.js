@@ -24,9 +24,11 @@ const sessionLabel = (date) => `${faDay(date)}، ساعت ${faTime(date)}`;
 
 async function renderExercises(view, { me }) {
   const therapist = me.role === "therapist";
+  const booking = therapist && location.hash.split("/")[1];
   const panel = h("section", { class: "card stack" });
   const list = h("div", { class: "stack" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین‌های بین جلسات")), panel);
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین‌های بین جلسات"),
+    booking && h("a", { class: "btn ghost small", href: "#exercises" }, "همهٔ جلسات اخیر")), panel);
   let path = MINE;
   let latestRequest = 0;
 
@@ -92,7 +94,8 @@ async function renderExercises(view, { me }) {
     return;
   }
 
-  const sessions = await api("GET", `${ASSIGNED}/sessions`);
+  const query = booking ? `?booking_id=${encodeURIComponent(booking)}` : "";
+  const sessions = await api("GET", `${ASSIGNED}/sessions${query}`);
   if (!panel.isConnected) return;
   if (!sessions.length) {
     panel.append(h("p", { class: "muted" }, "هنوز جلسهٔ پایان‌یافته‌ای برای تعریف تمرین ندارید."));
@@ -100,7 +103,7 @@ async function renderExercises(view, { me }) {
   }
   const catalog = await api("GET", "/resources");
   if (!panel.isConnected) return;
-  const select = h("select", {}, sessions.map((session) =>
+  const select = h("select", { disabled: Boolean(booking) }, sessions.map((session) =>
     h("option", { value: session.booking_id }, sessionLabel(session.start_at))));
   const text = h("textarea", { rows: 4, dir: "auto", required: true, maxlength: 2000 });
   const template = h("select", { name: "exercise_template" }, h("option", { value: "" }, "انتخاب قالب"),
