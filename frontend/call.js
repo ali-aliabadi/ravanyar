@@ -1,6 +1,6 @@
 // SPEC-0005: a booked session's call, on our own LiveKit server. The LiveKit client is
 // vendored (ADR 0007) and loaded only here. Nothing about the call is logged or stored.
-import { api, busy, chip, h, toast } from "./lib.js";
+import { api, busy, chip, faDay, faTime, h, toast } from "./lib.js";
 import { deviceChecks } from "./device-check.js";
 
 const LIB = "vendor/livekit-client-2.24.1.umd.js";
@@ -63,6 +63,57 @@ function sessionConsent(bookingId, signal) {
     status, change);
 }
 
+function appointmentTiming(identity, join, signal) {
+  const status = h("p", { class: "muted", role: "status" });
+  const retry = h("button", { class: "btn ghost small", type: "button", hidden: true,
+    onclick: (event) => busy(event.currentTarget, load) }, "بررسی دوبارهٔ زمان ورود");
+  const panel = h("div", { class: "stack" }, status, h("div", {}, retry));
+  let schedule;
+  let timer;
+
+  function update() {
+    clearTimeout(timer);
+    if (signal.aborted || !panel.isConnected) return;
+    join.disabled = true;
+    if (!schedule) return;
+    const now = schedule.serverNow + performance.now() - schedule.measuredAt;
+    const { opens, closes } = schedule;
+    const active = opens <= now && now < closes;
+    join.disabled = !active || join.hasAttribute("aria-busy");
+    status.textContent = now < opens ? `ورود از ${faDay(opens)}، ساعت ${faTime(opens)} (تهران) فعال می‌شود.`
+      : active ? "زمان ورود فرا رسیده است." : "زمان ورود به این جلسه پایان یافته است.";
+    const next = now < opens ? opens : closes;
+    if (next > now) timer = setTimeout(update, Math.min(next - now, 3_600_000));
+  }
+
+  async function load() {
+    schedule = undefined;
+    update();
+    retry.hidden = true;
+    status.textContent = "در حال بررسی زمان ورود…";
+    try {
+      const { opens_at, closes_at, server_now } = await api("GET", `/bookings/${encodeURIComponent(identity)}/call-window`);
+      if (signal.aborted) return;
+      schedule = { opens: Date.parse(opens_at), closes: Date.parse(closes_at),
+        serverNow: Date.parse(server_now), measuredAt: performance.now() };
+      update();
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error.status === 401) throw error;
+      const unavailable = [404, 409].includes(error.status);
+      status.textContent = unavailable ? "این نوبت برای جلسهٔ آنلاین در دسترس نیست." : "زمان ورود بارگذاری نشد.";
+      retry.hidden = unavailable;
+    }
+  }
+
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  window.addEventListener("pagehide", () => clearTimeout(timer), { signal });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && panel.isConnected) busy(null, load);
+  }, { signal });
+  return { panel, load, update };
+}
+
 export function renderCall(view, identity, backHash, { academic = false, rejoining = false } = {}) {
   leaveCall();
   callAttempt = new AbortController();
@@ -73,21 +124,28 @@ export function renderCall(view, identity, backHash, { academic = false, rejoini
   const microphone = h("input", { type: "checkbox", checked: !rejoining });
   const camera = h("input", { type: "checkbox", checked: !rejoining });
   const prepareAgain = () => renderCall(view, identity, backHash, { academic, rejoining: true });
-  const join = h("button", { class: "btn primary", type: "button" }, "ورود به جلسه");
-  join.addEventListener("click", () => busy(join, async () => {
-    const devices = { audio: microphone.checked, video: camera.checked };
-    try {
-      const call = await api("GET", `${route}/${encodeURIComponent(identity)}/call`);
-      if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices, prepareAgain);
-    } catch (error) {
-      if (!signal.aborted) throw error;
-    }
-  }));
+  const join = h("button", { class: "btn primary", type: "button", disabled: !academic }, "ورود به جلسه");
+  const timing = academic ? null : appointmentTiming(identity, join, signal);
+  join.addEventListener("click", async () => {
+    await busy(join, async () => {
+      const devices = { audio: microphone.checked, video: camera.checked };
+      try {
+        const call = await api("GET", `${route}/${encodeURIComponent(identity)}/call`);
+        if (!signal.aborted) await connectCall(view, call, backHash, consent, signal, devices, prepareAgain);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (timing && error.status === 409) await timing.load();
+        throw error;
+      }
+    });
+    timing?.update();
+  });
   view.replaceChildren(
     h("div", { class: "hero" }, title),
     h("section", { class: "card stack" },
       h("p", { class: "muted" },
         "می‌توانید پیش از ورود، دسترسی دوربین و میکروفون را بررسی کنید. این بررسی اختیاری است و صدا یا تصویر ارسال نمی‌شود."),
+      timing?.panel,
       deviceChecks(signal),
       h("div", { class: "checks" }, h("label", {}, microphone, "ورود با میکروفون روشن"),
         h("label", {}, camera, "ورود با دوربین روشن")),
@@ -95,6 +153,7 @@ export function renderCall(view, identity, backHash, { academic = false, rejoini
     consent,
   );
   title.focus({ preventScroll: true });
+  if (timing) busy(null, timing.load);
 }
 
 async function connectCall(view, call, backHash, consent, signal, devices, prepareAgain) {
