@@ -18,6 +18,7 @@ from core.api_learning_packs import router as learning_packs_router
 from core.api_marketplace import router as marketplace_router
 from core.api_marketplace_orders import router as marketplace_orders_router
 from core.api_mentoring import router as mentoring_router
+from core.api_planner import CalendarAuthenticationError
 from core.api_planner import router as planner_router
 from core.api_record import router as record_router
 from core.api_referrals import router as referrals_router
@@ -73,6 +74,16 @@ api.add_router("", workplace_programs_router)
 @api.exception_handler(ServiceError)
 def service_error(request: HttpRequest, exc: ServiceError) -> HttpResponse:
     return api.create_response(request, {"detail": exc.code}, status=exc.status)
+
+
+@api.exception_handler(CalendarAuthenticationError)
+def calendar_authentication_required(
+    request: HttpRequest, exc: CalendarAuthenticationError
+) -> HttpResponse:
+    response = HttpResponse(status=401)
+    response["WWW-Authenticate"] = 'Basic realm="Planner Calendar"'
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @api.exception_handler(ValidationError)

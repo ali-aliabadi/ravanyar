@@ -2,6 +2,7 @@ import { api, busy, chip, confirmAction, fa, faDay, faTime, field, h, tehranDay,
 import { calendarReminder, calendarReminderDownload } from "./calendar-reminder-download.js";
 import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay } from "./planner-dates.js";
 import { plannerReminderControl } from "./planner-reminder.js";
+import { plannerSubscriptionControl } from "./planner-subscription.js";
 import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
 
 const PATH = "/me/planner/tasks";
@@ -130,7 +131,7 @@ async function renderPlanner(view) {
     h("div", { class: "checks" }, h("label", {}, high, "اولویت بالا")),
     h("div", { class: "row" }, save, cancel));
   const editor = h("details", { class: "card" }, summary, form);
-  panel.append(toolbar, listing, plannerReminderControl());
+  panel.append(toolbar, listing, plannerReminderControl(), plannerSubscriptionControl());
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "برنامه‌ریز شخصی")),
     editor, panel);
 
