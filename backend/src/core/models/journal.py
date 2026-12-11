@@ -46,6 +46,18 @@ class JournalEntry(models.Model):
         return str(self.pk)
 
 
+class JournalTranscriptionConsent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    entry = models.ForeignKey(JournalEntry, on_delete=models.CASCADE)
+    version = models.CharField(max_length=32)
+    given_at = models.DateTimeField(default=timezone.now)
+    used_at = models.DateTimeField(null=True)
+    withdrawn_at = models.DateTimeField(null=True)
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
 class JournalShare(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     entry = models.ForeignKey(JournalEntry, on_delete=models.CASCADE)

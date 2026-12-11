@@ -1,5 +1,6 @@
 import { api, busy, confirmAction, download, fa, faDateTime, field, h, tehranDay, toast } from "./lib.js";
 import { journalShareButton } from "./journal-sharing.js";
+import { journalTranscription } from "./journal-transcription.js";
 import { moodCheckIn } from "./mood-checkin.js";
 import { voiceComposer } from "./voice-journal.js";
 import { dayLabel, shiftDay } from "./planner-dates.js";
@@ -83,7 +84,7 @@ function calendarReminder() {
   return h("details", { class: "card" }, h("summary", {}, "یادآور نوشتن در تقویم"), form);
 }
 
-function voiceTextEditor(path, initial, prepareSummary) {
+function voiceTextEditor(path, initial, prepareSummary, transcriptionVersion) {
   const text = h("textarea", { rows: 4, maxlength: 4000, dir: "auto" });
   text.value = initial;
   const save = h("button", { type: "submit", class: "btn ghost small" }, "ذخیرهٔ متن صوت");
@@ -93,8 +94,19 @@ function voiceTextEditor(path, initial, prepareSummary) {
   prepare.addEventListener("click", () => {
     if (text.value.trim()) prepareSummary(text.value.trim());
   });
+  const transcription = transcriptionVersion && journalTranscription(path, transcriptionVersion, (body) => {
+    const combined = [text.value.trimEnd(), body].filter(Boolean).join("\n\n");
+    if (combined.length > text.maxLength) {
+      toast("متن بیش از اندازه بلند است. می‌توانید بخشی از پیش‌نویس را کپی کنید.");
+      return false;
+    }
+    text.value = combined;
+    prepare.disabled = false;
+    text.focus();
+    return true;
+  });
   const form = h("form", { class: "stack" }, field("متن خصوصی همراه یادداشت صوتی", text),
-    h("div", { class: "row" }, save, prepare));
+    h("div", { class: "row" }, save, prepare), transcription?.panel);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const body = text.value.trim();
@@ -103,7 +115,7 @@ function voiceTextEditor(path, initial, prepareSummary) {
       if (form.isConnected) toast("متن خصوصی ذخیره شد.", true);
     });
   });
-  return form;
+  return { form, dispose: transcription?.dispose };
 }
 
 function privateTextEditor(path, opened, refresh) {
@@ -171,6 +183,7 @@ async function renderJournal(view) {
   let selection = 0;
   let pageRequest = 0;
   let playbackUrl;
+  let closeTranscription;
   let voice;
   let selectedDay = null;
   const mood = moodCheckIn(openMoodDay);
@@ -185,6 +198,8 @@ async function renderJournal(view) {
 
   function closeEntry() {
     selection++;
+    closeTranscription?.();
+    closeTranscription = undefined;
     const player = detail.querySelector("audio");
     if (player) {
       player.pause();
@@ -234,17 +249,22 @@ async function renderJournal(view) {
       });
     });
     let content = h("p", { dir: "auto" }, opened.body);
+    let voiceText;
     if (opened.audio_format) {
-      const response = await api("GET", `${path}/audio`, undefined, { raw: true });
+      const [response, availability] = await Promise.all([
+        api("GET", `${path}/audio`, undefined, { raw: true }), voiceAvailability,
+      ]);
       const clip = await response.blob();
       if (request !== selection || !panel.isConnected) return;
       playbackUrl = URL.createObjectURL(clip);
       content = h("audio", { class: "journal-audio", controls: true, src: playbackUrl,
         "aria-label": "پخش یادداشت صوتی" });
+      voiceText = voiceTextEditor(path, opened.body, prepareSummary, availability?.transcription_version);
+      closeTranscription = voiceText.dispose;
     }
     detail.replaceChildren(h("article", { class: "note stack" },
       h("h3", {}, faDateTime(opened.created_at)), content,
-      opened.audio_format && voiceTextEditor(path, opened.body, prepareSummary),
+      voiceText?.form,
       !opened.audio_format && privateTextEditor(path, opened, () => openEntry(entry)),
       relabel,
       journalShareButton(path, opened.revision, { voice: Boolean(opened.audio_format) }),
@@ -326,7 +346,8 @@ async function renderJournal(view) {
     h("p", { class: "muted" }, "یادداشت‌ها خصوصی هستند. شما می‌توانید یک متن را با درمانگر خود به اشتراک بگذارید."),
     h("a", { class: "btn ghost small", href: "#find" }, "یافتن درمانگر")),
     mood.panel, form, calendarReminder(), activityPanel(openCategory), panel);
-  const addVoice = api("GET", `${PATH}/audio`).catch(() => null).then((availability) => {
+  const voiceAvailability = api("GET", `${PATH}/audio`).catch(() => null);
+  const addVoice = voiceAvailability.then((availability) => {
     if (!active || !panel.isConnected || (!availability?.enabled && !availability?.preview)) return;
     voice = availability.enabled ? voiceComposer(showLatest, categorySelect("بدون دسته")) : voiceComposer();
     panel.before(voice.panel);

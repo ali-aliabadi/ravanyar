@@ -24,6 +24,11 @@ plaintext files on the proxy. After validating and reloading nginx, set
 `RAVANYAR_VOICE_JOURNAL_UPLOADS=1` and recreate the app service. Leaving it off keeps text
 entries and playback of existing voice entries available.
 
+On pre-launch, an allowlisted client can explicitly send a saved synthetic voice
+entry for transcription when uploads are enabled and Gemini is configured.
+Each request needs its own consent. The client can review the result as a draft
+and save it separately.
+
 Update: `git pull && docker compose up -d --build`. Migrations run first, as the owner role.
 
 The app connects as `DB_APP_USER`, which owns no tables, so it cannot drop the access log's
@@ -84,8 +89,8 @@ existing live receipt with the same merchant while new checkout is disabled.
   restricts traffic to its media port. Keep other services off the `turn-media` network.
   If the subnet overlaps an existing network, update the subnet, address and matching
   `/32` together. Verify that external clients cannot reach 7880 or Postgres directly.
-- **Gemini test mode:** The existing adapter is limited to pre-launch sessions where both
-  participants use allowlisted test accounts and have given consent for that session.
+- **Gemini session summaries:** Both participants must use allowlisted pre-launch accounts
+  and give consent for that session.
   Use invented audio with no real clinical information. Gemini’s terms restrict clinical
   practice and the regions in which applications can be made available. A compatible provider
   is required before offering automated summaries during real appointments.
