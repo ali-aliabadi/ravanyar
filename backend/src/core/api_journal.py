@@ -10,7 +10,7 @@ from ninja.files import UploadedFile
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, StringConstraints, model_validator
 
-from core import journal, journal_sharing, mood
+from core import journal, journal_sharing, journal_transcription, mood
 from core.auth import current
 from core.models import JournalAudioFormat, JournalEntry, JournalShare
 
@@ -70,6 +70,15 @@ class AudioText(Schema):
 class VoiceAvailability(Schema):
     enabled: bool
     preview: bool = False
+    transcription_version: str | None = None
+
+
+class TranscriptionConsentIn(Schema):
+    version: Annotated[str, StringConstraints(max_length=32)]
+
+
+class TranscriptionConsentOut(Schema):
+    id: UUID
 
 
 class ReminderIn(Schema):
@@ -170,8 +179,15 @@ def create_audio(
 @router.get("/me/journal/audio", response=VoiceAvailability, exclude_defaults=True)
 def voice_availability(request: HttpRequest, response: HttpResponse) -> VoiceAvailability:
     response["Cache-Control"] = "no-store"
-    enabled = journal.voice_uploads(current(request).account)
-    return VoiceAvailability(enabled=enabled, preview=settings.PRELAUNCH and not enabled)
+    owner = current(request).account
+    enabled = journal.voice_uploads(owner)
+    return VoiceAvailability(
+        enabled=enabled,
+        preview=settings.PRELAUNCH and not enabled,
+        transcription_version=(
+            journal_transcription.VERSION if journal_transcription.available(owner) else None
+        ),
+    )
 
 
 @router.get("/me/journal/mood", response=MoodHistory)
@@ -256,6 +272,30 @@ def edit_audio_text(
 @router.get("/me/journal/{entry_id}/audio")
 def read_audio(request: HttpRequest, entry_id: UUID) -> HttpResponse:
     return _audio_response(*journal.read_audio(current(request).account, entry_id))
+
+
+@router.post("/me/journal/{entry_id}/transcription", response={201: TranscriptionConsentOut})
+def grant_transcription(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, payload: TranscriptionConsentIn
+) -> Status[TranscriptionConsentOut]:
+    response["Cache-Control"] = "no-store"
+    receipt = journal_transcription.grant(current(request).account, entry_id, payload.version)
+    return Status(201, TranscriptionConsentOut(id=receipt))
+
+
+@router.post("/me/journal/{entry_id}/transcription/{receipt_id}", response=AudioText)
+def request_transcription(
+    request: HttpRequest, response: HttpResponse, entry_id: UUID, receipt_id: UUID
+) -> AudioText:
+    response["Cache-Control"] = "no-store"
+    body = journal_transcription.draft(current(request).account, entry_id, receipt_id)
+    return AudioText(body=body)
+
+
+@router.delete("/me/journal/{entry_id}/transcription/{receipt_id}", response={204: None})
+def withdraw_transcription(request: HttpRequest, entry_id: UUID, receipt_id: UUID) -> Status[None]:
+    journal_transcription.withdraw(current(request).account, entry_id, receipt_id)
+    return Status(204, None)
 
 
 def _audio_response(media: str, audio: bytes) -> HttpResponse:

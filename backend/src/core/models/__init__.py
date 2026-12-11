@@ -35,7 +35,13 @@ from core.models.catalog_product import CatalogProduct, ProductKind, ProviderLis
 from core.models.catalog_seller import CatalogSeller, SellerKind
 from core.models.checkout import Checkout, CheckoutStatus
 from core.models.exercise import Exercise
-from core.models.journal import JournalAudioFormat, JournalEntry, JournalShare, MoodCheckIn
+from core.models.journal import (
+    JournalAudioFormat,
+    JournalEntry,
+    JournalShare,
+    JournalTranscriptionConsent,
+    MoodCheckIn,
+)
 from core.models.learning_pack import (
     LearningPack,
     LearningPackAccess,
@@ -103,6 +109,7 @@ __all__ = [
     "JournalAudioFormat",
     "JournalEntry",
     "JournalShare",
+    "JournalTranscriptionConsent",
     "LearningPack",
     "LearningPackAccess",
     "LearningPackEdition",

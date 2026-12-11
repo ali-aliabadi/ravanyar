@@ -56,6 +56,11 @@ class RoomUnavailableError(ServiceError):
     code = "room_unavailable"
 
 
+class TranscriptionUnavailableError(ServiceError):
+    status = 503
+    code = "transcription_unavailable"
+
+
 class NotFoundError(ServiceError):
     status = 404
     code = "not_found"
