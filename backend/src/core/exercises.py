@@ -218,6 +218,17 @@ def client_page(client: Account, number: int) -> tuple[list[Entry], int]:
     return _page(client, client, Exercise.objects.filter(booking__client=client), number)
 
 
+def client_entry(client: Account, entry_id: UUID) -> Entry:
+    require_role(client, Role.CLIENT)
+    entries = Exercise.objects.filter(
+        pk=entry_id, booking__client=client, booking__client__is_active=True
+    )
+    items, _ = _page(client, client, entries, 1)
+    if not items:
+        raise NotFoundError
+    return items[0]
+
+
 def client_resources(client: Account, number: int) -> tuple[list[AssignedResource], int]:
     require_role(client, Role.CLIENT)
     rows = (
