@@ -57,6 +57,31 @@ def test_exercises_reject_future_cancelled_and_unrelated_appointments(
     assert post(path, therapist, {"text": TEXT}).status_code == 409
 
 
+def test_client_can_read_only_the_selected_exercise(sign_in: Callable[..., str]) -> None:
+    therapist, client, booking_id = session(sign_in, 966, timedelta(hours=-2))
+    other = sign_in(make_phone(968))
+    assignments = f"/api/therapist/exercises/{booking_id}"
+    selected = post(assignments, therapist, {"text": TEXT}).json()["id"]
+    post(assignments, therapist, {"text": "Another invented exercise"})
+    detail = f"/api/me/exercises/{selected}"
+    before = AccessLog.objects.filter(purpose=Purpose.EXERCISE).count()
+    assert get(detail, other).status_code == 404
+    assert get(detail, therapist).status_code == 403
+    assert AccessLog.objects.filter(purpose=Purpose.EXERCISE).count() == before
+
+    read = get(detail, client)
+    assert read.status_code == 200 and read["Cache-Control"] == "no-store"
+    assert read.json()["id"] == selected and read.json()["text"] == TEXT
+    assert AccessLog.objects.filter(purpose=Purpose.EXERCISE).count() == before + 1
+    actor = Client()
+    for completed in (True, False):
+        assert actor.put(detail, {"complete": completed}, JSON, **bearer(client)).status_code == 204
+        assert get(detail, client).json()["complete"] is completed
+    assert actor.delete(f"{assignments}/{selected}", **bearer(therapist)).status_code == 204
+    assert get(detail, client).status_code == 404
+    assert get("/api/me/exercises", client).json()["count"] == 1
+
+
 @pytest.mark.parametrize(("field", "interval"), [("repeat_days", 1), ("repeat_weeks", 7)])
 def test_recurring_exercises_assign_all_dates_and_complete_independently(
     sign_in: Callable[..., str], field: str, interval: int

@@ -8,7 +8,7 @@ const SECTIONS = {
   session_note_update: ["به‌روزرسانی خلاصهٔ جلسه", sessionNoteLink],
   assessment: ["ثبت ارزیابی", (event) => `#record/assessments/${encodeURIComponent(event.entry_id)}`],
   goal: ["تعریف هدف درمان", () => "#record/goals"],
-  exercise: ["تعیین تمرین", () => "#exercises"],
+  exercise: ["تعیین تمرین", (event) => `#exercises/item/${encodeURIComponent(event.entry_id)}`],
   referral_shared: ["شروع دسترسی ارجاع", referralLink],
   referral_ended: ["پایان دسترسی ارجاع", referralLink],
 };

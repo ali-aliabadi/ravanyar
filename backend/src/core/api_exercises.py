@@ -146,6 +146,12 @@ def assigned_resources(
     )
 
 
+@router.get("/me/exercises/{entry_id}", response=ExerciseOut)
+def own_exercise(request: HttpRequest, response: HttpResponse, entry_id: UUID) -> ExerciseOut:
+    response["Cache-Control"] = "no-store"
+    return ExerciseOut.model_validate(exercises.client_entry(current(request).account, entry_id))
+
+
 @router.put("/me/exercises/{entry_id}", response={204: None})
 def complete(request: HttpRequest, entry_id: UUID, payload: CompletionIn) -> Status[None]:
     exercises.set_completion(current(request).account, entry_id, payload.complete)

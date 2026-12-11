@@ -24,10 +24,15 @@ const sessionLabel = (date) => `${faDay(date)}، ساعت ${faTime(date)}`;
 
 async function renderExercises(view, { me }) {
   const therapist = me.role === "therapist";
-  const booking = therapist && location.hash.split("/")[1];
+  const [, route, entryId] = location.hash.split("/");
+  const booking = therapist && route;
+  const detail = !therapist && route === "item" && entryId;
   const panel = h("section", { class: "card stack" });
-  const list = h("div", { class: "stack" });
-  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "تمرین‌های بین جلسات"),
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, detail ? "تمرین بین جلسات" : "تمرین‌های بین جلسات"),
+    detail && h("div", { class: "row" },
+      h("a", { class: "btn ghost small", href: "#record/timeline" }, "بازگشت به رویدادهای پرونده"),
+      h("a", { class: "btn ghost small", href: "#exercises" }, "همهٔ تمرین‌ها")),
     booking && h("a", { class: "btn ghost small", href: "#exercises" }, "همهٔ جلسات اخیر")), panel);
   let path = MINE;
   let latestRequest = 0;
@@ -42,9 +47,20 @@ async function renderExercises(view, { me }) {
     return button;
   }
 
+  async function fetchPage(page) {
+    if (!detail) return await api("GET", `${path}?page=${page}`);
+    try {
+      const item = await api("GET", `${MINE}/${encodeURIComponent(detail)}`);
+      return { items: [item], count: 1 };
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 422) throw err;
+      return { items: [], count: 0 };
+    }
+  }
+
   async function loadPage(page) {
     const request = ++latestRequest;
-    const { items, count } = await api("GET", `${path}?page=${page}`);
+    const { items, count } = await fetchPage(page);
     if (request !== latestRequest || !panel.isConnected) return;
     const seenSeries = new Set();
     const entries = items.map((item) => {
@@ -84,7 +100,7 @@ async function renderExercises(view, { me }) {
     const links = [page > 1 && nav(page - 1, "صفحهٔ قبل"),
       page * PAGE_SIZE < count && nav(page + 1, "صفحهٔ بعد")].filter(Boolean);
     list.replaceChildren(entries.length ? h("ul", { class: "docs" }, entries)
-      : h("p", { class: "muted" }, "هنوز تمرینی ثبت نشده است."));
+      : h("p", { class: "muted" }, detail ? "این تمرین در دسترس نیست." : "هنوز تمرینی ثبت نشده است."));
     if (links.length) list.append(h("div", { class: "row" }, links));
   }
 
