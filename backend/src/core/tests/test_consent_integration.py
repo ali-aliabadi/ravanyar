@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 import pytest
+from django.conf import settings
 from django.test import Client, override_settings
 
 from core.models import Consent
@@ -8,6 +9,33 @@ from core.tests.conftest import CURRENT, bearer, make_phone
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 JSON = "application/json"
+
+
+def test_published_documents_match_current_consent_versions() -> None:
+    response = Client().get("/api/auth/consent-documents")
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    documents = response.json()
+    assert {doc["document"]: doc["version"] for doc in documents if doc["required"]} == (
+        settings.CONSENT_VERSIONS
+    )
+    assert {doc["document"]: doc["version"] for doc in documents if not doc["required"]} == (
+        settings.OPTIONAL_CONSENTS
+    )
+    assert all(
+        set(doc) == {"document", "required", "version", "title", "body"}
+        and doc["title"]
+        and doc["body"]
+        for doc in documents
+    )
+
+
+def test_stale_document_keeps_sign_in_code_available(sent_codes: dict[str, str]) -> None:
+    client, phone = Client(), make_phone(35)
+    assert client.post("/api/auth/code", {"phone": phone}, JSON).status_code == 202
+    details = {"phone": phone, "code": sent_codes[phone], "role": "client", **CURRENT}
+    stale = client.post("/api/auth/verify", {**details, "terms_version": "terms-old"}, JSON)
+    assert stale.status_code == 422 and stale.json() == {"detail": "outdated_version"}
+    assert client.post("/api/auth/verify", details, JSON).status_code == 200
 
 
 def test_list_consents(sign_in: Callable[..., str]) -> None:

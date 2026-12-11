@@ -17,6 +17,7 @@ from ninja import Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
 from pydantic import Field, field_validator
 
+from config.consent_documents import CONSENT_DOCUMENTS
 from core import checkout, reminders, services, session_feedback, zarinpal
 from core.auth import bearer, current
 from core.crypto import latin_digits, normalise_phone
@@ -104,6 +105,14 @@ class ConsentOut(Schema):
     withdrawn_at: datetime | None
 
 
+class ConsentDocumentOut(Schema):
+    document: Document
+    version: str
+    title: str
+    body: str
+    required: bool
+
+
 class AppointmentTimingIn(Schema):
     hours: Literal[2, 24]
 
@@ -154,6 +163,21 @@ def request_code(request: HttpRequest, payload: PhoneIn) -> Status[Health]:
     _require_mock_access(request)
     services.request_code(payload.phone)
     return Status(202, Health(status="sent"))
+
+
+@router.get("/auth/consent-documents", response=list[ConsentDocumentOut], auth=None)
+def consent_documents(request: HttpRequest, response: HttpResponse) -> list[ConsentDocumentOut]:
+    response["Cache-Control"] = "no-store"
+    return [
+        ConsentDocumentOut(
+            document=Document(name),
+            version=doc.version,
+            title=doc.title,
+            body=doc.body,
+            required=doc.required,
+        )
+        for name, doc in CONSENT_DOCUMENTS.items()
+    ]
 
 
 @router.post("/auth/verify", response=TokenOut, auth=None)
