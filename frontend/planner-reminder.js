@@ -1,6 +1,8 @@
 import { $, api, busy, field, h, tehranDay, toast } from "./lib.js";
 
 const PATH = "/me/planner/reminder";
+const WEEKDAYS = [[6, "شنبه"], [0, "یکشنبه"], [1, "دوشنبه"], [2, "سه‌شنبه"],
+  [3, "چهارشنبه"], [4, "پنجشنبه"], [5, "جمعه"]];
 let eligibleScreen = false;
 let generation = 0;
 let nextTimer;
@@ -50,24 +52,33 @@ export function forgetPlannerReminder() {
 export function plannerReminderControl() {
   const toggle = h("input", { type: "checkbox", "aria-describedby": "planner-reminder-details" });
   const time = h("input", { type: "time", value: "09:00", required: true, disabled: true });
+  const weekdays = WEEKDAYS.map(([day, label]) => {
+    const input = h("input", { type: "checkbox", value: day, checked: true, name: "weekday" });
+    return { day, input, field: h("label", {}, input, label) };
+  });
+  const days = h("fieldset", { disabled: true }, h("legend", {}, "روزهای یادآور"),
+    h("div", { class: "checks" }, weekdays.map((day) => day.field)));
   const save = h("button", { class: "btn primary small", type: "submit" }, "ذخیرهٔ یادآور");
   const settings = h("fieldset", { class: "stack", disabled: true },
     h("legend", {}, "یادآور برنامه‌ریز"),
     h("div", { class: "checks" }, h("label", {}, toggle, "یادآور درون برنامه برای کارها و تمرین‌های امروز")),
     field("ساعت یادآور به وقت تهران", time),
+    days,
     h("p", { id: "planner-reminder-details", class: "muted" },
-      "زمان برای حساب شما ذخیره می‌شود. یادآور فقط وقتی صفحهٔ برنامه باز و قابل مشاهده است نمایش داده می‌شود."),
+      "روزها و ساعت برای حساب شما ذخیره می‌شوند. یادآور فقط وقتی برنامه باز و قابل مشاهده است نمایش داده می‌شود."),
     h("div", {}, save));
   const form = h("form", {}, settings);
-  toggle.addEventListener("change", () => { time.disabled = !toggle.checked; });
+  toggle.addEventListener("change", () => { days.disabled = time.disabled = !toggle.checked; });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (settings.disabled) return;
     const at = toggle.checked ? time.value : null;
+    const selected = weekdays.filter(({ input }) => input.checked).map(({ day }) => day);
+    if (at && !selected.length) return toast("دست‌کم یک روز برای یادآور انتخاب کنید.");
     settings.disabled = true;
     busy(save, async () => {
       try {
-        await api("PUT", PATH, { at });
+        await api("PUT", PATH, { at, weekdays: at ? selected : null });
         if (form.isConnected) toast("تنظیم یادآور ذخیره شد.", true);
       } finally {
         settings.disabled = false;
@@ -75,11 +86,12 @@ export function plannerReminderControl() {
     });
   });
   busy(null, async () => {
-    const { at } = await api("GET", PATH);
+    const { at, weekdays: selected } = await api("GET", PATH);
     if (!form.isConnected) return;
     toggle.checked = Boolean(at);
-    time.disabled = !at;
+    days.disabled = time.disabled = !at;
     if (at) time.value = at;
+    for (const { day, input } of weekdays) input.checked = selected?.includes(day) ?? true;
     settings.disabled = false;
   });
   return form;
