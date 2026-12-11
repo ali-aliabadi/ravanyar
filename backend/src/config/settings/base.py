@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+from config.consent_documents import CONSENT_DOCUMENTS
+
 BASE_DIR = Path(__file__).resolve().parents[3]
 
 
@@ -48,13 +50,10 @@ STATIC_URL = "static/"
 # SPEC-0001. Accounts hold no plaintext identifier, so Django's User cannot be used (ADR 0004).
 AUTH_USER_MODEL = "core.Account"
 
-# The consent texts each version names. Publishing a new version means every account
-# accepts it again before using the API. Draft versions refuse to start in production.
-CONSENT_VERSIONS = {"terms": "terms-draft-0", "privacy": "privacy-draft-0"}
-# SPEC-0005: consents a person may give or not; no route requires them.
+# Required versions gate account access and draft versions prevent production startup.
+CONSENT_VERSIONS = {name: doc.version for name, doc in CONSENT_DOCUMENTS.items() if doc.required}
 OPTIONAL_CONSENTS = {
-    "session_ai": "session-ai-draft-2",
-    "appointment_sms": "appointment-sms-draft-1",
+    name: doc.version for name, doc in CONSENT_DOCUMENTS.items() if not doc.required
 }
 
 # SPEC-0005: the LiveKit server, as the app reaches it. Browsers use /livekit on this origin.

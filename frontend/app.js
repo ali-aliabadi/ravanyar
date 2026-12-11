@@ -26,43 +26,8 @@ import { forgetWorkshopReminder, showWorkshopReminderOn } from "./workshop-remin
 import { marketplaceTab } from "./marketplace.js";
 import { workplaceAdminTab } from "./workplace-programs.js";
 
-// shortcut: mirrors CONSENT_VERSIONS in backend settings; bump both together, or expose them
-// from the API once versions change more than once.
-const VERSIONS = { terms: "terms-draft-0", privacy: "privacy-draft-0" };
-// SPEC-0005: optional, off until given; mirrors OPTIONAL_CONSENTS in backend settings.
-const OPTIONAL = { session_ai: "session-ai-draft-2", appointment_sms: "appointment-sms-draft-1" };
-
-const DOCS = {
-  terms: {
-    title: "شرایط استفاده",
-    body: "روان‌یار بستری برای ارتباط مراجع و درمانگر است و جایگزین خدمات اورژانسی نیست. " +
-      "در صورت خطر فوری برای خود یا دیگران با ۱۱۵ یا ۱۲۳ تماس بگیرید. " +
-      "این متن پیش‌نویس است و متن نهایی پیش از راه‌اندازی منتشر می‌شود.",
-  },
-  privacy: {
-    title: "سیاست حریم خصوصی",
-    body: "شمارهٔ موبایل شما پیش از ذخیره با کلیدی مخصوص خودتان رمزنگاری می‌شود. " +
-      "اطلاعات شما بدون رضایت جداگانه با هیچ شخص یا سرویس دیگری به اشتراک گذاشته نمی‌شود " +
-      "و با حذف حساب، کلید رمزنگاری نابود می‌شود. " +
-      "این متن پیش‌نویس است و متن نهایی پیش از راه‌اندازی منتشر می‌شود.",
-  },
-  session_ai: {
-    title: "خلاصهٔ هوشمند جلسهٔ آزمایشی (اختیاری)",
-    body: "این گزینه فقط برای دو حساب آزمایشی فعال است. اگر هر دو نفر این گزینه را روشن کرده باشید و جداگانه برای همان نوبت رضایت بدهید، یک دستیار یادداشت وارد " +
-      "جلسهٔ آنلاین می‌شود. صدای گفت‌وگو تکه‌تکه برای سرویس Gemini شرکت Google فرستاده " +
-      "می‌شود تا به متن تبدیل و خلاصه شود؛ نام، شماره یا مشخصات شما همراه آن فرستاده " +
-      "نمی‌شود و صدا جایی ذخیره نمی‌شود. خلاصه ابتدا فقط به درمانگر نشان داده می‌شود و پس از " +
-      "بازبینی و تأیید او برای مراجع هم نمایش داده می‌شود. متن کامل گفت‌وگو پس از تأیید " +
-      "خلاصه، یا حداکثر ۱۴ روز بعد، پاک می‌شود. هر زمان می‌توانید این گزینه را خاموش کنید؛ " +
-      "دستیار فوراً جلسه را ترک می‌کند و پیش‌نویس‌های تأییدنشده پاک می‌شوند. " +
-      "این متن پیش‌نویس است و متن نهایی پیش از راه‌اندازی منتشر می‌شود.",
-  },
-  appointment_sms: {
-    title: "یادآور پیامکی نوبت",
-    body: "با روشن کردن این گزینه، شمارهٔ شما و روز و ساعت نوبت برای ارسال یک یادآور به کاوه‌نگار داده می‌شود. " +
-      "نام درمانگر یا جزئیات جلسه فرستاده نمی‌شود. هر زمان می‌توانید یادآورهای بعدی را خاموش کنید.",
-  },
-};
+const CONSENT_DOCUMENTS = "/auth/consent-documents";
+const UPDATED_DOCUMENTS = "متن‌ها به‌روز شده‌اند. لطفاً نسخهٔ جدید را بررسی و بپذیرید.";
 
 const ROLES = { client: "مراجع", therapist: "درمانگر", admin: "مدیر" };
 const ACCOUNT = { id: "account", label: "حساب" };
@@ -81,6 +46,8 @@ let paymentSandbox = false;
 let paymentLive = false;
 let paymentLiveVerification = false;
 let resendTimer = 0;
+let verifyDocuments = [];
+let missingDocuments = [];
 
 function show(name) {
   if (name !== "phone") {
@@ -136,7 +103,15 @@ async function route() {
   if (tab === ACCOUNT) {
     const hash = location.hash;
     view.replaceChildren();
-    if (await renderConsents() && location.hash === hash) show("account");
+    try {
+      if (await renderConsents() && location.hash === hash) show("account");
+    } catch (err) {
+      if (!me || location.hash !== hash) return;
+      if (err.status === 401) return signedOut();
+      $("consents").replaceChildren(consentRetry(route));
+      show("account");
+      toast(message(err));
+    }
     return;
   }
   accountSessions.close();
@@ -166,8 +141,11 @@ function signedOut() {
   leaveRecordProfile();
   $("screen-view").replaceChildren();
   $("consents").replaceChildren();
+  $("missing").replaceChildren();
   store.del("token");
   me = null;
+  verifyDocuments = [];
+  missingDocuments = [];
   show("phone");
 }
 setSignedOutHandler(signedOut);
@@ -190,6 +168,15 @@ async function sendCode() {
   await api("POST", "/auth/code", { phone });
   $("sent-to").textContent = fa(phone);
   startResendCountdown();
+}
+
+async function loadVerifyDocuments() {
+  const agree = $("agree");
+  verifyDocuments = [];
+  agree.checked = false;
+  agree.disabled = true;
+  verifyDocuments = await api("GET", CONSENT_DOCUMENTS);
+  agree.disabled = false;
 }
 
 function showCodeHint() {
@@ -220,7 +207,7 @@ function docItem(doc, extra) {
   const open = document.createElement("button");
   open.className = "link";
   open.type = "button";
-  open.textContent = DOCS[doc] ? DOCS[doc].title : doc;
+  open.textContent = doc.title;
   open.addEventListener("click", () => openDoc(doc));
   meta.append(open);
   li.append(meta, ...extra(meta));
@@ -253,10 +240,11 @@ function appointmentTiming() {
   return panel;
 }
 
-function consentHistory(consents) {
+function consentHistory(consents, documents) {
   const time = (stamp) => h("time", { datetime: stamp }, faDateTime(stamp));
   const entries = [...consents].reverse().map((consent) => h("li", {},
-    h("div", { class: "meta" }, h("strong", {}, DOCS[consent.document]?.title ?? consent.document),
+    h("div", { class: "meta" },
+      h("strong", {}, documents.find((doc) => doc.document === consent.document)?.title ?? consent.document),
       h("small", {}, "نسخهٔ پذیرفته‌شده ", h("code", { dir: "ltr" }, consent.version)),
       h("small", {}, "زمان پذیرش ", time(consent.given_at)),
       consent.withdrawn_at && h("small", {}, "پایان اعتبار ", time(consent.withdrawn_at)))));
@@ -266,12 +254,12 @@ function consentHistory(consents) {
 
 async function renderConsents() {
   const actor = me;
-  const all = await api("GET", "/me/consents");
+  const [all, documents] = await Promise.all([api("GET", "/me/consents"), api("GET", CONSENT_DOCUMENTS)]);
   if (!actor || actor !== me) return false;
   const list = $("consents");
   list.replaceChildren();
-  for (const doc of Object.keys(VERSIONS)) {
-    const active = all.find((c) => c.document === doc && c.version === VERSIONS[doc] && !c.withdrawn_at);
+  for (const doc of documents.filter((item) => item.required)) {
+    const active = all.find((c) => c.document === doc.document && c.version === doc.version && !c.withdrawn_at);
     list.append(docItem(doc, (meta) => {
       const when = document.createElement("small");
       when.textContent = active
@@ -289,60 +277,77 @@ async function renderConsents() {
       return [chip, btn];
     }));
   }
-  const optional = actor.role === "admin" ? [] : Object.entries(OPTIONAL);
-  for (const [doc, version] of optional) {
-    if (doc === "appointment_sms" && actor.role !== "client") continue;
-    const active = all.find((c) => c.document === doc && c.version === version && !c.withdrawn_at);
+  const optional = actor.role === "admin" ? [] : documents.filter((item) => !item.required);
+  for (const doc of optional) {
+    const { document: name, version } = doc;
+    if (name === "appointment_sms" && actor.role !== "client") continue;
+    const active = all.find((c) => c.document === name && c.version === version && !c.withdrawn_at);
     list.append(docItem(doc, (meta) => {
       const chip = h("span", { class: active ? "chip ok" : "chip off" }, active ? "روشن" : "خاموش");
       const btn = h("button", { class: "btn ghost small", type: "button" }, active ? "خاموش کردن" : "روشن کردن");
-      if (doc === "appointment_sms" && active) meta.append(appointmentTiming());
+      if (name === "appointment_sms" && active) meta.append(appointmentTiming());
       btn.addEventListener("click", () => (active ? withdraw(doc, btn) : busy(btn, async () => {
-        if (doc === "appointment_sms" && !await confirmAction(DOCS[doc].title, DOCS[doc].body, "روشن کردن")) return;
+        if (name === "appointment_sms" && !await confirmAction(doc.title, doc.body, "روشن کردن")) return;
         if (!btn.isConnected) return;
-        await api("POST", "/me/consents", { document: doc, version });
+        await api("POST", "/me/consents", { document: name, version });
         await renderConsents();
-        toast(`${DOCS[doc].title} روشن شد.`, true);
+        toast(`${doc.title} روشن شد.`, true);
       })));
       return [chip, btn];
     }));
   }
-  if (all.length) list.append(consentHistory(all));
+  if (all.length) list.append(consentHistory(all, documents));
   return true;
 }
 
+function consentRetry(retry) {
+  return h("li", {}, h("button", { class: "btn ghost", type: "button", onclick: retry }, "تلاش دوباره"));
+}
+
 async function renderMissing() {
+  const token = store.get("token");
   const list = $("missing");
+  const accept = $("accept-all");
+  me = null;
+  missingDocuments = [];
   list.replaceChildren();
-  for (const doc of Object.keys(VERSIONS)) {
-    list.append(docItem(doc, () => {
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      chip.textContent = "نیاز به تأیید";
-      return [chip];
-    }));
-  }
+  accept.hidden = true;
   show("consent");
+  try {
+    const documents = await api("GET", CONSENT_DOCUMENTS);
+    if (store.get("token") !== token) return;
+    missingDocuments = documents.filter((doc) => doc.required);
+    list.replaceChildren(...missingDocuments.map((doc) => (
+      docItem(doc, () => [h("span", { class: "chip" }, "نیاز به تأیید")])
+    )));
+    accept.hidden = false;
+    return true;
+  } catch (err) {
+    if (store.get("token") !== token) return;
+    list.replaceChildren(consentRetry(renderMissing));
+    toast(message(err));
+  }
 }
 
 function openDoc(doc) {
-  $("doc-title").textContent = DOCS[doc].title;
-  $("doc-body").textContent = DOCS[doc].body;
+  $("doc-title").textContent = doc.title;
+  $("doc-body").textContent = doc.body;
+  $("doc-version").textContent = doc.version;
   $("doc-dialog").showModal();
 }
 
 async function withdraw(doc, btn) {
-  const message = doc === "appointment_sms" ? "یادآورهای پیامکی بعدی فرستاده نمی‌شوند."
-    : doc === "session_ai" ? "دستیار یادداشت دیگر به جلسه‌های شما نمی‌پیوندد و پیش‌نویس‌های تأییدنشده پاک می‌شوند."
+  const message = doc.document === "appointment_sms" ? "یادآورهای پیامکی بعدی فرستاده نمی‌شوند."
+    : doc.document === "session_ai" ? "دستیار یادداشت دیگر به جلسه‌های شما نمی‌پیوندد و پیش‌نویس‌های تأییدنشده پاک می‌شوند."
     : "تا وقتی دوباره نپذیرید، به حساب خود دسترسی نخواهید داشت.";
   const ok = await confirmAction(
-    `پس گرفتن رضایت «${DOCS[doc].title}»`,
+    `پس گرفتن رضایت «${doc.title}»`,
     message,
     "پس گرفتن",
   );
   if (!ok) return;
   await busy(btn, async () => {
-    await api("POST", `/me/consents/${doc}/withdraw`);
+    await api("POST", `/me/consents/${doc.document}/withdraw`);
     await load();
   });
 }
@@ -432,6 +437,7 @@ document.addEventListener("DOMContentLoaded", () => {
     phone = $("phone").value.trim();
     if (!phone) return toast("شمارهٔ موبایل را وارد کنید.");
     busy(e.submitter, async () => {
+      await loadVerifyDocuments();
       await sendCode();
       show("verify");
     });
@@ -439,16 +445,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("verify-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    if (!$("agree").checked) return toast("برای ادامه باید شرایط و حریم خصوصی را بپذیرید.");
     busy(e.submitter, async () => {
-      const { token } = await api("POST", "/auth/verify", {
-        phone,
-        code: $("code").value.trim(),
-        role: new FormData(e.target).get("role"),
-        terms_version: VERSIONS.terms,
-        privacy_version: VERSIONS.privacy,
-      });
-      store.set("token", token);
+      if (!verifyDocuments.length) await loadVerifyDocuments();
+      if (!$("agree").checked) return toast("برای ادامه باید شرایط و حریم خصوصی را بپذیرید.");
+      const { version: terms } = verifyDocuments.find((doc) => doc.document === "terms");
+      const { version: privacy } = verifyDocuments.find((doc) => doc.document === "privacy");
+      try {
+        const { token } = await api("POST", "/auth/verify", {
+          phone,
+          code: $("code").value.trim(),
+          role: new FormData(e.target).get("role"),
+          terms_version: terms,
+          privacy_version: privacy,
+        });
+        store.set("token", token);
+      } catch (err) {
+        if (err.detail !== "outdated_version") throw err;
+        await loadVerifyDocuments();
+        return toast(UPDATED_DOCUMENTS);
+      }
       $("code").value = "";
       clearInterval(resendTimer);
       await load();
@@ -466,14 +481,25 @@ document.addEventListener("DOMContentLoaded", () => {
   $("change-phone").addEventListener("click", () => { clearInterval(resendTimer); show("phone"); });
 
   for (const btn of document.querySelectorAll("[data-doc]")) {
-    btn.addEventListener("click", () => openDoc(btn.dataset.doc));
+    btn.addEventListener("click", () => busy(btn, async () => {
+      if (!verifyDocuments.length) await loadVerifyDocuments();
+      openDoc(verifyDocuments.find((doc) => doc.document === btn.dataset.doc));
+    }));
   }
 
   $("accept-all").addEventListener("click", (e) => busy(e.currentTarget, async () => {
-    for (const [document_, version] of Object.entries(VERSIONS)) {
-      await api("POST", "/me/consents", { document: document_, version });
+    const token = store.get("token");
+    try {
+      for (const { document, version } of missingDocuments) {
+        if (store.get("token") !== token) return;
+        await api("POST", "/me/consents", { document, version });
+      }
+    } catch (err) {
+      if (err.detail !== "outdated_version") throw err;
+      if (store.get("token") === token && await renderMissing()) toast(UPDATED_DOCUMENTS);
+      return;
     }
-    await load();
+    if (store.get("token") === token) await load();
   }));
 
   $("logout").addEventListener("click", (e) => busy(e.currentTarget, async () => {
