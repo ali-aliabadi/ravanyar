@@ -12,6 +12,7 @@ import { previousFollowUpPanel } from "./session-preparation.js";
 import { recurringThemesPanel, sessionThemesPanel } from "./session-themes.js";
 import { renderAssessmentEditor } from "./assessment-results.js";
 import { mentoringSettings } from "./academic-mentors.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 import { renderSessionAttendance } from "./session-attendance.js";
 import { renderSessionConsentReceipts, sessionConsentReceiptLink } from "./session-consent-receipts.js";
 import { renderSharedFeedback, renderSharedFeedbackInbox } from "./session-feedback.js";
@@ -164,7 +165,7 @@ async function renderProfile(view, ctx) {
       steps(p.status),
       p.status === "rejected" && h("p", { class: "toast" }, REASONS[p.reject_reason] || REASONS.incomplete)),
     h("div", { class: "card" }, h("h2", {}, "اطلاعات پروفایل"), form),
-    mentoringSettings(p.status === "approved"),
+    ...(SHOW_POST_MVP ? [mentoringSettings(p.status === "approved")] : []),
     h("div", { class: "card" }, h("h2", {}, "مدارک"),
       h("p", { class: "muted" }, "فایل‌ها پیش از ذخیره با کلید مخصوص شما رمزنگاری می‌شوند و فقط ناظر آن‌ها را می‌بیند. پروانه الزامی است."),
       docs, docsEditable && upload),
@@ -331,7 +332,7 @@ async function openNote(item, n, ctx) {
         if (item.isConnected) await ctx.rerender();
       });
     } }, "حذف پیش‌نویس");
-  const referral = note.status === "confirmed" && !note.demo && h("a", {
+  const referral = SHOW_POST_MVP && note.status === "confirmed" && !note.demo && h("a", {
     class: "btn ghost", href: `#referrals/create/${encodeURIComponent(n.booking_id)}`,
   }, "پیشنهاد ارجاع");
   item.append(h("div", { class: "note stack" },
@@ -363,7 +364,7 @@ async function renderNotes(view, ctx) {
   if (sub === "support" && booking) return renderTechnicalReport(view, booking, "notes");
   const panel = h("section", { class: "card" });
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "خلاصهٔ جلسه‌ها"),
-    h("a", { class: "btn ghost small", href: "#notes/shared-feedback" }, "امتیازهای مشترک")), panel,
+    SHOW_POST_MVP && h("a", { class: "btn ghost small", href: "#notes/shared-feedback" }, "امتیازهای مشترک")), panel,
     careGoalsPanel({ therapist: true }));
   const [notes, manual] = await Promise.all([api("GET", "/therapist/notes"), api("GET", "/therapist/notes/manual")]);
   if (!panel.isConnected) return;
@@ -390,13 +391,13 @@ async function renderNotes(view, ctx) {
     const exercise = closed && n.status === "confirmed" && h("a", {
       class: "btn ghost small", href: `#exercises/${encodeURIComponent(n.booking_id)}`,
     }, "تعریف تمرین برای این جلسه");
-    const assessment = closed && h("a", {
+    const assessment = SHOW_POST_MVP && closed && h("a", {
       class: "btn ghost small", href: `#notes/assessment/${encodeURIComponent(n.booking_id)}`,
     }, "نتیجهٔ ارزیابی");
     const attendance = closed && h("a", {
       class: "btn ghost small", href: `#notes/attendance/${encodeURIComponent(n.booking_id)}`,
     }, "وضعیت برگزاری");
-    const feedback = closed && h("a", {
+    const feedback = SHOW_POST_MVP && closed && h("a", {
       class: "btn ghost small", href: `#notes/feedback/${encodeURIComponent(n.booking_id)}`,
     }, "امتیاز مشترک");
     item.append(h("div", { class: "meta" }, h("span", {}, `${faDay(n.start_at)}، ساعت ${faTime(n.start_at)}`),

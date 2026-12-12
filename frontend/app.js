@@ -24,6 +24,7 @@ import { workshopsTab } from "./workshops.js";
 import { leaveWorkshopBroadcast } from "./workshop-broadcast.js";
 import { forgetWorkshopReminder, showWorkshopReminderOn } from "./workshop-reminder.js";
 import { marketplaceTab } from "./marketplace.js";
+import { SHOW_POST_MVP, visibleRoute } from "./mvp.js";
 import { workplaceAdminTab } from "./workplace-programs.js";
 
 const CONSENT_DOCUMENTS = "/auth/consent-documents";
@@ -70,7 +71,7 @@ function show(name) {
   watchAppointmentReminder(name === "view" && !inRoom ? me?.role : null);
   showPlannerReminderOn(name === "view" && me?.role === "client" && !inRoom
     && location.hash.split("/")[0] !== "#planner" && !privatePaymentScreen(location.hash));
-  showWorkshopReminderOn(name === "view" && me?.role === "client" && !inRoom
+  showWorkshopReminderOn(SHOW_POST_MVP && name === "view" && me?.role === "client" && !inRoom
     && !privatePaymentScreen(location.hash) && !location.hash.startsWith("#workshops/payments"));
   toast("");
   const focus = document.querySelector(`#screen-${name} input, #screen-${name} button.primary`);
@@ -79,9 +80,13 @@ function show(name) {
 
 // Tabs: the role's own screens, then the account screen. The hash remembers the open tab.
 function renderTabs() {
-  const tabs = [...TABS[me.role] || [], ACCOUNT];
+  const tabs = [...TABS[me.role] || [], ACCOUNT].filter((tab) => visibleRoute(`#${tab.id}`));
   const want = location.hash.slice(1).split("/")[0];
   const active = tabs.find((t) => t.id === want) || tabs[0];
+  // Renderers read location.hash directly. Clear unavailable subroutes before dispatch.
+  if (location.hash && (want !== active.id || !visibleRoute(location.hash))) {
+    history.replaceState(history.state, "", `#${active.id}`);
+  }
   $("tabs").replaceChildren(...tabs.map((t) => h("a", {
     class: t === active ? "tab active" : "tab",
     "aria-current": t === active ? "page" : null,

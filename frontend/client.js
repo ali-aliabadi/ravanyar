@@ -18,6 +18,7 @@ import { careGoalsPanel } from "./care-goals.js";
 import { renderClientAssessments } from "./assessment-results.js";
 import { renderFeedbackShare, renderSessionFeedback } from "./session-feedback.js";
 import { sessionThemesPanel } from "./session-themes.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 
 const PAGE_SIZE = 20; // the API's page size (api_search.py)
 let query = "";
@@ -186,7 +187,7 @@ async function renderRecord(view) {
   const summaries = h("section", { class: "card" }, h("p", { role: "status" }, "در حال بارگذاری…"));
   const goals = careGoalsPanel();
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "پروندهٔ من"),
-    h("a", { class: "btn ghost small", href: "#record/assessments" }, "نتیجه‌های ارزیابی"),
+    SHOW_POST_MVP && h("a", { class: "btn ghost small", href: "#record/assessments" }, "نتیجه‌های ارزیابی"),
     h("a", { class: "btn ghost small", href: "#record/sharing" }, "اشتراک‌های فعال"),
     h("a", { class: "btn ghost small", href: "#record/timeline" }, "رویدادهای پرونده")),
     recordProfilePanel(), goals, summaries, accessHistoryPanel());
@@ -256,7 +257,7 @@ async function renderBookings(view, ctx) {
         b.summary ? summaryButton(b)
           : chip(`${STATUS[b.status][0]} ${b.status === "cancelled" ? BY[b.cancelled_by] || "" : ""}`.trim(),
             STATUS[b.status][1]),
-        b.feedback_available && h("a", { class: "btn ghost small",
+        SHOW_POST_MVP && b.feedback_available && h("a", { class: "btn ghost small",
           href: `#bookings/feedback/${encodeURIComponent(b.id)}` }, "ارزیابی جلسه"),
         b.status === "booked" && h("a", { class: "btn ghost small",
           href: `#bookings/attendance/${encodeURIComponent(b.id)}` }, "وضعیت برگزاری"),

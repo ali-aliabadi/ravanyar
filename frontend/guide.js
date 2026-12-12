@@ -7,6 +7,7 @@ import { renderFamilyStory } from "./family-story-activity.js";
 import { h } from "./lib.js";
 import { renderMemoryActivity } from "./memory-activity.js";
 import { renderMentoringRequests } from "./mentoring-requests.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 import { renderPlayActivities } from "./play-activities.js";
 import { renderResearchReadings } from "./research-readings.js";
 import { renderStudyCases } from "./study-cases.js";
@@ -86,12 +87,12 @@ export const guide = {
     view.replaceChildren(
       h("div", { class: "hero" }, h("h1", {}, title),
         h("div", { class: "row" },
-          h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
-          h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
-          h("a", { class: "btn ghost small", href: "#guide/play" }, "بازی و یادگیری"),
-          h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "تمرین کارکنان مراکز کودک"),
+          SHOW_POST_MVP && h("a", { class: "btn ghost small", href: "#guide/cases" }, "مطالعهٔ موردی آموزشی"),
+          SHOW_POST_MVP && h("a", { class: "btn ghost small", href: "#guide/research" }, "مطالعهٔ پژوهش‌ها"),
+          SHOW_POST_MVP && h("a", { class: "btn ghost small", href: "#guide/play" }, "بازی و یادگیری"),
+          SHOW_POST_MVP && h("a", { class: "btn ghost small", href: "#guide/child-centres" }, "تمرین کارکنان مراکز کودک"),
           me.role === "client" && h("a", { class: "btn ghost small", href: "#explore/questions" }, "پرسش‌های آموزشی"),
-          me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),
+          SHOW_POST_MVP && me.role === "client" && h("a", { class: "btn ghost small", href: "#guide/workplace" }, "کد برنامهٔ محل کار"))),
       introduction(me.role),
       h("div", { class: "card" }, h("ol", { class: "steps stack" }, steps.map(([label, detail, tab]) =>
         h("li", {}, h("a", { class: "link", href: `#${tab}` }, label), h("small", { class: "muted" }, detail))))),
