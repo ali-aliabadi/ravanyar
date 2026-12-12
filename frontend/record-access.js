@@ -1,4 +1,5 @@
 import { api, busy, fa, field, h } from "./lib.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 
 const PATH = "/me/record/access-history";
 const PAGE_SIZE = 20;
@@ -24,7 +25,9 @@ export function accessHistoryPanel() {
   const open = h("button", { class: "btn ghost small", type: "button" }, "مشاهدهٔ سابقه");
   const close = h("button", { class: "btn ghost small", type: "button" }, "بستن سابقه");
   const purpose = h("select", { name: "access_purpose" }, h("option", { value: "" }, "همهٔ دسترسی‌ها"),
-    Object.entries(SUBJECTS).map(([value, label]) => h("option", { value }, label)));
+    Object.entries(SUBJECTS)
+      .filter(([key]) => SHOW_POST_MVP || !["shared_session_feedback", "referral", "assessment", "written_opinion"].includes(key))
+      .map(([value, label]) => h("option", { value }, label)));
   const days = h("select", { name: "access_days" }, h("option", { value: "" }, "همهٔ تاریخ‌ها"),
     [7, 30, 90].map((value) => h("option", { value }, `${fa(value)} روز اخیر`)));
   const filters = h("div", { class: "row" }, field("نوع دسترسی", purpose), field("بازهٔ دسترسی (تهران)", days));

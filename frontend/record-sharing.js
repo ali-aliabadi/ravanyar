@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, faDateTime, h } from "./lib.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 
 const PAGE_SIZE = 20;
 const KINDS = {
@@ -14,17 +15,31 @@ export async function renderRecordSharing(view) {
   let latest = 0;
 
   function control(item, page) {
-    if (item.kind === "session_rating") return h("a", { class: "btn ghost small",
-      href: `#bookings/feedback-share/${encodeURIComponent(item.id)}` }, "مدیریت اشتراک امتیاز");
-    if (!["journal", "journal_voice"].includes(item.kind)) return h("a", { class: "btn ghost small",
-      href: `#referrals/${encodeURIComponent(item.id)}` }, "مدیریت ارجاع");
-    const label = "پس گرفتن دسترسی ژورنال";
+    const id = encodeURIComponent(item.id);
+    const journal = ["journal", "journal_voice"].includes(item.kind);
+    if (SHOW_POST_MVP && !journal) {
+      if (item.kind === "session_rating") return h("a", { class: "btn ghost small",
+        href: `#bookings/feedback-share/${id}` }, "مدیریت اشتراک امتیاز");
+      return h("a", { class: "btn ghost small", href: `#referrals/${id}` }, "مدیریت ارجاع");
+    }
+    // Existing grants must remain revocable even when their feature is hidden.
+    const path = journal ? `/me/journal/${encodeURIComponent(item.resource_id)}/share/${id}` : {
+      referral: `/me/referrals/${id}/consent`,
+      referral_goals: `/me/referrals/${id}/goals`,
+      written_opinion: `/me/referrals/${id}/written-opinion/share`,
+      session_rating: `/me/bookings/${id}/feedback/share`,
+    }[item.kind];
+    const label = journal ? "پس گرفتن دسترسی ژورنال" : "پس گرفتن دسترسی";
+    const message = {
+      referral: "این ارجاع بسته می‌شود و خلاصه، هدف‌های مشترک و پرسش و پاسخ نظر دوم از ارجاع پاک می‌شوند.",
+      session_rating: "دسترسی درمانگر به امتیاز قطع می‌شود و پاسخ او پاک می‌شود.",
+    }[item.kind] ?? `دسترسی درمانگر به «${KINDS[item.kind]}» قطع می‌شود.`;
     const button = h("button", { type: "button", class: "btn ghost small" }, label);
     button.addEventListener("click", async () => {
-      const confirmed = await confirmAction(label, "درمانگر دیگر در روان‌یار به این یادداشت دسترسی نخواهد داشت.", label);
+      const confirmed = await confirmAction(label, message, label);
       if (!confirmed || !button.isConnected) return;
       await busy(button, async () => {
-        await api("DELETE", `/me/journal/${encodeURIComponent(item.resource_id)}/share/${encodeURIComponent(item.id)}`);
+        await api("DELETE", path);
         if (list.isConnected) {
           await load(page);
           if (list.isConnected) (list.querySelector("a,button") ?? list).focus();

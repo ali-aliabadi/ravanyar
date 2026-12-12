@@ -1,5 +1,6 @@
 import { api, busy, field, h, toast } from "./lib.js";
 import { ARTS_HASH, renderArts } from "./arts.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 import { listingPanel } from "./catalog-listing.js";
 
 const TOPICS = { stress: "استرس", sleep: "خواب", wellbeing: "سلامت روان" };
@@ -161,7 +162,7 @@ async function renderExplore(view) {
   const hiddenList = h("ul", { class: "docs", "aria-label": "منابع پنهان‌شده از پیشنهادها", hidden: true });
   const preferences = h("details", { class: "card" }, preferenceSummary, form, hiddenList);
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "منابع آموزشی"),
-    h("a", { href: ARTS_HASH, class: "btn ghost small" }, "هنر و روان‌شناسی"),
+    SHOW_POST_MVP && h("a", { href: ARTS_HASH, class: "btn ghost small" }, "هنر و روان‌شناسی"),
     h("a", { href: "#explore/assigned", class: "btn ghost small" }, "منابع تعیین‌شده توسط درمانگر")),
     preferences, h("div", { class: "card explore-filters" }, field("موضوع", topic), field("قالب", format),
       field("مخاطب", audience), field("سطح مطالعه", difficulty), field("زبان منبع", language),

@@ -1,4 +1,5 @@
 import { api, busy, confirmAction, fa, faDateTime, h } from "./lib.js";
+import { visibleRoute } from "./mvp.js";
 
 const APPOINTMENTS = "/admin/payment-reviews";
 const PACKS = "/admin/learning-pack-payment-reviews";
@@ -15,7 +16,7 @@ const SECTIONS = [
   ["/packs", "بسته‌های آموزشی", PACKS],
   ["/workshops", "کارگاه‌ها", WORKSHOPS],
   ["/marketplace", "فروشگاه", MARKETPLACE],
-];
+].filter(([suffix]) => visibleRoute(`#payment-reviews${suffix}`));
 const PAGE_SIZE = 20;
 
 async function renderReviews(view) {

@@ -1,4 +1,5 @@
 import { api, fa, h } from "./lib.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 
 const dateFormat = new Intl.DateTimeFormat("fa-IR", {
   dateStyle: "long", timeZone: "UTC", calendar: "gregory",
@@ -18,7 +19,8 @@ async function renderMetrics(view) {
     h("dl", { class: "rows" },
       metric("نوبت‌های ثبت‌شده", appointments.appointments),
       metric("نوبت‌های لغوشده", appointments.cancellation_percent, "٪"),
-      metric("ثبت وضعیت برگزاری برای نوبت‌های لغونشده", appointments.attendance_record_percent, "٪")),
+      metric("ثبت وضعیت برگزاری برای نوبت‌های لغونشده", appointments.attendance_record_percent, "٪")));
+  if (SHOW_POST_MVP) report.append(
     h("h2", {}, "بسته‌های آموزشی آزمایشی"),
     h("dl", { class: "rows" },
       metric("تلاش برای خرید", learning.attempts),

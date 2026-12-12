@@ -1,22 +1,24 @@
 import { api, busy, fa, faDateTime, field, h } from "./lib.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 
 const PAGE_SIZE = 20;
 const referralLink = (event) => `#referrals/${encodeURIComponent(event.entry_id)}`;
+const assessmentLink = (event) => `#record/assessments/${encodeURIComponent(event.entry_id)}`;
 const sessionNoteLink = (event) => `#record/note/${encodeURIComponent(event.booking_id)}`;
 const SECTIONS = {
   session_note: ["تأیید خلاصهٔ جلسه", sessionNoteLink],
   session_note_update: ["به‌روزرسانی خلاصهٔ جلسه", sessionNoteLink],
-  assessment: ["ثبت ارزیابی", (event) => `#record/assessments/${encodeURIComponent(event.entry_id)}`],
+  assessment: ["ثبت ارزیابی", SHOW_POST_MVP && assessmentLink],
   goal: ["تعریف هدف درمان", () => "#record/goals"],
   exercise: ["تعیین تمرین", (event) => `#exercises/item/${encodeURIComponent(event.entry_id)}`],
-  referral_shared: ["شروع دسترسی ارجاع", referralLink],
-  referral_ended: ["پایان دسترسی ارجاع", referralLink],
+  referral_shared: ["شروع دسترسی ارجاع", SHOW_POST_MVP && referralLink],
+  referral_ended: ["پایان دسترسی ارجاع", SHOW_POST_MVP && referralLink],
 };
 
 export async function renderRecordTimeline(view) {
   const panel = h("section", { class: "card stack", "aria-live": "polite" });
   const filter = h("select", {}, h("option", { value: "" }, "همهٔ رویدادها"),
-    Object.entries(SECTIONS).map(([kind, [label]]) => h("option", { value: kind }, label)));
+    Object.entries(SECTIONS).map(([kind, [label, link]]) => link && h("option", { value: kind }, label)));
   const period = h("select", { name: "timeline_days" }, h("option", { value: "" }, "همهٔ تاریخ‌ها"),
     [7, 30, 90].map((days) => h("option", { value: days }, `${fa(days)} روز اخیر`)));
   view.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "رویدادهای پرونده"),
@@ -34,7 +36,7 @@ export async function renderRecordTimeline(view) {
     if (page > 1 && count <= (page - 1) * PAGE_SIZE) return load(page - 1);
     const rows = items.map((event) => {
       const [label, link] = SECTIONS[event.kind];
-      return h("li", {}, h("a", { class: "link", href: link(event) }, label),
+      return h("li", {}, link ? h("a", { class: "link", href: link(event) }, label) : label,
         h("time", { datetime: event.at }, faDateTime(event.at)));
     });
     const go = (target, label) => h("button", { type: "button", class: "btn ghost small",

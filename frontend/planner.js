@@ -4,6 +4,7 @@ import { currentWeek, dayLabel, deadlineOptions, MAX_DAILY_OCCURRENCES, shiftDay
 import { plannerReminderControl } from "./planner-reminder.js";
 import { plannerSubscriptionControl } from "./planner-subscription.js";
 import { WORKSHOP_STAGE_LABELS } from "./workshop-agenda.js";
+import { SHOW_POST_MVP } from "./mvp.js";
 
 const PATH = "/me/planner/tasks";
 const PAGE_SIZE = 20;
@@ -58,7 +59,9 @@ function timedAgendaRow(start_at, path, label) {
   };
 }
 
-function agendaList(week, { appointments, exercises, academic_sessions = [], workshops = [], goal_reviews = [], workshop_stages = [] }) {
+function agendaList(week, agenda) {
+  const { appointments, exercises, goal_reviews = [] } = agenda;
+  const { academic_sessions = [], workshops = [], workshop_stages = [] } = SHOW_POST_MVP ? agenda : {};
   const rows = [
     ...appointments.map(({ start_at }) => timedAgendaRow(start_at, "#bookings", "جلسه")),
     ...academic_sessions.map(({ start_at }) => timedAgendaRow(start_at, "#guide/mentoring-requests", "جلسهٔ آموزشی")),
@@ -83,7 +86,7 @@ function agendaList(week, { appointments, exercises, academic_sessions = [], wor
     .some(({ start_at }) => Date.parse(start_at) > now);
   return h("section", { class: "stack" }, h("h2", {}, "رویدادها و یادآوری‌های این هفته"),
     rows.length ? h("ul", { class: "docs" }, rows.map(({ node }) => node))
-      : h("p", { class: "muted" }, "جلسه، کارگاه یا مهلت تمرینی در این هفته نیست."),
+      : h("p", { class: "muted" }, "رویدادی برای این هفته ثبت نشده است."),
     learningDue && h("details", { class: "card" }, h("summary", {}, "فایل تقویم رویدادهای آموزشی"),
       h("p", { class: "muted" }, "فایل فقط زمان‌های آموزشی پیش رو را با عنوان عمومی دارد. می‌توانید آن را به تقویم خود وارد کنید."),
       calendarReminderDownload(`/me/planner/agenda/${encodeURIComponent(week)}/learning-calendar`,
@@ -127,7 +130,7 @@ async function renderPlanner(view) {
   const templates = h("div", { class: "row" }, field("قالب آموزشی", template), apply);
   const summary = h("summary", {}, "افزودن کار شخصی");
   const form = h("form", { class: "stack planner-form" },
-    templates, field("عنوان کار", title), field("روز پایان مهلت (تهران)", due), repetition,
+    SHOW_POST_MVP && templates, field("عنوان کار", title), field("روز پایان مهلت (تهران)", due), repetition,
     h("div", { class: "checks" }, h("label", {}, high, "اولویت بالا")),
     h("div", { class: "row" }, save, cancel));
   const editor = h("details", { class: "card" }, summary, form);
